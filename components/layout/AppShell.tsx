@@ -460,6 +460,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   const isInventoryAllowed = isFeatureAllowed('inventory');
   const isAdvanceBookingAllowed = isSuperAdmin || isFeatureAllowed('advanceReservation');
+  // Reservations section is currently disabled; keep hidden from the sidebar menu for now.
+  const isReservationsMenuVisible: boolean = false;
 
   const navItems = isSuperAdmin
     ? [
@@ -484,7 +486,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         { href: '/pos', label: 'POS Terminal', icon: ShoppingBag, highlight: true },
         { href: '/orders', label: 'Orders & History', icon: Receipt },
         { href: '/kitchen', label: 'Kitchen & KDS', icon: ChefHat },
-        ...(isAdvanceBookingAllowed ? [{ href: '/reservations', label: 'Reservations', icon: CalendarDays }] : []),
+        ...(isReservationsMenuVisible && isAdvanceBookingAllowed ? [{ href: '/reservations', label: 'Reservations', icon: CalendarDays }] : []),
         { href: '/tables', label: 'Floor Tables', icon: Table },
         { href: '/menu', label: 'Menu Catalog', icon: UtensilsCrossed },
         { href: '/inventory', label: 'AI Inventory', icon: Sparkles },

@@ -5,8 +5,8 @@ import { RestaurantSubscriptionHistory, SubscriptionPlan, UserSubscriptionStatus
 export class SubscriptionRepositoryImpl implements ISubscriptionRepository {
   constructor(private remoteDataSource: SubscriptionRemoteDataSource) {}
 
-  async getPlans(): Promise<SubscriptionPlan[]> {
-    return await this.remoteDataSource.getPlans();
+  async getPlans(restaurantId?: number): Promise<SubscriptionPlan[]> {
+    return await this.remoteDataSource.getPlans(restaurantId);
   }
 
   async getMySubscription(): Promise<UserSubscriptionStatus | null> {

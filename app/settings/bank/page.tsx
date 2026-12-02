@@ -22,6 +22,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePosCatalogStore } from '@/stores/usePosCatalogStore';
 import { BankConfigSkeleton } from '@/components/common/Skeleton';
+import { FloatingToast, useToast } from '@/components/common/FloatingToast';
 import {
   RestaurantBankRemoteDataSource,
   RestaurantBankAccountResponse,
@@ -41,6 +42,7 @@ export default function BankAccountPage() {
   const [verifying, setVerifying] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { toast, showToast, dismissToast } = useToast(4500);
   const [existingAccount, setExistingAccount] = useState<RestaurantBankAccountResponse | null>(null);
   const [verificationResult, setVerificationResult] = useState<VerifyBankAccountResponse | null>(null);
 
@@ -161,30 +163,39 @@ export default function BankAccountPage() {
     setSuccessMsg(null);
 
     if (!accountNumber.trim()) {
-      setErrorMsg('Please enter bank account number.');
+      const msg = 'Please enter bank account number.';
+      setErrorMsg(msg);
+      showToast(msg, 'warning', 'Missing Field');
       return;
     }
 
     if (accountNumber.trim() !== confirmAccountNumber.trim()) {
-      setErrorMsg('Bank account numbers do not match.');
+      const msg = 'Bank account numbers do not match.';
+      setErrorMsg(msg);
+      showToast(msg, 'warning', 'Account Mismatch');
       return;
     }
 
     if (ifsc.trim().length !== 11) {
-      setErrorMsg('Please enter a valid 11-character IFSC code.');
+      const msg = 'Please enter a valid 11-character IFSC code.';
+      setErrorMsg(msg);
+      showToast(msg, 'warning', 'Invalid IFSC');
       return;
     }
 
     if (upiId.trim()) {
       const upiRegex = /^[\w.\-_]{2,256}@[a-zA-Z]{2,64}$/;
       if (!upiRegex.test(upiId.trim())) {
-        setErrorMsg('Please enter a valid UPI ID format (e.g. restaurant@icici or 9876543210@paytm).');
+        const msg = 'Please enter a valid UPI ID format (e.g. restaurant@icici or 9876543210@paytm).';
+        setErrorMsg(msg);
+        showToast(msg, 'warning', 'Invalid UPI ID');
         return;
       }
     }
 
     try {
       setSaving(true);
+      showToast('Saving bank account & UPI settings...', 'loading');
 
       await bankDataSource.registerBankAccount(currentRestId, {
         accountNumber: accountNumber.trim(),
@@ -229,14 +240,16 @@ export default function BankAccountPage() {
         usePosCatalogStore.getState().invalidateCatalog();
       }
 
-      setSuccessMsg(
-        `Bank account & UPI details successfully registered with ${gwConfig.gateway}! Dynamic QR is now active for settlements and receipt printing.`
-      );
+      const savedMessage = `Bank account & UPI details successfully registered with ${gwConfig.gateway}! Dynamic QR is now active for settlements and receipt printing.`;
+      setSuccessMsg(savedMessage);
+      showToast(savedMessage, 'success', 'Bank Settings Saved');
       setAccountNumber('');
       setConfirmAccountNumber('');
       setVerificationResult(null);
     } catch (err: any) {
-      setErrorMsg(err?.response?.data?.message || err?.message || 'Failed to save bank account details');
+      const errMessage = err?.response?.data?.message || err?.message || 'Failed to save bank account details';
+      setErrorMsg(errMessage);
+      showToast(errMessage, 'danger', 'Save Failed');
     } finally {
       setSaving(false);
     }
@@ -246,11 +259,12 @@ export default function BankAccountPage() {
     <AuthGuard>
       <AppShell>
         <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-2xl mx-auto">
+          <FloatingToast toast={toast} onDismiss={dismissToast} />
           {/* Back link & Refresh */}
           <div className="flex items-center justify-between">
             <button
               onClick={() => router.push('/settings')}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6] transition-colors"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Back to Settings</span>
@@ -258,23 +272,23 @@ export default function BankAccountPage() {
             <button
               onClick={loadBank}
               disabled={loading}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#667085] hover:text-[#DE8626] transition-colors"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#E87916] transition-colors"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#DE8626]' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#E87916]' : ''}`} />
               <span>Refresh</span>
             </button>
           </div>
 
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-extrabold tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-2xl font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                 Bank Account & QR Settlements
               </h1>
-              <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-[#DE8626] border border-amber-500/20">
+              <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#FFEBD6] dark:bg-[#E87916]/20 text-[#E87916] border border-[#E87916]/20">
                 {gwConfig.gateway} ROUTE
               </span>
             </div>
-            <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
               Link your restaurant bank checking account for 100% direct customer UPI payouts and dynamic receipt QR printing.
             </p>
           </div>
@@ -285,27 +299,27 @@ export default function BankAccountPage() {
             <>
               {/* ACTIVE LINKED ACCOUNT BANNER */}
           {existingAccount && (
-            <div className="rounded-2xl border border-emerald-300 dark:border-emerald-800/60 bg-emerald-500/10 p-4 space-y-1.5 text-xs shadow-xs">
+            <div className="rounded-2xl border border-[#CBEAD4] dark:border-emerald-800/60 bg-[#EDF9F0] dark:bg-emerald-950/25 p-4 space-y-1.5 text-xs shadow-card">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold">
+                <div className="flex items-center gap-2 text-[#087A50] dark:text-emerald-400 font-bold">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                   <span>Active Bank Account Linked</span>
                 </div>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-200/60 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#087A50]/15 text-[#087A50] dark:text-emerald-300">
                   {existingAccount.status || 'ACTIVE'}
                 </span>
               </div>
-              <p className="text-[#1E2930] dark:text-[#F3F4F6] font-semibold text-sm">
+              <p className="text-[#172033] dark:text-[#F8FAFC] font-semibold text-sm">
                 {existingAccount.accountHolder || 'Registered Restaurant'} • {existingAccount.accountNumberMasked || '••••••••'}
               </p>
-              <p className="text-[#667085] dark:text-[#94A3B8] text-[11px]">
-                IFSC: <strong className="text-[#1E2930] dark:text-[#F3F4F6]">{existingAccount.ifsc}</strong> • Bank: {existingAccount.bankName || 'Verified Bank'}
+              <p className="text-[#64748B] dark:text-[#94A3B8] text-[11px]">
+                IFSC: <strong className="text-[#172033] dark:text-[#F8FAFC]">{existingAccount.ifsc}</strong> • Bank: {existingAccount.bankName || 'Verified Bank'}
               </p>
               {existingAccount.upiId && (
-                <p className="text-[#667085] dark:text-[#94A3B8] text-[11px] flex items-center gap-1.5 pt-0.5">
-                  <QrCode className="h-3.5 w-3.5 text-[#DE8626]" />
-                  <span>Banker UPI: <strong className="text-[#1E2930] dark:text-[#F3F4F6]">{existingAccount.upiId}</strong></span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                <p className="text-[#64748B] dark:text-[#94A3B8] text-[11px] flex items-center gap-1.5 pt-0.5">
+                  <QrCode className="h-3.5 w-3.5 text-[#E87916]" />
+                  <span>Banker UPI: <strong className="text-[#172033] dark:text-[#F8FAFC]">{existingAccount.upiId}</strong></span>
+                  <span className="text-[#087A50] dark:text-emerald-400 font-semibold">
                     ({existingAccount.printUpiQrOnReceipts !== false ? 'QR Print Enabled' : 'QR Print Disabled'})
                   </span>
                 </p>
@@ -315,35 +329,35 @@ export default function BankAccountPage() {
 
           {/* ALERTS */}
           {errorMsg && (
-            <div className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 dark:border-red-900/40 dark:bg-red-950/20 p-3.5 text-xs font-semibold text-red-700 dark:text-red-400">
+            <div className="flex items-start gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] dark:border-red-900/40 dark:bg-red-950/20 p-3.5 text-xs font-semibold text-[#DC2626] dark:text-red-400">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {successMsg && (
-            <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 dark:border-emerald-900/40 dark:bg-emerald-950/20 p-3.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+            <div className="flex items-center gap-2 rounded-2xl border border-[#CBEAD4] bg-[#EDF9F0] dark:border-emerald-900/40 dark:bg-emerald-950/20 p-3.5 text-xs font-semibold text-[#087A50] dark:text-emerald-400">
               <Check className="h-4 w-4 shrink-0" />
               <span>{successMsg}</span>
             </div>
           )}
 
           {/* FORM */}
-          <form onSubmit={handleSubmit} className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between pb-1 border-b border-[#E7E1DA] dark:border-[#2B3540]">
+          <form onSubmit={handleSubmit} className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-card space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E8E5DF] dark:border-[#26323E]">
               <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-[#DE8626]" />
-                <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                <Building2 className="h-4 w-4 text-[#E87916]" />
+                <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                   {existingAccount ? 'Update Settlement Bank & UPI' : 'Register New Bank Account'}
                 </h3>
               </div>
-              <span className="text-[10px] text-[#667085] dark:text-[#94A3B8] font-medium">
+              <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] font-medium">
                 Direct RestaurantConfig API
               </span>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+              <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                 Account Holder Name (As per Bank Passbook) *
               </label>
               <input
@@ -352,15 +366,15 @@ export default function BankAccountPage() {
                 value={accountHolder}
                 onChange={(e) => setAccountHolder(e.target.value)}
                 placeholder="e.g. Royal Spice Hospitality LLP"
-                className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
               />
-              <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+              <p className="mt-1 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                 Must match the official account name registered with your bank branch.
               </p>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+              <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                 Bank Account Number *
               </label>
               <input
@@ -372,12 +386,12 @@ export default function BankAccountPage() {
                   setVerificationResult(null);
                 }}
                 placeholder="Enter 9 to 18 digit bank account number"
-                className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+              <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                 Confirm Account Number *
               </label>
               <input
@@ -389,13 +403,13 @@ export default function BankAccountPage() {
                   setVerificationResult(null);
                 }}
                 placeholder="Re-enter bank account number"
-                className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+                <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                   IFSC Code (11 characters) *
                 </label>
                 <div className="flex gap-2">
@@ -409,13 +423,13 @@ export default function BankAccountPage() {
                       setVerificationResult(null);
                     }}
                     placeholder="e.g. HDFC0001234"
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                   <button
                     type="button"
                     onClick={handleVerifyAccount}
                     disabled={verifying || !accountNumber.trim() || ifsc.trim().length !== 11}
-                    className="shrink-0 flex items-center gap-1.5 rounded-xl border border-[#DE8626]/40 bg-[#DE8626]/10 px-3 py-2 text-xs font-bold text-[#DE8626] hover:bg-[#DE8626]/20 disabled:opacity-40 transition-colors"
+                    className="shrink-0 flex items-center gap-1.5 rounded-xl border border-[#E87916]/30 bg-[#FFEBD6] dark:bg-[#E87916]/15 px-3 py-2 text-xs font-bold text-[#E87916] hover:opacity-90 disabled:opacity-40 transition-opacity"
                   >
                     {verifying ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -428,7 +442,7 @@ export default function BankAccountPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+                <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                   Bank Name (Optional)
                 </label>
                 <input
@@ -436,7 +450,7 @@ export default function BankAccountPage() {
                   value={bankName}
                   onChange={(e) => setBankName(e.target.value)}
                   placeholder="e.g. HDFC Bank, Indiranagar"
-                  className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                  className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                 />
               </div>
             </div>
@@ -446,15 +460,15 @@ export default function BankAccountPage() {
               <div
                 className={`rounded-xl border p-3 text-xs space-y-1 ${
                   verificationResult.isValid
-                    ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-900/40 dark:bg-emerald-950/20 text-emerald-800 dark:text-emerald-300'
-                    : 'border-red-200 bg-red-50 dark:border-red-900/40 dark:bg-red-950/20 text-red-800 dark:text-red-300'
+                    ? 'border-[#CBEAD4] bg-[#EDF9F0] dark:border-emerald-900/40 dark:bg-emerald-950/20 text-[#087A50] dark:text-emerald-300'
+                    : 'border-[#FECACA] bg-[#FEF2F2] dark:border-red-900/40 dark:bg-red-950/20 text-[#DC2626] dark:text-red-300'
                 }`}
               >
                 <div className="flex items-center gap-2 font-bold">
                   {verificationResult.isValid ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <CheckCircle2 className="h-4 w-4 text-[#087A50] dark:text-emerald-400" />
                   ) : (
-                    <ShieldAlert className="h-4 w-4 text-red-600 dark:text-red-400" />
+                    <ShieldAlert className="h-4 w-4 text-[#DC2626] dark:text-red-400" />
                   )}
                   <span>
                     {verificationResult.isValid
@@ -476,7 +490,7 @@ export default function BankAccountPage() {
 
             {/* Banker UPI ID field */}
             <div>
-              <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+              <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                 Banker UPI ID / VPA (For Receipt QR Code)
               </label>
               <input
@@ -484,27 +498,27 @@ export default function BankAccountPage() {
                 value={upiId}
                 onChange={(e) => setUpiId(e.target.value.toLowerCase().trim())}
                 placeholder="e.g. restaurant@icici or 9876543210@paytm"
-                className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
               />
-              <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+              <p className="mt-1 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                 Customers can scan the printed QR code on receipts and guest checks to pay directly to this UPI ID.
               </p>
             </div>
 
             {/* Print Dynamic UPI QR Toggle */}
-            <div className="flex items-start gap-3 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-3.5">
+            <div className="flex items-start gap-3 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-3.5">
               <input
                 type="checkbox"
                 id="printUpiQrOnReceipts"
                 checked={printUpiQrOnReceipts}
                 onChange={(e) => setPrintUpiQrOnReceipts(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-[#DE8626] focus:ring-[#DE8626] cursor-pointer"
+                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-[#E87916] focus:ring-[#E87916] cursor-pointer"
               />
               <label htmlFor="printUpiQrOnReceipts" className="text-xs select-none cursor-pointer">
-                <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6] block">
+                <span className="font-bold text-[#172033] dark:text-[#F8FAFC] block">
                   Print UPI Payment QR Code on Receipts & Invoices
                 </span>
-                <span className="text-[#667085] dark:text-[#94A3B8] text-[11px] block mt-0.5">
+                <span className="text-[#64748B] dark:text-[#94A3B8] text-[11px] block mt-0.5">
                   When checked, Menza POS will dynamically generate and print the payment QR code with table, bill number, and amount on customer checks and tax receipts.
                 </span>
               </label>
@@ -523,7 +537,7 @@ export default function BankAccountPage() {
               <button
                 type="submit"
                 disabled={saving}
-                className="flex items-center gap-2 rounded-2xl bg-[#DE8626] px-6 py-3 text-xs font-bold text-white shadow-md shadow-[#DE8626]/20 hover:bg-[#C4721C] disabled:opacity-50 transition-all cursor-pointer"
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] px-6 py-3 text-xs font-bold text-white shadow-md shadow-[#E87916]/20 hover:opacity-95 disabled:opacity-50 transition-opacity cursor-pointer"
               >
                 {saving ? (
                   <>

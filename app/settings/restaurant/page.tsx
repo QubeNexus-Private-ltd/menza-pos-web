@@ -22,19 +22,31 @@ import {
   ChevronDown,
   QrCode,
   ArrowRight,
+  LocateFixed,
+  Bike,
+  Map as MapIcon,
+  Calendar,
+  Coffee,
+  UtensilsCrossed,
 } from 'lucide-react';
+import { parseCoordinatesFromInput, isValidCoordinates, formatCoordInput } from '@shared/domain/utils/locationUtils';
+import { MapLocationPickerModal } from '@/components/common/MapLocationPickerModal';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
 import { StorefrontQrModal } from '@/components/tables/StorefrontQrModal';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
+import { useSubscriptionStore } from '@/stores/useSubscriptionStore';
 import { RestaurantConfigRemoteDataSource } from '@shared/data/datasources/RestaurantConfigRemoteDataSource';
+import { TableRemoteDataSource } from '@shared/data/datasources/TableRemoteDataSource';
 import { MasterDataRemoteDataSource } from '@shared/data/datasources/MasterDataRemoteDataSource';
 import { MasterDataRepositoryImpl } from '@shared/data/repositories/MasterDataRepositoryImpl';
 import { StateMaster } from '@shared/domain/models/MasterData';
 import { WebImageUploadService } from '@/services/imageUploadService';
 import { RestaurantConfigSkeleton } from '@/components/common/Skeleton';
+import { FloatingToast, useToast } from '@/components/common/FloatingToast';
 
 const configDataSource = new RestaurantConfigRemoteDataSource();
+const tableDataSource = new TableRemoteDataSource();
 const masterDataRepository = new MasterDataRepositoryImpl(new MasterDataRemoteDataSource());
 
 const FULL_STATE_MASTER_LIST: StateMaster[] = [
@@ -82,8 +94,16 @@ const SAMPLE_LOGOS = [
 
 export default function RestaurantConfigPage() {
   const router = useRouter();
-  const { activeRestaurant, restaurants } = useAuthStore();
+  const { user, activeRestaurant, restaurants } = useAuthStore();
   const currentRestId = activeRestaurant?.restaurantId || (restaurants.length > 0 ? restaurants[0].restaurantId : 0);
+  const isSuperAdmin = Boolean(
+    user?.roles?.some((r) =>
+      typeof r === 'string' &&
+      ['SUPERADMIN', 'SUPER_ADMIN', 'SUPERADMINONLY'].includes(r.toUpperCase().replace(/[^A-Z]/g, ''))
+    )
+  );
+  const { isFeatureAllowed, openRenewalModal } = useSubscriptionStore();
+  const isTableOrderAllowed = isSuperAdmin || isFeatureAllowed('tableConfiguration');
 
 
   const [loading, setLoading] = useState(true);
@@ -91,7 +111,7 @@ export default function RestaurantConfigPage() {
   const [savingImages, setSavingImages] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const { toast, showToast, dismissToast } = useToast(4200);
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -106,12 +126,23 @@ export default function RestaurantConfigPage() {
   const [imageUrl, setImageUrl] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [gstNumber, setGstNumber] = useState('');
-  const [fssaiNumber, setFssaiNumber] = useState('');
   const [cgstRate, setCgstRate] = useState('2.5');
   const [sgstRate, setSgstRate] = useState('2.5');
-  const [serviceChargeRate, setServiceChargeRate] = useState('0');
   const [isOpen, setIsOpen] = useState(true);
   const [dineInPaymentMode, setDineInPaymentMode] = useState<'PREPAID' | 'POSTPAID'>('PREPAID');
+
+  // Business Profile, Operating Hours & Reservation Policy
+  const [businessProfile, setBusinessProfile] = useState<'QSR_CAFE' | 'DINE_IN' | 'HYBRID'>('HYBRID');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [orderingMode, setOrderingMode] = useState<'SCHEDULE' | 'MANUAL'>('SCHEDULE');
+  const [openingTime, setOpeningTime] = useState('10:00');
+  const [closingTime, setClosingTime] = useState('23:00');
+  const [lastOrderBufferMinutes, setLastOrderBufferMinutes] = useState('30');
+  const [isAdvanceBookingEnabled, setIsAdvanceBookingEnabled] = useState(true);
+  const [slotDurationMinutes, setSlotDurationMinutes] = useState('75');
+  const [advanceBookingWindowDays, setAdvanceBookingWindowDays] = useState('14');
+  const [requireAdvanceDeposit, setRequireAdvanceDeposit] = useState(false);
+  const [depositAmountPerPerson, setDepositAmountPerPerson] = useState('100');
 
   // States & Modals
   const [states, setStates] = useState<StateMaster[]>(FULL_STATE_MASTER_LIST);
@@ -124,6 +155,39 @@ export default function RestaurantConfigPage() {
   const [customImageUrlInput, setCustomImageUrlInput] = useState('');
   const [storeQrOpen, setStoreQrOpen] = useState(false);
 
+  // Geo-Location, Discovery & Home Delivery Settings
+  const [latitudeInput, setLatitudeInput] = useState('');
+  const [longitudeInput, setLongitudeInput] = useState('');
+  const [mapLinkInput, setMapLinkInput] = useState('');
+  const [detectingGps, setDetectingGps] = useState(false);
+  const [mapPickerOpen, setMapPickerOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'identity' | 'operations' | 'taxes' | 'location'>('identity');
+  const [savingDelivery, setSavingDelivery] = useState(false);
+  const [deliveryDirty, setDeliveryDirty] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const requestedTab = new URLSearchParams(window.location.search).get('tab');
+    if (
+      requestedTab === 'identity' ||
+      requestedTab === 'operations' ||
+      requestedTab === 'taxes' ||
+      requestedTab === 'location'
+    ) {
+      setActiveTab(requestedTab);
+    }
+  }, []);
+  const [deliveryEnabled, setDeliveryEnabled] = useState(false);
+  const [dietaryType, setDietaryType] = useState<'PURE_VEG' | 'NON_VEG' | 'BOTH'>('BOTH');
+  const [cuisinesInput, setCuisinesInput] = useState('');
+  const [avgPrepTimeInput, setAvgPrepTimeInput] = useState('25');
+  const [deliveryRadiusInput, setDeliveryRadiusInput] = useState('5');
+  const [deliveryFeeInput, setDeliveryFeeInput] = useState('30');
+  const [freeDeliveryAboveInput, setFreeDeliveryAboveInput] = useState('');
+  const [minDeliveryOrderInput, setMinDeliveryOrderInput] = useState('0');
+  const [isPaymentRequiredForDelivery, setIsPaymentRequiredForDelivery] = useState(true);
+  const [allowCashOnDelivery, setAllowCashOnDelivery] = useState(false);
+
   // Clean slate upon restaurant switch
   useEffect(() => {
     setName('');
@@ -134,6 +198,13 @@ export default function RestaurantConfigPage() {
     setImageUrl('');
     setLogoUrl('');
     setGstNumber('');
+    setLatitudeInput('');
+    setLongitudeInput('');
+    setMapLinkInput('');
+    setDeliveryEnabled(false);
+    setDietaryType('BOTH');
+    setCuisinesInput('');
+    setDeliveryDirty(false);
     setLoading(true);
   }, [currentRestId]);
 
@@ -171,10 +242,39 @@ export default function RestaurantConfigPage() {
     if (!currentRestId) return;
     try {
       setLoading(true);
-      const [cfg, op] = await Promise.allSettled([
+      const [cfg, op, delCfgRes, resCfgRes] = await Promise.allSettled([
         configDataSource.getConfig(currentRestId),
         configDataSource.getOperatingStatus(currentRestId),
+        configDataSource.getDeliverySettings(currentRestId),
+        tableDataSource.getReservationConfig(currentRestId),
       ]);
+
+      if (delCfgRes.status === 'fulfilled' && delCfgRes.value) {
+        const d = delCfgRes.value;
+        setLatitudeInput(d.latitude != null ? formatCoordInput(Number(d.latitude)) : '');
+        setLongitudeInput(d.longitude != null ? formatCoordInput(Number(d.longitude)) : '');
+        setDeliveryEnabled(Boolean(d.isDeliveryEnabled));
+        const dt = String(d.dietaryType || 'BOTH').toUpperCase();
+        setDietaryType(dt === 'PURE_VEG' ? 'PURE_VEG' : dt === 'NON_VEG' ? 'NON_VEG' : 'BOTH');
+        setCuisinesInput(d.cuisines || '');
+        setAvgPrepTimeInput(String(d.avgPrepTimeMinutes || 25));
+        setDeliveryRadiusInput(String(d.deliveryRadiusKm ?? 5));
+        setDeliveryFeeInput(String(d.deliveryFee ?? 30));
+        setFreeDeliveryAboveInput(d.freeDeliveryAbove != null ? String(d.freeDeliveryAbove) : '');
+        setMinDeliveryOrderInput(String(d.minDeliveryOrderAmount ?? 0));
+        setIsPaymentRequiredForDelivery(d.isPaymentRequiredForDelivery !== false);
+        setAllowCashOnDelivery(Boolean(d.allowCashOnDelivery));
+        setDeliveryDirty(false);
+      }
+
+      if (resCfgRes.status === 'fulfilled' && resCfgRes.value) {
+        const r = resCfgRes.value;
+        setIsAdvanceBookingEnabled(r.isAdvanceBookingEnabled);
+        setSlotDurationMinutes(String(r.averageDiningDurationMinutes || 75));
+        setAdvanceBookingWindowDays(String(r.advanceBookingWindowDays || 14));
+        setRequireAdvanceDeposit(Boolean(r.requireAdvanceDeposit));
+        setDepositAmountPerPerson(String(r.depositAmountPerPerson || 100));
+      }
 
       if (cfg.status === 'fulfilled' && cfg.value) {
         const c = cfg.value;
@@ -195,10 +295,28 @@ export default function RestaurantConfigPage() {
         setGstNumber(c.gstNumber || '');
         setCgstRate(String(c.cgstPercentage ?? 2.5));
         setSgstRate(String(c.sgstPercentage ?? 2.5));
-        setDineInPaymentMode(((c as any).dineInPaymentMode) || 'PREPAID');
+        setDineInPaymentMode(((c.dineInPaymentMode || 'PREPAID').toUpperCase() === 'POSTPAID' ? 'POSTPAID' : 'PREPAID'));
+        if (c.businessProfile) {
+          setBusinessProfile(c.businessProfile);
+        }
+        setOrderingMode(c.orderingMode === 'MANUAL' ? 'MANUAL' : 'SCHEDULE');
+        setOpeningTime(c.openingTime || '10:00');
+        setClosingTime(c.closingTime || '23:00');
+        setLastOrderBufferMinutes(String(c.lastOrderBufferMinutes ?? 30));
       }
       if (op.status === 'fulfilled' && op.value) {
         setIsOpen(op.value.isOpen);
+        if (op.value.businessProfile) {
+          setBusinessProfile(op.value.businessProfile);
+        }
+        if (op.value.orderingMode) {
+          setOrderingMode(op.value.orderingMode === 'MANUAL' ? 'MANUAL' : 'SCHEDULE');
+        }
+        if (op.value.openingTime) setOpeningTime(op.value.openingTime);
+        if (op.value.closingTime) setClosingTime(op.value.closingTime);
+        if (op.value.lastOrderBufferMinutes !== undefined) {
+          setLastOrderBufferMinutes(String(op.value.lastOrderBufferMinutes));
+        }
       }
     } catch (err) {
       console.warn('Failed to load restaurant config', err);
@@ -218,9 +336,11 @@ export default function RestaurantConfigPage() {
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const label = target === 'logoUrl' ? 'Store Logo' : 'Store Banner';
     try {
       if (target === 'logoUrl') setUploadingLogo(true);
       else setUploadingBanner(true);
+      showToast(`Uploading and saving ${label}...`, 'loading');
 
       const uploadedUrl = await WebImageUploadService.uploadImage(file);
       const nextLogo = target === 'logoUrl' ? uploadedUrl : logoUrl;
@@ -246,13 +366,16 @@ export default function RestaurantConfigPage() {
             sgstPercentage: parseFloat(sgstRate) || 2.5,
           }
         );
-        setSuccessMsg(
-          `${target === 'logoUrl' ? 'Store Logo' : 'Store Banner'} uploaded and updated successfully!`
-        );
-        setTimeout(() => setSuccessMsg(null), 4000);
+        showToast(`${label} uploaded and saved successfully!`, 'success', 'Media Saved');
+      } else {
+        showToast(`${label} uploaded.`, 'info');
       }
     } catch (err: any) {
-      alert(err?.message || 'Image upload failed. Please try a valid JPG or PNG file.');
+      showToast(
+        err?.message || 'Image upload failed. Please try a valid JPG or PNG file.',
+        'danger',
+        'Upload Failed'
+      );
     } finally {
       if (target === 'logoUrl') setUploadingLogo(false);
       else setUploadingBanner(false);
@@ -265,7 +388,7 @@ export default function RestaurantConfigPage() {
     if (!currentRestId) return;
     try {
       setSavingImages(true);
-      setSuccessMsg(null);
+      showToast('Saving Store Logo and Banner...', 'loading');
       const ok = await configDataSource.updateImagesOnly(
         currentRestId,
         { imageUrl, logoUrl },
@@ -282,13 +405,12 @@ export default function RestaurantConfigPage() {
         }
       );
       if (ok) {
-        setSuccessMsg('Store Logo and Banner images updated successfully!');
-        setTimeout(() => setSuccessMsg(null), 4000);
+        showToast('Store Logo and Banner images saved successfully!', 'success', 'Images Saved');
       } else {
-        alert('Failed to update restaurant images. Please try again.');
+        showToast('Failed to update restaurant images. Please try again.', 'danger', 'Save Failed');
       }
     } catch (err: any) {
-      alert(err?.message || 'Failed to update restaurant images');
+      showToast(err?.message || 'Failed to update restaurant images', 'danger', 'Save Failed');
     } finally {
       setSavingImages(false);
     }
@@ -302,6 +424,7 @@ export default function RestaurantConfigPage() {
 
   const handleApplyImageSelection = async (selectedUrl: string) => {
     const cleanUrl = selectedUrl.trim();
+    const label = activeUploadTarget === 'logoUrl' ? 'Store Logo' : 'Store Banner';
     const nextLogo = activeUploadTarget === 'logoUrl' ? cleanUrl : logoUrl;
     const nextBanner = activeUploadTarget === 'imageUrl' ? cleanUrl : imageUrl;
 
@@ -311,6 +434,7 @@ export default function RestaurantConfigPage() {
 
     if (currentRestId && cleanUrl) {
       setSavingImages(true);
+      showToast(`Saving ${label}...`, 'loading');
       try {
         await configDataSource.updateImagesOnly(
           currentRestId,
@@ -327,13 +451,43 @@ export default function RestaurantConfigPage() {
             sgstPercentage: parseFloat(sgstRate) || 2.5,
           }
         );
-        setSuccessMsg(
-          `${activeUploadTarget === 'logoUrl' ? 'Store Logo' : 'Store Banner'} updated successfully!`
-        );
-        setTimeout(() => setSuccessMsg(null), 4000);
+        showToast(`${label} updated and saved successfully!`, 'success', 'Media Saved');
+      } catch (err: any) {
+        showToast(err?.message || `Failed to save ${label.toLowerCase()}.`, 'danger', 'Save Failed');
       } finally {
         setSavingImages(false);
       }
+    }
+  };
+
+  const handleSaveBusinessProfile = async (profile: 'QSR_CAFE' | 'DINE_IN' | 'HYBRID') => {
+    if (!currentRestId) return;
+    if ((profile === 'DINE_IN' || profile === 'HYBRID') && !isTableOrderAllowed) {
+      showToast(
+        'Table Ordering requires a plan with Floor Tables enabled. Upgrade your plan to unlock.',
+        'warning',
+        'Plan Upgrade Required'
+      );
+      openRenewalModal(undefined, 'explore');
+      return;
+    }
+    try {
+      setSavingProfile(true);
+      setBusinessProfile(profile);
+      await configDataSource.toggleOrdering(currentRestId, { businessProfile: profile });
+      showToast(
+        profile === 'QSR_CAFE'
+          ? 'Quick Cafe / QSR Mode active. Token pickup enabled.'
+          : profile === 'DINE_IN'
+          ? 'Dine-In Restaurant Mode active. Table QR ordering enabled.'
+          : 'Hybrid Mode active. Table Dine-In & Takeaway enabled.',
+        'success',
+        'Business Profile Saved'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to update business profile.', 'danger', 'Update Failed');
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -342,9 +496,21 @@ export default function RestaurantConfigPage() {
     e.preventDefault();
     if (!currentRestId) return;
 
+    if (deliveryDirty && !validateAndBuildDeliveryPayload()) {
+      return;
+    }
+
+    const parsedBuffer = parseInt(lastOrderBufferMinutes, 10) || 30;
+    const sectionTitle =
+      activeTab === 'taxes'
+        ? 'GST & Taxes Saved'
+        : activeTab === 'operations'
+        ? 'Operations Saved'
+        : 'Profile & Media Saved';
+
     try {
       setSaving(true);
-      setSuccessMsg(null);
+      showToast('Saving restaurant settings...', 'loading');
 
       const [cfgOk] = await Promise.all([
         configDataSource.updateConfig(currentRestId, {
@@ -359,35 +525,207 @@ export default function RestaurantConfigPage() {
           gstNumber: gstNumber.trim(),
           cgstPercentage: parseFloat(cgstRate) || 0,
           sgstPercentage: parseFloat(sgstRate) || 0,
+          dineInPaymentMode,
+          orderingMode,
+          openingTime: openingTime.trim(),
+          closingTime: closingTime.trim(),
+          lastOrderBufferMinutes: parsedBuffer,
         }),
         configDataSource.toggleOrdering(currentRestId, {
           isAccepting: isOpen,
         }),
+        configDataSource.updateOperatingHours(currentRestId, {
+          orderingMode,
+          openingTime: openingTime.trim(),
+          closingTime: closingTime.trim(),
+          lastOrderBufferMinutes: parsedBuffer,
+        }).catch(() => null),
+        tableDataSource.updateReservationConfig(currentRestId, {
+          isAdvanceBookingEnabled,
+          averageDiningDurationMinutes: parseInt(slotDurationMinutes, 10) || 75,
+          advanceBookingWindowDays: parseInt(advanceBookingWindowDays, 10) || 14,
+          requireAdvanceDeposit,
+          depositAmountPerPerson: parseInt(depositAmountPerPerson, 10) || 100,
+        }).catch(() => false),
       ]);
 
       if (!cfgOk) {
-        alert('Failed to update restaurant configuration. Please verify the details.');
+        showToast('Failed to update restaurant configuration. Please verify the details.', 'danger', 'Save Failed');
         return;
       }
 
-      setSuccessMsg('Restaurant profile, images, and tax configuration updated successfully!');
-      setTimeout(() => setSuccessMsg(null), 4000);
+      let deliverySaved = false;
+      if (deliveryDirty) {
+        deliverySaved = await persistDeliverySettings(true);
+        if (!deliverySaved) {
+          return;
+        }
+      }
+
+      const savedMsg =
+        activeTab === 'taxes'
+          ? 'GSTIN and tax rates updated successfully!'
+          : activeTab === 'operations'
+          ? 'Operating hours, shift status, reservation policy, and billing mode updated!'
+          : 'Restaurant profile, address, and branding updated successfully!';
+      showToast(
+        deliverySaved ? `${savedMsg} Location & delivery settings saved too.` : savedMsg,
+        'success',
+        sectionTitle
+      );
     } catch (err: any) {
-      alert(err?.message || 'Failed to update restaurant configuration');
+      showToast(err?.message || 'Failed to update restaurant configuration', 'danger', 'Save Failed');
     } finally {
       setSaving(false);
     }
   };
 
+  const handleDetectStoreGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      showToast(
+        'Browser geolocation is unavailable. Enter Latitude & Longitude manually or paste a Google Maps URL.',
+        'warning',
+        'GPS Unavailable'
+      );
+      return;
+    }
+    setDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLatitudeInput(formatCoordInput(pos.coords.latitude));
+        setLongitudeInput(formatCoordInput(pos.coords.longitude));
+        setDeliveryDirty(true);
+        setDetectingGps(false);
+        showToast(
+          `GPS captured (${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}). Click Save Location & Delivery Settings to publish.`,
+          'info',
+          'GPS Captured'
+        );
+      },
+      (err) => {
+        setDetectingGps(false);
+        showToast(err?.message || 'Unable to detect browser GPS location.', 'danger', 'GPS Error');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handleExtractMapCoordinates = (rawText: string) => {
+    setMapLinkInput(rawText);
+    const parsed = parseCoordinatesFromInput(rawText);
+    if (parsed) {
+      setLatitudeInput(formatCoordInput(parsed.latitude));
+      setLongitudeInput(formatCoordInput(parsed.longitude));
+      setDeliveryDirty(true);
+    }
+  };
+
+  const validateAndBuildDeliveryPayload = () => {
+    const parsedLat = latitudeInput.trim() ? Number(latitudeInput.trim()) : undefined;
+    const parsedLng = longitudeInput.trim() ? Number(longitudeInput.trim()) : undefined;
+
+    if ((latitudeInput.trim() || longitudeInput.trim()) && !isValidCoordinates(parsedLat, parsedLng)) {
+      showToast('Please enter valid non-zero Latitude (-90..90) and Longitude (-180..180).', 'warning', 'Invalid Coordinates');
+      return null;
+    }
+
+    if (deliveryEnabled && !isValidCoordinates(parsedLat, parsedLng)) {
+      showToast('Please capture GPS coordinates or enter Latitude & Longitude before enabling Home Delivery.', 'warning', 'GPS Required');
+      return null;
+    }
+
+    const radiusKm = parseFloat(deliveryRadiusInput);
+    if (!Number.isFinite(radiusKm) || radiusKm < 0.5 || radiusKm > 50) {
+      showToast('Delivery radius must be between 0.5 km and 50 km.', 'warning', 'Invalid Radius');
+      return null;
+    }
+
+    const fee = parseFloat(deliveryFeeInput || '0');
+    const minOrder = parseFloat(minDeliveryOrderInput || '0');
+    const freeAbove = freeDeliveryAboveInput.trim() ? parseFloat(freeDeliveryAboveInput.trim()) : null;
+    const avgPrep = parseInt(avgPrepTimeInput, 10) || 25;
+
+    if (fee < 0 || minOrder < 0 || (freeAbove !== null && freeAbove < 0)) {
+      showToast('Delivery fee and minimum/free threshold amounts cannot be negative.', 'warning', 'Invalid Amount');
+      return null;
+    }
+
+    if (avgPrep < 1 || avgPrep > 180) {
+      showToast('Average preparation time must be between 1 and 180 minutes.', 'warning', 'Invalid Prep Time');
+      return null;
+    }
+
+    return {
+      radiusKm,
+      fee,
+      payload: {
+        latitude: parsedLat ?? null,
+        longitude: parsedLng ?? null,
+        isDeliveryEnabled: deliveryEnabled,
+        isPaymentRequiredForDelivery,
+        allowCashOnDelivery,
+        deliveryRadiusKm: radiusKm,
+        deliveryFee: fee,
+        freeDeliveryAbove: freeAbove,
+        minDeliveryOrderAmount: minOrder,
+        dietaryType,
+        cuisines: cuisinesInput.trim() || null,
+        avgPrepTimeMinutes: avgPrep,
+      },
+    };
+  };
+
+  const persistDeliverySettings = async (silent = false): Promise<boolean> => {
+    const validated = validateAndBuildDeliveryPayload();
+    if (!validated) return false;
+
+    try {
+      setSavingDelivery(true);
+      if (!silent) {
+        showToast('Saving location & delivery settings...', 'loading');
+      }
+      const updated = await configDataSource.updateDeliverySettings(currentRestId, validated.payload);
+
+      if (updated) {
+        setLatitudeInput(updated.latitude != null ? formatCoordInput(Number(updated.latitude)) : '');
+        setLongitudeInput(updated.longitude != null ? formatCoordInput(Number(updated.longitude)) : '');
+        setDeliveryEnabled(Boolean(updated.isDeliveryEnabled));
+      }
+      setDeliveryDirty(false);
+
+      if (!silent) {
+        showToast(
+          deliveryEnabled
+            ? `Home Delivery is LIVE (${validated.radiusKm} km radius, ₹${validated.fee} fee)!`
+            : 'Store GPS coordinates & delivery discovery profile saved!',
+          'success',
+          'Location & Delivery Saved'
+        );
+      }
+      return true;
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to update delivery settings.', 'danger', 'Save Failed');
+      return false;
+    } finally {
+      setSavingDelivery(false);
+    }
+  };
+
+  const handleSaveDeliverySettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await persistDeliverySettings(false);
+  };
+
   return (
     <AuthGuard>
       <AppShell>
-        <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-3xl mx-auto">
+        <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-4xl mx-auto">
+          <FloatingToast toast={toast} onDismiss={dismissToast} />
           {/* Header */}
           <div className="flex items-center justify-between">
             <button
               onClick={() => router.push('/settings')}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Back to Settings</span>
@@ -396,7 +734,7 @@ export default function RestaurantConfigPage() {
             <button
               type="button"
               onClick={() => setStoreQrOpen(true)}
-              className="flex items-center gap-1.5 rounded-xl border border-[#DE8626] bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-[#DE8626] hover:bg-amber-500/20 shadow-xs transition-colors"
+              className="flex items-center gap-1.5 rounded-xl border border-[#E87916]/35 bg-[#FFEBD6] dark:bg-[#E87916]/15 px-3.5 py-2 text-xs font-bold text-[#B45309] dark:text-[#FF9D42] hover:bg-[#E87916] hover:text-white shadow-xs transition-all"
               title="Generate, download or print Storefront / Profile QR Standee"
             >
               <QrCode className="h-4 w-4" />
@@ -405,34 +743,116 @@ export default function RestaurantConfigPage() {
           </div>
 
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
-              Restaurant Profile, Media & Tax Configuration
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
+              Restaurant Settings &amp; Configuration
             </h1>
-            <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
-              Update store logo and banner images separately or configure GST rates, contact details, and operating status
+            <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
+              Choose a category below to manage your outlet profile, media, dining operations, taxes, or map &amp; home delivery.
             </p>
           </div>
 
-          {successMsg && (
-            <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 dark:border-emerald-900/40 dark:bg-emerald-950/20 p-3.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-              <Check className="h-4 w-4 shrink-0" />
-              <span>{successMsg}</span>
-            </div>
-          )}
+          {/* Bifurcated Section Tabs */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {([
+              {
+                key: 'identity' as const,
+                label: 'Profile & Media',
+                sub: 'Name, address, logo',
+                icon: Store,
+                badge: name.trim() ? 'Ready' : 'Setup',
+                badgeTone: 'bg-[#F8F7F4] text-[#64748B] dark:bg-stone-800 dark:text-stone-300',
+              },
+              {
+                key: 'operations' as const,
+                label: 'Operations & QR',
+                sub: 'Status & table billing',
+                icon: Clock,
+                badge: isOpen ? 'Open' : 'Paused',
+                badgeTone: isOpen
+                  ? 'bg-[#EDF9F0] text-[#087A50] dark:bg-emerald-950/40 dark:text-emerald-400'
+                  : 'bg-[#FFEBD6] text-[#B45309] dark:bg-amber-950/40 dark:text-amber-400',
+              },
+              {
+                key: 'taxes' as const,
+                label: 'GST & Taxes',
+                sub: 'GSTIN, CGST, SGST',
+                icon: Percent,
+                badge: `${((parseFloat(cgstRate) || 0) + (parseFloat(sgstRate) || 0)).toFixed(1)}% GST`,
+                badgeTone: 'bg-blue-500/10 text-blue-700 dark:text-blue-400',
+              },
+              {
+                key: 'location' as const,
+                label: 'Location & Delivery',
+                sub: 'Map pin, veg filter, fees',
+                icon: Bike,
+                badge: deliveryDirty
+                  ? 'Unsaved'
+                  : deliveryEnabled
+                  ? 'Delivery Live'
+                  : isValidCoordinates(
+                      latitudeInput.trim() ? Number(latitudeInput.trim()) : null,
+                      longitudeInput.trim() ? Number(longitudeInput.trim()) : null
+                    )
+                  ? 'GPS Set'
+                  : 'Set GPS',
+                badgeTone: deliveryDirty
+                  ? 'bg-[#FFEBD6] text-[#B45309] dark:text-orange-300'
+                  : deliveryEnabled
+                  ? 'bg-[#EDF9F0] text-[#087A50] dark:bg-emerald-950/40 dark:text-emerald-400'
+                  : 'bg-[#FFEBD6] text-[#E87916]',
+              },
+            ]).map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`flex flex-col justify-between rounded-2xl border p-3.5 text-left transition-all ${
+                    isActive
+                      ? 'border-[#E87916] bg-[#FFEBD6]/45 dark:bg-[#E87916]/15 shadow-card ring-1 ring-[#E87916]/30'
+                      : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] hover:border-[#E87916]/50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 w-full">
+                    <div
+                      className={`h-8 w-8 rounded-xl flex items-center justify-center ${
+                        isActive ? 'bg-gradient-to-br from-[#FF7E0F] to-[#E86D00] text-white' : 'bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B]'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${tab.badgeTone}`}>
+                      {tab.badge}
+                    </span>
+                  </div>
+                  <div className="mt-2.5">
+                    <p className={`text-xs font-extrabold ${isActive ? 'text-[#B45309] dark:text-[#FF9D42]' : 'text-[#172033] dark:text-[#F8FAFC]'}`}>
+                      {tab.label}
+                    </p>
+                    <p className="text-[10.5px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 truncate">
+                      {tab.sub}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
 
           {loading ? (
             <RestaurantConfigSkeleton />
           ) : (
             <>
               {/* 1. Store Brand Media (Separate Image Update Section) */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
+              <div className={activeTab === 'identity' ? 'rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4' : 'hidden'}>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6] flex items-center gap-2">
-                  <Camera className="h-4 w-4 text-[#DE8626]" />
+                <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-2">
+                  <Camera className="h-4 w-4 text-[#E87916]" />
                   <span>Store Brand Images (Logo & Banner)</span>
                 </h3>
-                <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                   Upload or change your restaurant logo and cover banner independently at any time
                 </p>
               </div>
@@ -440,7 +860,7 @@ export default function RestaurantConfigPage() {
                 type="button"
                 onClick={handleSaveImagesSeparately}
                 disabled={savingImages || uploadingLogo || uploadingBanner}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 px-3.5 py-2 text-xs font-bold text-[#DE8626] hover:bg-amber-500/25 disabled:opacity-50 transition-all self-start sm:self-auto"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 border border-[#E87916]/25 px-3.5 py-2 text-xs font-bold text-[#B45309] dark:text-[#FF9D42] hover:bg-[#E87916] hover:text-white disabled:opacity-50 transition-all self-start sm:self-auto"
               >
                 {savingImages ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -469,9 +889,9 @@ export default function RestaurantConfigPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
               {/* Store Logo Card */}
-              <div className="sm:col-span-5 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 flex flex-col justify-between gap-3">
+              <div className="sm:col-span-5 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 flex flex-col justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="relative h-16 w-16 shrink-0 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] overflow-hidden flex items-center justify-center">
+                  <div className="relative h-16 w-16 shrink-0 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] overflow-hidden flex items-center justify-center">
                     {logoUrl ? (
                       <img
                         src={logoUrl}
@@ -479,7 +899,7 @@ export default function RestaurantConfigPage() {
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <Store className="h-7 w-7 text-[#DE8626]" />
+                      <Store className="h-7 w-7 text-[#E87916]" />
                     )}
                     {uploadingLogo && (
                       <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
@@ -488,10 +908,10 @@ export default function RestaurantConfigPage() {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <p className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                       Store Logo
                     </p>
-                    <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] line-clamp-2">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] line-clamp-2">
                       Displayed on digital menus, QR headers, and receipts
                     </p>
                   </div>
@@ -502,7 +922,7 @@ export default function RestaurantConfigPage() {
                     type="button"
                     disabled={uploadingLogo}
                     onClick={() => logoInputRef.current?.click()}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#DE8626] px-3 py-2 text-[11px] font-bold text-white hover:bg-[#C4721C] disabled:opacity-50 transition-colors"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-3 py-2 text-[11px] font-bold text-white disabled:opacity-50 transition-all"
                   >
                     <Upload className="h-3.5 w-3.5" />
                     <span>{uploadingLogo ? 'Uploading...' : 'Upload Logo'}</span>
@@ -510,7 +930,7 @@ export default function RestaurantConfigPage() {
                   <button
                     type="button"
                     onClick={() => handleOpenImagePicker('logoUrl')}
-                    className="rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 text-[11px] font-semibold text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6] transition-colors"
+                    className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-2 text-[11px] font-semibold text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors"
                   >
                     URL / Preset
                   </button>
@@ -518,9 +938,9 @@ export default function RestaurantConfigPage() {
               </div>
 
               {/* Store Banner Card */}
-              <div className="sm:col-span-7 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 flex flex-col justify-between gap-3">
+              <div className="sm:col-span-7 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 flex flex-col justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="relative h-16 w-28 shrink-0 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] overflow-hidden flex items-center justify-center">
+                  <div className="relative h-16 w-28 shrink-0 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] overflow-hidden flex items-center justify-center">
                     {imageUrl ? (
                       <img
                         src={imageUrl}
@@ -528,7 +948,7 @@ export default function RestaurantConfigPage() {
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <ImageIcon className="h-7 w-7 text-[#667085]" />
+                      <ImageIcon className="h-7 w-7 text-[#64748B]" />
                     )}
                     {uploadingBanner && (
                       <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
@@ -537,10 +957,10 @@ export default function RestaurantConfigPage() {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <p className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                       Store Cover Banner
                     </p>
-                    <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] line-clamp-2">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] line-clamp-2">
                       Widescreen storefront cover shown to dine-in & online guests
                     </p>
                   </div>
@@ -551,7 +971,7 @@ export default function RestaurantConfigPage() {
                     type="button"
                     disabled={uploadingBanner}
                     onClick={() => bannerInputRef.current?.click()}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#DE8626] px-3 py-2 text-[11px] font-bold text-white hover:bg-[#C4721C] disabled:opacity-50 transition-colors"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-3 py-2 text-[11px] font-bold text-white disabled:opacity-50 transition-all"
                   >
                     <Upload className="h-3.5 w-3.5" />
                     <span>{uploadingBanner ? 'Uploading...' : 'Upload Banner'}</span>
@@ -559,7 +979,7 @@ export default function RestaurantConfigPage() {
                   <button
                     type="button"
                     onClick={() => handleOpenImagePicker('imageUrl')}
-                    className="rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 text-[11px] font-semibold text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6] transition-colors"
+                    className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-2 text-[11px] font-semibold text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors"
                   >
                     URL / Preset
                   </button>
@@ -568,18 +988,19 @@ export default function RestaurantConfigPage() {
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} className={activeTab === 'location' ? 'hidden' : 'space-y-6'}>
+            <div className={activeTab === 'operations' ? 'space-y-6' : 'hidden'}>
             {/* Store Operational Status Card */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
+              <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                 Shift Operating Status
               </h3>
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
                     Accept Orders & Dining Service
                   </p>
-                  <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                  <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                     Toggle whether your store is currently open to receive counter orders and table billing
                   </p>
                 </div>
@@ -587,7 +1008,7 @@ export default function RestaurantConfigPage() {
                   type="button"
                   onClick={() => setIsOpen(!isOpen)}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
-                    isOpen ? 'bg-[#DE8626]' : 'bg-gray-300 dark:bg-gray-700'
+                    isOpen ? 'bg-[#16A34A]' : 'bg-gray-300 dark:bg-gray-700'
                   }`}
                 >
                   <span
@@ -599,14 +1020,244 @@ export default function RestaurantConfigPage() {
               </div>
             </div>
 
-            {/* Table QR Ordering & Billing Mode Card */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
+            {/* Business Profile & Seating Model Card */}
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
               <div>
-                <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6] flex items-center gap-2">
-                  <CreditCard className="h-4 w-4 text-[#DE8626]" />
+                <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-2">
+                  <Store className="h-4 w-4 text-[#E87916]" />
+                  <span>Store Business Profile &amp; Seating Model</span>
+                </h3>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                  Define how customer ordering and seating operate for this outlet.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {[
+                  {
+                    key: 'QSR_CAFE' as const,
+                    title: 'Quick Cafe / QSR',
+                    badge: 'Token System',
+                    desc: 'Counter takeout & token pickup. Floor tables hidden.',
+                    icon: Coffee,
+                    locked: false,
+                  },
+                  {
+                    key: 'DINE_IN' as const,
+                    title: 'Dine-In Restaurant',
+                    badge: isTableOrderAllowed ? 'Tables Active' : 'Plan Upgrade',
+                    desc: 'Full table seating, QR menus & running tabs.',
+                    icon: UtensilsCrossed,
+                    locked: !isTableOrderAllowed,
+                  },
+                  {
+                    key: 'HYBRID' as const,
+                    title: 'Hybrid Store',
+                    badge: isTableOrderAllowed ? 'Tables + Tokens' : 'Plan Upgrade',
+                    desc: 'Supports both Dine-In tables and Takeaway counters.',
+                    icon: Store,
+                    locked: !isTableOrderAllowed,
+                  },
+                ].map((opt) => {
+                  const Icon = opt.icon;
+                  const active = businessProfile === opt.key && !opt.locked;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      disabled={savingProfile}
+                      onClick={() => handleSaveBusinessProfile(opt.key)}
+                      className={`text-left rounded-xl border p-3.5 transition-all ${
+                        active
+                          ? 'border-[#E87916] bg-[#FFEBD6]/45 dark:bg-[#E87916]/15 ring-1 ring-[#E87916]'
+                          : 'border-[#E8E5DF] dark:border-[#26323E] hover:border-[#E87916]/50'
+                      } ${opt.locked ? 'opacity-75' : ''}`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <Icon className={`h-4 w-4 ${active ? 'text-[#E87916]' : 'text-[#64748B]'}`} />
+                          <span className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC]">
+                            {opt.title}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FFEBD6] text-[#B45309] dark:bg-amber-900/50 dark:text-amber-300">
+                          {opt.badge}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] leading-snug">
+                        {opt.desc}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Operating Hours & Schedule Card */}
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-[#E87916]" />
+                  <span>Operating Hours &amp; Order Window</span>
+                </h3>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                  Control daily opening/closing times and last-order cutoff buffer before closing.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {[
+                  { key: 'SCHEDULE' as const, label: 'Auto Schedule (Daily Hours)' },
+                  { key: 'MANUAL' as const, label: 'Manual Open / Close' },
+                ].map((m) => (
+                  <button
+                    key={m.key}
+                    type="button"
+                    onClick={() => setOrderingMode(m.key)}
+                    className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
+                      orderingMode === m.key
+                        ? 'border-transparent bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
+                    Opening Time (24h)
+                  </label>
+                  <input
+                    type="text"
+                    value={openingTime}
+                    onChange={(e) => setOpeningTime(e.target.value)}
+                    placeholder="10:00"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
+                    Closing Time (24h)
+                  </label>
+                  <input
+                    type="text"
+                    value={closingTime}
+                    onChange={(e) => setClosingTime(e.target.value)}
+                    placeholder="23:00"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
+                    Last Order Buffer (Mins)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="180"
+                    value={lastOrderBufferMinutes}
+                    onChange={(e) => setLastOrderBufferMinutes(e.target.value)}
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Advance Table Booking & Reservation Policy Card */}
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-[#E87916]" />
+                    <span>Advance Table Booking &amp; Reservation Policy</span>
+                  </h3>
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                    Configure advance table reservations, dining slot duration, and booking deposit rules.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={isAdvanceBookingEnabled}
+                  onChange={(e) => setIsAdvanceBookingEnabled(e.target.checked)}
+                  className="h-5 w-5 accent-[#E87916] cursor-pointer shrink-0"
+                />
+              </div>
+
+              {isAdvanceBookingEnabled && (
+                <div className="space-y-4 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
+                        Avg Dining Duration (Mins)
+                      </label>
+                      <input
+                        type="number"
+                        min="15"
+                        max="300"
+                        value={slotDurationMinutes}
+                        onChange={(e) => setSlotDurationMinutes(e.target.value)}
+                        className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
+                        Advance Booking Window (Days)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="90"
+                        value={advanceBookingWindowDays}
+                        onChange={(e) => setAdvanceBookingWindowDays(e.target.value)}
+                        className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                    <label className="flex items-center justify-between rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 cursor-pointer">
+                      <div>
+                        <span className="block text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">Require Advance Deposit</span>
+                        <span className="block text-[10.5px] text-[#64748B]">Collect per-guest deposit on booking</span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={requireAdvanceDeposit}
+                        onChange={(e) => setRequireAdvanceDeposit(e.target.checked)}
+                        className="h-4 w-4 accent-[#E87916]"
+                      />
+                    </label>
+
+                    {requireAdvanceDeposit && (
+                      <div>
+                        <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
+                          Deposit Per Person (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={depositAmountPerPerson}
+                          onChange={(e) => setDepositAmountPerPerson(e.target.value)}
+                          className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Table QR Ordering & Billing Mode Card */}
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-2">
+                  <CreditCard className="h-4 w-4 text-[#E87916]" />
                   <span>Table QR Ordering & Billing Mode</span>
                 </h3>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-0.5">
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                   Choose whether in-store table diners must pay upfront online before food prep or pay their consolidated bill at checkout.
                 </p>
               </div>
@@ -617,31 +1268,31 @@ export default function RestaurantConfigPage() {
                   onClick={() => setDineInPaymentMode('PREPAID')}
                   className={`cursor-pointer rounded-xl border p-4 transition-all relative ${
                     dineInPaymentMode === 'PREPAID'
-                      ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20 ring-1 ring-emerald-500'
-                      : 'border-[#E7E1DA] dark:border-[#2B3540] hover:border-emerald-400/50'
+                      ? 'border-[#087A50] bg-[#EDF9F0]/60 dark:bg-emerald-950/20 ring-1 ring-[#087A50]'
+                      : 'border-[#E8E5DF] dark:border-[#26323E] hover:border-[#087A50]/50'
                   }`}
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex items-start gap-3">
-                      <div className="h-8 w-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 flex items-center justify-center font-bold shrink-0 mt-0.5">
+                      <div className="h-8 w-8 rounded-lg bg-[#EDF9F0] dark:bg-emerald-900/40 text-[#087A50] flex items-center justify-center font-bold shrink-0 mt-0.5">
                         ⚡
                       </div>
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                          <span className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                             Prepaid (Pay & Order)
                           </span>
-                          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300">
+                          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-[#EDF9F0] border border-[#CBEAD4] text-[#087A50] dark:bg-emerald-900/60 dark:text-emerald-300">
                             Default / Recommended
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] mt-1 leading-relaxed">
+                        <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-1 leading-relaxed">
                           Customers pay online (UPI / Cards) upfront. Auto-fires to KDS. Eliminates unpaid bills and ghost orders 100%.
                         </p>
                       </div>
                     </div>
                     <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
-                      dineInPaymentMode === 'PREPAID' ? 'border-emerald-600 bg-emerald-600' : 'border-[#94A3B8]'
+                      dineInPaymentMode === 'PREPAID' ? 'border-[#087A50] bg-[#087A50]' : 'border-[#94A3B8]'
                     }`}>
                       {dineInPaymentMode === 'PREPAID' && <div className="h-1.5 w-1.5 rounded-full bg-white" />}
                     </div>
@@ -653,31 +1304,31 @@ export default function RestaurantConfigPage() {
                   onClick={() => setDineInPaymentMode('POSTPAID')}
                   className={`cursor-pointer rounded-xl border p-4 transition-all relative ${
                     dineInPaymentMode === 'POSTPAID'
-                      ? 'border-[#DE8626] bg-amber-50/40 dark:bg-amber-950/20 ring-1 ring-[#DE8626]'
-                      : 'border-[#E7E1DA] dark:border-[#2B3540] hover:border-amber-400/50'
+                      ? 'border-[#E87916] bg-[#FFEBD6]/45 dark:bg-[#E87916]/15 ring-1 ring-[#E87916]'
+                      : 'border-[#E8E5DF] dark:border-[#26323E] hover:border-[#E87916]/50'
                   }`}
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex items-start gap-3">
-                      <div className="h-8 w-8 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-[#DE8626] flex items-center justify-center font-bold shrink-0 mt-0.5">
+                      <div className="h-8 w-8 rounded-lg bg-[#FFEBD6] dark:bg-amber-900/40 text-[#E87916] flex items-center justify-center font-bold shrink-0 mt-0.5">
                         🍽️
                       </div>
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                          <span className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                             Postpaid (Pay Later)
                           </span>
-                          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300">
+                          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-[#FFEBD6] border border-[#E87916]/25 text-[#B45309] dark:bg-amber-900/60 dark:text-amber-300">
                             Multi-Round KOT
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] mt-1 leading-relaxed">
+                        <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-1 leading-relaxed">
                           Diners order to a table tab. Cashier confirms & fires KOT. Multi-round KOT enabled. Settle consolidated bill at the counter.
                         </p>
                       </div>
                     </div>
                     <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
-                      dineInPaymentMode === 'POSTPAID' ? 'border-[#DE8626] bg-[#DE8626]' : 'border-[#94A3B8]'
+                      dineInPaymentMode === 'POSTPAID' ? 'border-[#E87916] bg-[#E87916]' : 'border-[#94A3B8]'
                     }`}>
                       {dineInPaymentMode === 'POSTPAID' && <div className="h-1.5 w-1.5 rounded-full bg-white" />}
                     </div>
@@ -686,16 +1337,16 @@ export default function RestaurantConfigPage() {
               </div>
 
               {/* QR Code Quick Launch & Print Action Banner */}
-              <div className="mt-4 rounded-xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 via-[#FFF4E5]/50 dark:via-[#2A1E11]/40 to-transparent p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="mt-4 rounded-xl border border-[#E87916]/25 bg-[#FFEBD6]/40 dark:bg-[#E87916]/10 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#DE8626] text-white shadow-sm">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF7E0F] to-[#E86D00] text-white shadow-sm">
                     <QrCode className="h-5 w-5" />
                   </div>
                   <div>
-                    <h4 className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <h4 className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
                       Store Profile QR Standee & Dine-in Table QRs
                     </h4>
-                    <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                       Download permanent Store Profile QR for social media / counter standee, or generate table-specific QR stickers for diners.
                     </p>
                   </div>
@@ -705,7 +1356,7 @@ export default function RestaurantConfigPage() {
                   <button
                     type="button"
                     onClick={() => setStoreQrOpen(true)}
-                    className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 rounded-xl bg-[#DE8626] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#C4721C] transition-colors"
+                    className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-all"
                   >
                     <QrCode className="h-3.5 w-3.5" />
                     <span>Store Profile QR</span>
@@ -713,108 +1364,100 @@ export default function RestaurantConfigPage() {
                   <button
                     type="button"
                     onClick={() => router.push('/tables')}
-                    className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3.5 py-2 text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                    className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3.5 py-2 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F8F7F4] dark:hover:bg-[#11151B] transition-colors"
                   >
                     <span>Manage Table QRs</span>
-                    <ArrowRight className="h-3.5 w-3.5 text-[#DE8626]" />
+                    <ArrowRight className="h-3.5 w-3.5 text-[#E87916]" />
                   </button>
                 </div>
               </div>
             </div>
+            </div>
 
+            <div className={activeTab === 'identity' ? 'space-y-6' : 'hidden'}>
             {/* Basic Store Info */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
+              <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                 Store Identity & Receipts
               </h3>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
-                  Restaurant Legal / Brand Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
-                />
-              </div>
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
+                    Restaurant Legal / Brand Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                     Store Phone Number
                   </label>
                   <input
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
-                    Official Support Email
-                  </label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+                <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                   Complete Street Address
                 </label>
                 <input
                   type="text"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                  className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">City</label>
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">City</label>
                   <input
                     type="text"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">State *</label>
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">State *</label>
                   <button
                     type="button"
                     onClick={() => {
                       setStateSearchQuery('');
                       setStateModalVisible(true);
                     }}
-                    className="w-full flex items-center justify-between rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:border-[#DE8626] transition-colors"
+                    className="w-full flex items-center justify-between rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] transition-colors"
                   >
                     <span className="truncate">{getSelectedStateDisplay(state)}</span>
-                    <ChevronDown className="h-4 w-4 text-[#667085] shrink-0" />
+                    <ChevronDown className="h-4 w-4 text-[#64748B] shrink-0" />
                   </button>
                 </div>
               </div>
             </div>
+            </div>
 
+            <div className={activeTab === 'taxes' ? 'space-y-6' : 'hidden'}>
             {/* GST & Taxes Configuration */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
+              <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                 GST & Tax Configuration
               </h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                     GSTIN Number
                   </label>
                   <input
@@ -822,27 +1465,12 @@ export default function RestaurantConfigPage() {
                     value={gstNumber}
                     onChange={(e) => setGstNumber(e.target.value)}
                     placeholder="e.g. 29AAAAA0000A1Z5"
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
-                    FSSAI License Number
-                  </label>
-                  <input
-                    type="text"
-                    value={fssaiNumber}
-                    onChange={(e) => setFssaiNumber(e.target.value)}
-                    placeholder="e.g. 11223344556677"
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                     CGST Rate (%)
                   </label>
                   <input
@@ -851,12 +1479,12 @@ export default function RestaurantConfigPage() {
                     min="0"
                     value={cgstRate}
                     onChange={(e) => setCgstRate(e.target.value)}
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                     SGST Rate (%)
                   </label>
                   <input
@@ -865,34 +1493,297 @@ export default function RestaurantConfigPage() {
                     min="0"
                     value={sgstRate}
                     onChange={(e) => setSgstRate(e.target.value)}
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
-                    Service Charge (%)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    value={serviceChargeRate}
-                    onChange={(e) => setServiceChargeRate(e.target.value)}
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
               </div>
+            </div>
             </div>
 
             <div className="flex justify-end">
               <button
                 type="submit"
                 disabled={saving || loading}
-                className="flex items-center gap-2 rounded-2xl bg-[#DE8626] px-6 py-3 text-xs font-bold text-white shadow-md shadow-[#DE8626]/20 hover:bg-[#C4721C] disabled:opacity-50 transition-all"
+                className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-6 py-3 text-xs font-bold text-white shadow-md shadow-[#E87916]/25 disabled:opacity-50 transition-all"
               >
                 <Save className="h-4 w-4" />
-                <span>{saving ? 'Saving...' : 'Save Configuration'}</span>
+                <span>
+                  {saving
+                    ? 'Saving...'
+                    : activeTab === 'taxes'
+                    ? 'Save Tax Configuration'
+                    : activeTab === 'operations'
+                    ? 'Save Operations Settings'
+                    : 'Save Profile & Media'}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {/* 3. Store GPS Location, Discovery & Home Delivery Configuration */}
+          <form
+            onSubmit={handleSaveDeliverySettings}
+            className={activeTab === 'location' ? 'rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-5' : 'hidden'}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E8E5DF] dark:border-[#26323E] pb-4">
+              <div>
+                <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-2">
+                  <Bike className="h-4 w-4 text-[#E87916]" />
+                  <span>Store GPS Location, Discovery &amp; Home Delivery</span>
+                </h3>
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                  Configure outlet latitude/longitude, Veg/Non-Veg filter, and live delivery controls (Owner, Manager, or Cashier)
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setMapPickerOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E87916]/35 bg-[#FFEBD6]/60 dark:bg-[#E87916]/15 px-3.5 py-2 text-xs font-bold text-[#B45309] dark:text-[#FF9D42] hover:bg-[#E87916] hover:text-white transition-all"
+                >
+                  <MapIcon className="h-3.5 w-3.5" />
+                  <span>Pick on Map</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDetectStoreGps}
+                  disabled={detectingGps}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-3.5 py-2 text-xs font-bold text-white disabled:opacity-60 transition-all"
+                >
+                  {detectingGps ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LocateFixed className="h-3.5 w-3.5" />}
+                  <span>{detectingGps ? 'Detecting GPS...' : 'Detect Store GPS'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#64748B] uppercase mb-1">
+                Paste Google Maps URL or &ldquo;Lat, Lng&rdquo; (Zero Paid Map API)
+              </label>
+              <input
+                type="text"
+                value={mapLinkInput}
+                onChange={(e) => handleExtractMapCoordinates(e.target.value)}
+                placeholder="https://www.google.com/maps/place/.../@12.9716,77.5946,17z  or  12.9716, 77.5946"
+                className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs text-[#172033] dark:text-[#F8FAFC] outline-hidden focus:border-[#E87916]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748B] uppercase mb-1">Latitude</label>
+                <input
+                  type="text"
+                  value={latitudeInput}
+                  onChange={(e) => {
+                    setLatitudeInput(e.target.value);
+                    setDeliveryDirty(true);
+                  }}
+                  placeholder="12.971600"
+                  className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-mono text-[#172033] dark:text-[#F8FAFC] outline-hidden focus:border-[#E87916]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748B] uppercase mb-1">Longitude</label>
+                <input
+                  type="text"
+                  value={longitudeInput}
+                  onChange={(e) => {
+                    setLongitudeInput(e.target.value);
+                    setDeliveryDirty(true);
+                  }}
+                  placeholder="77.594600"
+                  className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-mono text-[#172033] dark:text-[#F8FAFC] outline-hidden focus:border-[#E87916]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748B] uppercase mb-1">Dietary Filter</label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { key: 'BOTH' as const, label: 'Both' },
+                    { key: 'PURE_VEG' as const, label: 'Pure Veg' },
+                    { key: 'NON_VEG' as const, label: 'Non-Veg' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => {
+                        setDietaryType(opt.key);
+                        setDeliveryDirty(true);
+                      }}
+                      className={`rounded-xl border px-2 py-2.5 text-[11px] font-bold transition-colors ${
+                        dietaryType === opt.key
+                          ? 'border-transparent bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white'
+                          : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748B] uppercase mb-1">Cuisines (Comma Separated)</label>
+                <input
+                  type="text"
+                  value={cuisinesInput}
+                  onChange={(e) => {
+                    setCuisinesInput(e.target.value);
+                    setDeliveryDirty(true);
+                  }}
+                  placeholder="North Indian, Biryani, Chinese"
+                  className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs text-[#172033] dark:text-[#F8FAFC] outline-hidden focus:border-[#E87916]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748B] uppercase mb-1">Avg Prep Time (Mins)</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="180"
+                  value={avgPrepTimeInput}
+                  onChange={(e) => {
+                    setAvgPrepTimeInput(e.target.value);
+                    setDeliveryDirty(true);
+                  }}
+                  className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs text-[#172033] dark:text-[#F8FAFC] outline-hidden focus:border-[#E87916]"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#E87916]/25 bg-[#FFEBD6]/40 dark:bg-[#E87916]/10 p-3.5 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">Enable Home Delivery</p>
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                  Customers within delivery radius can order delivery directly from your Menza storefront
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={deliveryEnabled}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    const lat = latitudeInput.trim() ? Number(latitudeInput.trim()) : undefined;
+                    const lng = longitudeInput.trim() ? Number(longitudeInput.trim()) : undefined;
+                    if (!isValidCoordinates(lat, lng)) {
+                      showToast(
+                        'Please detect Store GPS or pick a location on the Map before enabling Home Delivery.',
+                        'warning',
+                        'GPS Required'
+                      );
+                      return;
+                    }
+                  }
+                  setDeliveryEnabled(e.target.checked);
+                  setDeliveryDirty(true);
+                }}
+                className="h-5 w-5 accent-[#E87916] cursor-pointer"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748B] uppercase mb-1">Radius (km)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="50"
+                  value={deliveryRadiusInput}
+                  onChange={(e) => {
+                    setDeliveryRadiusInput(e.target.value);
+                    setDeliveryDirty(true);
+                  }}
+                  className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3 py-2 text-xs text-[#172033] dark:text-[#F8FAFC] outline-hidden focus:border-[#E87916]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748B] uppercase mb-1">Delivery Fee (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={deliveryFeeInput}
+                  onChange={(e) => {
+                    setDeliveryFeeInput(e.target.value);
+                    setDeliveryDirty(true);
+                  }}
+                  className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3 py-2 text-xs text-[#172033] dark:text-[#F8FAFC] outline-hidden focus:border-[#E87916]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748B] uppercase mb-1">Free Above (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Optional"
+                  value={freeDeliveryAboveInput}
+                  onChange={(e) => {
+                    setFreeDeliveryAboveInput(e.target.value);
+                    setDeliveryDirty(true);
+                  }}
+                  className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3 py-2 text-xs text-[#172033] dark:text-[#F8FAFC] outline-hidden focus:border-[#E87916]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748B] uppercase mb-1">Min Order (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={minDeliveryOrderInput}
+                  onChange={(e) => {
+                    setMinDeliveryOrderInput(e.target.value);
+                    setDeliveryDirty(true);
+                  }}
+                  className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3 py-2 text-xs text-[#172033] dark:text-[#F8FAFC] outline-hidden focus:border-[#E87916]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex items-center justify-between rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 cursor-pointer">
+                <div>
+                  <span className="block text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">Require Prepaid Payment</span>
+                  <span className="block text-[10.5px] text-[#64748B]">Customers pay online during delivery checkout</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={isPaymentRequiredForDelivery}
+                  onChange={(e) => {
+                    setIsPaymentRequiredForDelivery(e.target.checked);
+                    setDeliveryDirty(true);
+                  }}
+                  className="h-4 w-4 accent-[#E87916]"
+                />
+              </label>
+
+              <label className="flex items-center justify-between rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 cursor-pointer">
+                <div>
+                  <span className="block text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">Allow Cash on Delivery (COD)</span>
+                  <span className="block text-[10.5px] text-[#64748B]">Enable cash collection at customer doorstep</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={allowCashOnDelivery}
+                  onChange={(e) => {
+                    setAllowCashOnDelivery(e.target.checked);
+                    setDeliveryDirty(true);
+                  }}
+                  className="h-4 w-4 accent-[#E87916]"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={savingDelivery}
+                className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-white disabled:opacity-60 shadow-sm transition-all"
+              >
+                {savingDelivery ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                <span>{savingDelivery ? 'Saving...' : 'Save Location & Delivery Settings'}</span>
               </button>
             </div>
           </form>
@@ -902,36 +1793,36 @@ export default function RestaurantConfigPage() {
           {/* Searchable State Selection Modal */}
           {stateModalVisible && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-              <div className="w-full max-w-md rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
-                <div className="flex items-center justify-between border-b border-[#E7E1DA]/60 dark:border-[#2B3540]/60 pb-3">
+              <div className="w-full max-w-md rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
+                <div className="flex items-center justify-between border-b border-[#E8E5DF] dark:border-[#26323E] pb-3">
                   <div className="flex items-center gap-2">
-                    <Globe className="h-4 w-4 text-[#DE8626]" />
-                    <h3 className="text-sm font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <Globe className="h-4 w-4 text-[#E87916]" />
+                    <h3 className="text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                       Select State
                     </h3>
                   </div>
                   <button
                     type="button"
                     onClick={() => setStateModalVisible(false)}
-                    className="rounded-xl p-1 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5"
+                    className="rounded-xl p-1 text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-[#11151B]"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
 
                 <div className="relative">
-                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#667085]" />
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B]" />
                   <input
                     type="text"
                     autoFocus
                     placeholder="Search state by name or code..."
                     value={stateSearchQuery}
                     onChange={(e) => setStateSearchQuery(e.target.value)}
-                    className="w-full rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] pl-10 pr-4 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                    className="w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] pl-10 pr-4 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-hidden focus:border-[#E87916]"
                   />
                 </div>
 
-                <div className="max-h-72 overflow-y-auto space-y-1.5 divide-y divide-[#E7E1DA]/40 dark:divide-[#2B3540]/40">
+                <div className="max-h-72 overflow-y-auto space-y-1.5 divide-y divide-[#E8E5DF]/50 dark:divide-[#26323E]/50">
                   {filteredStates.map((st) => {
                     const isSelected =
                       st.stateCode.toLowerCase() === (state || '').toLowerCase() ||
@@ -947,15 +1838,15 @@ export default function RestaurantConfigPage() {
                         }}
                         className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs transition-colors ${
                           isSelected
-                            ? 'bg-amber-500/15 font-bold text-[#DE8626]'
-                            : 'text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5'
+                            ? 'bg-[#FFEBD6] font-bold text-[#E87916]'
+                            : 'text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F8F7F4] dark:hover:bg-[#11151B]'
                         }`}
                       >
                         <div className="flex items-center gap-2.5">
-                          <MapPin className={`h-4 w-4 ${isSelected ? 'text-[#DE8626]' : 'text-[#667085]'}`} />
+                          <MapPin className={`h-4 w-4 ${isSelected ? 'text-[#E87916]' : 'text-[#64748B]'}`} />
                           <span>{st.stateDesc} ({st.stateCode})</span>
                         </div>
-                        {isSelected && <Check className="h-4 w-4 text-[#DE8626]" />}
+                        {isSelected && <Check className="h-4 w-4 text-[#E87916]" />}
                       </button>
                     );
                   })}
@@ -967,25 +1858,25 @@ export default function RestaurantConfigPage() {
           {/* Image URL & Preset Modal */}
           {imageModalVisible && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-              <div className="w-full max-w-md rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
-                <div className="flex items-center justify-between border-b border-[#E7E1DA]/60 dark:border-[#2B3540]/60 pb-3">
+              <div className="w-full max-w-md rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
+                <div className="flex items-center justify-between border-b border-[#E8E5DF] dark:border-[#26323E] pb-3">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-[#DE8626]" />
-                    <h3 className="text-sm font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <Sparkles className="h-4 w-4 text-[#E87916]" />
+                    <h3 className="text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                       Update {activeUploadTarget === 'imageUrl' ? 'Store Banner' : 'Store Logo'}
                     </h3>
                   </div>
                   <button
                     type="button"
                     onClick={() => setImageModalVisible(false)}
-                    className="rounded-xl p-1 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5"
+                    className="rounded-xl p-1 text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-[#11151B]"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-[#667085] uppercase mb-1">
+                  <label className="block text-[11px] font-bold text-[#64748B] uppercase mb-1">
                     Direct Image URL
                   </label>
                   <div className="flex items-center gap-2">
@@ -994,12 +1885,12 @@ export default function RestaurantConfigPage() {
                       placeholder="https://example.com/image.jpg"
                       value={customImageUrlInput}
                       onChange={(e) => setCustomImageUrlInput(e.target.value)}
-                      className="flex-1 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                      className="flex-1 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3 py-2 text-xs text-[#172033] dark:text-[#F8FAFC] outline-hidden focus:border-[#E87916]"
                     />
                     <button
                       type="button"
                       onClick={() => handleApplyImageSelection(customImageUrlInput)}
-                      className="rounded-xl bg-[#DE8626] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#C4721C]"
+                      className="rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-3.5 py-2 text-xs font-bold text-white transition-all"
                     >
                       Save & Apply
                     </button>
@@ -1007,7 +1898,7 @@ export default function RestaurantConfigPage() {
                 </div>
 
                 <div className="pt-2">
-                  <p className="text-[11px] font-bold text-[#667085] uppercase mb-2">
+                  <p className="text-[11px] font-bold text-[#64748B] uppercase mb-2">
                     Or Choose Sample Preset:
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -1015,7 +1906,7 @@ export default function RestaurantConfigPage() {
                       <div
                         key={idx}
                         onClick={() => handleApplyImageSelection(url)}
-                        className="group relative rounded-xl overflow-hidden border border-[#E7E1DA] dark:border-[#2B3540] cursor-pointer hover:border-[#DE8626] transition-all"
+                        className="group relative rounded-xl overflow-hidden border border-[#E8E5DF] dark:border-[#26323E] cursor-pointer hover:border-[#E87916] transition-all"
                       >
                         <img
                           src={url}
@@ -1041,6 +1932,31 @@ export default function RestaurantConfigPage() {
             onClose={() => setStoreQrOpen(false)}
             restaurantId={currentRestId}
             restaurantName={name.trim() || activeRestaurant?.restaurantName || 'Menza Restaurant'}
+          />
+
+          {/* Interactive Map Pin-Picker Modal */}
+          <MapLocationPickerModal
+            isOpen={mapPickerOpen}
+            onClose={() => setMapPickerOpen(false)}
+            initialLatitude={latitudeInput.trim() ? Number(latitudeInput.trim()) : null}
+            initialLongitude={longitudeInput.trim() ? Number(longitudeInput.trim()) : null}
+            addressHint={[address, city, state].filter(Boolean).join(', ')}
+            onConfirm={({ latitude, longitude, resolvedAddress }) => {
+              setLatitudeInput(formatCoordInput(latitude));
+              setLongitudeInput(formatCoordInput(longitude));
+              if (!address.trim() && resolvedAddress?.address) {
+                setAddress(resolvedAddress.address);
+              }
+              if (!city.trim() && resolvedAddress?.city) {
+                setCity(resolvedAddress.city);
+              }
+              setDeliveryDirty(true);
+              showToast(
+                `Pin selected (${latitude.toFixed(5)}, ${longitude.toFixed(5)}). Click Save Location & Delivery Settings to publish.`,
+                'info',
+                'Coordinates Applied'
+              );
+            }}
           />
         </div>
       </AppShell>

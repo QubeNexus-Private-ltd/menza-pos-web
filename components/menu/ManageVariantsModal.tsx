@@ -216,40 +216,40 @@ export function ManageVariantsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="w-full max-w-2xl rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="flex items-center justify-between p-5 border-b border-[#E7E1DA] dark:border-[#2B3540]">
+        <div className="flex items-center justify-between p-5 border-b border-[#E8E5DF] dark:border-[#26323E]">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+              <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                 Portions & Addon Modifiers
               </h3>
-              <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-[#DE8626]">
+              <span className="rounded-full bg-[#FFEBD6] border border-[#E87916]/25 px-2.5 py-0.5 text-xs font-bold text-[#B45309]">
                 {item.itemName} (₹{item.price})
               </span>
             </div>
-            <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-0.5">
+            <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
               Configure portion sizes (Half/Full) and add-on toppings for kitchen & POS orders
             </p>
           </div>
 
           <button
             onClick={onClose}
-            className="rounded-xl p-1.5 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5"
+            className="rounded-xl p-1.5 text-[#64748B] hover:bg-black/5 dark:hover:bg-white/5"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Dual Tabs Bar */}
-        <div className="flex border-b border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-5">
+        <div className="flex border-b border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-5">
           <button
             type="button"
             onClick={() => setActiveTab('variants')}
             className={`flex items-center gap-2 py-3 px-4 text-xs font-bold border-b-2 transition-all ${
               activeTab === 'variants'
-                ? 'border-[#DE8626] text-[#DE8626]'
-                : 'border-transparent text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                ? 'border-[#E87916] text-[#E87916]'
+                : 'border-transparent text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
             }`}
           >
             <Layers className="h-4 w-4" />
@@ -261,8 +261,8 @@ export function ManageVariantsModal({
             onClick={() => setActiveTab('modifiers')}
             className={`flex items-center gap-2 py-3 px-4 text-xs font-bold border-b-2 transition-all ${
               activeTab === 'modifiers'
-                ? 'border-[#DE8626] text-[#DE8626]'
-                : 'border-transparent text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                ? 'border-[#E87916] text-[#E87916]'
+                : 'border-transparent text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
             }`}
           >
             <Sparkles className="h-4 w-4" />
@@ -273,7 +273,7 @@ export function ManageVariantsModal({
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {loading ? (
-            <div className="py-20 text-center text-xs text-[#667085] animate-pulse">
+            <div className="py-20 text-center text-xs text-[#64748B] animate-pulse">
               Loading customization rules...
             </div>
           ) : activeTab === 'variants' ? (
@@ -282,10 +282,10 @@ export function ManageVariantsModal({
               {/* Add Variant Form */}
               <form
                 onSubmit={handleAddVariant}
-                className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
+                className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
               >
                 <div className="flex-1">
-                  <label className="block text-[10px] font-bold text-[#667085] uppercase mb-1">
+                  <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
                     Portion / Size Name *
                   </label>
                   <input
@@ -294,12 +294,12 @@ export function ManageVariantsModal({
                     value={newVariantName}
                     onChange={(e) => setNewVariantName(e.target.value)}
                     placeholder="e.g. Regular, Half, Full, 500g"
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 text-xs font-medium text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-2 text-xs font-medium text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
 
                 <div className="w-full sm:w-36">
-                  <label className="block text-[10px] font-bold text-[#667085] uppercase mb-1">
+                  <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
                     Price Delta (₹)
                   </label>
                   <input
@@ -308,14 +308,14 @@ export function ManageVariantsModal({
                     value={newVariantPrice}
                     onChange={(e) => setNewVariantPrice(e.target.value)}
                     placeholder="e.g. +80 or 0"
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-2 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916] tabular-nums"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={isAddingVariant}
-                  className="flex items-center justify-center gap-1.5 rounded-xl bg-[#DE8626] px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-[#DE8626]/20 hover:bg-[#C4721C] disabled:opacity-50 transition-colors shrink-0"
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-[#E87916]/20 disabled:opacity-50 transition-all shrink-0"
                 >
                   <Plus className="h-4 w-4" />
                   <span>{isAddingVariant ? 'Adding...' : 'Add Portion'}</span>
@@ -323,30 +323,30 @@ export function ManageVariantsModal({
               </form>
 
               {/* Variants List */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] overflow-hidden">
-                <div className="px-4 py-3 bg-[#FAF7F2] dark:bg-[#151A20] border-b border-[#E7E1DA] dark:border-[#2B3540] flex justify-between text-xs font-bold text-[#667085]">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] overflow-hidden">
+                <div className="px-4 py-3 bg-[#F8F7F4] dark:bg-[#11151B] border-b border-[#E8E5DF] dark:border-[#26323E] flex justify-between text-xs font-bold text-[#64748B]">
                   <span>Configured Portions</span>
                   <span>Calculated Price</span>
                 </div>
 
                 {variants.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-[#667085]">
+                  <div className="py-12 text-center text-xs text-[#64748B]">
                     No custom portions added yet. This dish sells at its standard base price of ₹{item.price}.
                   </div>
                 ) : (
-                  <div className="divide-y divide-[#E7E1DA]/60 dark:divide-[#2B3540]/60 text-xs">
+                  <div className="divide-y divide-[#E8E5DF] dark:divide-[#26323E] text-xs">
                     {variants.map((v) => {
                       const finalPrice = Number(item.price) + Number(v.additionalPrice || 0);
                       return (
                         <div
                           key={v.id || v.variantName}
-                          className="flex items-center justify-between p-3.5 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                          className="flex items-center justify-between p-3.5 hover:bg-[#F8F7F4] dark:hover:bg-[#11151B] transition-colors"
                         >
                           <div>
-                            <span className="font-bold text-sm text-[#1E2930] dark:text-[#F3F4F6]">
+                            <span className="font-bold text-sm text-[#172033] dark:text-[#F8FAFC]">
                               {v.variantName}
                             </span>
-                            <span className="text-[11px] text-[#667085] ml-2">
+                            <span className="text-[11px] text-[#64748B] ml-2">
                               {v.additionalPrice > 0
                                 ? `(+₹${v.additionalPrice} to base)`
                                 : '(Base Price)'}
@@ -354,14 +354,14 @@ export function ManageVariantsModal({
                           </div>
 
                           <div className="flex items-center gap-3">
-                            <span className="font-extrabold text-[#DE8626] text-sm">
+                            <span className="font-extrabold text-[#E87916] text-sm tabular-nums">
                               ₹{finalPrice}
                             </span>
                             <button
                               type="button"
                               onClick={() => handleDeleteVariant(v.id)}
                               disabled={deletingVariantId === v.id}
-                              className="p-1.5 rounded-lg border border-red-200 dark:border-red-900/40 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors"
+                              className="p-1.5 rounded-lg border border-[#FECACA] dark:border-red-900/40 text-[#DC2626] hover:bg-[#FEF2F2] dark:hover:bg-red-950/20 transition-colors"
                               title="Delete Portion"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -380,10 +380,10 @@ export function ManageVariantsModal({
               {/* Add Modifier Group Bar */}
               <form
                 onSubmit={handleAddModifierGroup}
-                className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 flex gap-3"
+                className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 flex gap-3"
               >
                 <div className="flex-1">
-                  <label className="block text-[10px] font-bold text-[#667085] uppercase mb-1">
+                  <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
                     New Addon / Modifier Group Name
                   </label>
                   <input
@@ -392,13 +392,13 @@ export function ManageVariantsModal({
                     value={newGroupName}
                     onChange={(e) => setNewGroupName(e.target.value)}
                     placeholder="e.g. Extra Toppings, Crust Choice, Cheese Options"
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 text-xs font-medium text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-2 text-xs font-medium text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={isAddingGroup}
-                  className="self-end flex items-center gap-1.5 rounded-xl bg-[#DE8626] px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#C4721C] disabled:opacity-50 transition-colors shrink-0"
+                  className="self-end flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-4 py-2.5 text-xs font-bold text-white shadow-md disabled:opacity-50 transition-all shrink-0"
                 >
                   <FolderPlus className="h-4 w-4" />
                   <span>{isAddingGroup ? 'Creating...' : 'Create Group'}</span>
@@ -406,14 +406,14 @@ export function ManageVariantsModal({
               </form>
 
               {modifierGroups.length === 0 ? (
-                <div className="py-12 text-center text-xs text-[#667085] border border-dashed rounded-2xl">
+                <div className="py-12 text-center text-xs text-[#64748B] border border-dashed border-[#E8E5DF] dark:border-[#26323E] rounded-2xl">
                   No modifier groups added for this dish yet. Create a group above to add optional toppings or addons.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {/* Left: Groups Navigation */}
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-[#667085] uppercase tracking-wider block">
+                    <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block">
                       Select Group
                     </label>
                     <div className="space-y-1.5">
@@ -424,12 +424,12 @@ export function ManageVariantsModal({
                           onClick={() => setSelectedGroupId(g.id)}
                           className={`w-full flex items-center justify-between p-3 rounded-xl border text-left text-xs font-bold transition-all ${
                             (selectedGroupId || modifierGroups[0].id) === g.id
-                              ? 'border-[#DE8626] bg-[#DE8626]/10 text-[#DE8626]'
-                              : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#1E2930] dark:text-[#F3F4F6]'
+                              ? 'border-[#E87916] bg-[#FFEBD6]/45 text-[#E87916]'
+                              : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC]'
                           }`}
                         >
                           <span>{g.groupName}</span>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-white dark:bg-[#1B2127]">
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-white dark:bg-[#161B22]">
                             {g.modifiers.length}
                           </span>
                         </button>
@@ -444,10 +444,10 @@ export function ManageVariantsModal({
                         {/* Add Modifier Item inside selected group */}
                         <form
                           onSubmit={handleAddModifier}
-                          className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-3 flex flex-col sm:flex-row items-stretch sm:items-end gap-2"
+                          className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-3 flex flex-col sm:flex-row items-stretch sm:items-end gap-2"
                         >
                           <div className="flex-1">
-                            <label className="block text-[10px] font-bold text-[#667085] uppercase mb-1">
+                            <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
                               Modifier Name in "{activeGroup.groupName}" *
                             </label>
                             <input
@@ -456,12 +456,12 @@ export function ManageVariantsModal({
                               value={newModName}
                               onChange={(e) => setNewModName(e.target.value)}
                               placeholder="e.g. Extra Mozzarella, Green Olives"
-                              className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-1.5 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                              className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-1.5 text-xs text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                             />
                           </div>
 
                           <div className="w-28">
-                            <label className="block text-[10px] font-bold text-[#667085] uppercase mb-1">
+                            <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
                               Price (₹)
                             </label>
                             <input
@@ -470,14 +470,14 @@ export function ManageVariantsModal({
                               value={newModPrice}
                               onChange={(e) => setNewModPrice(e.target.value)}
                               placeholder="e.g. 40"
-                              className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-1.5 text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                              className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-1.5 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916] tabular-nums"
                             />
                           </div>
 
                           <button
                             type="submit"
                             disabled={isAddingMod}
-                            className="flex items-center justify-center gap-1 rounded-xl bg-[#DE8626] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#C4721C] shrink-0"
+                            className="flex items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-4 py-2 text-xs font-bold text-white shadow-sm shrink-0"
                           >
                             <Plus className="h-3.5 w-3.5" />
                             <span>Add</span>
@@ -485,22 +485,22 @@ export function ManageVariantsModal({
                         </form>
 
                         {/* List of modifiers in group */}
-                        <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] overflow-hidden">
+                        <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] overflow-hidden">
                           {activeGroup.modifiers.length === 0 ? (
-                            <div className="py-8 text-center text-xs text-[#667085]">
+                            <div className="py-8 text-center text-xs text-[#64748B]">
                               No addons added to this group yet. Add items above.
                             </div>
                           ) : (
-                            <div className="divide-y divide-[#E7E1DA]/60 dark:divide-[#2B3540]/60 text-xs">
+                            <div className="divide-y divide-[#E8E5DF] dark:divide-[#26323E] text-xs">
                               {activeGroup.modifiers.map((m) => (
                                 <div
                                   key={m.id || m.modifierName}
                                   className="flex items-center justify-between p-3"
                                 >
-                                  <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                                  <span className="font-bold text-[#172033] dark:text-[#F8FAFC]">
                                     {m.modifierName}
                                   </span>
-                                  <span className="font-extrabold text-[#DE8626]">
+                                  <span className="font-extrabold text-[#E87916] tabular-nums">
                                     +₹{m.extraPrice}
                                   </span>
                                 </div>
@@ -518,11 +518,11 @@ export function ManageVariantsModal({
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] flex justify-end">
+        <div className="p-4 border-t border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="px-6 py-2.5 rounded-xl bg-[#DE8626] text-white text-xs font-bold shadow-md hover:bg-[#C4721C] transition-colors"
+            className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] text-white text-xs font-bold shadow-md transition-all"
           >
             Done
           </button>

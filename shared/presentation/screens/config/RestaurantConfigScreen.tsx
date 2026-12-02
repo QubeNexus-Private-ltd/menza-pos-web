@@ -13,6 +13,7 @@ import {
   Modal,
   FlatList,
   Switch,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -61,7 +62,11 @@ import {
   History,
   RotateCw,
   Power,
+  LocateFixed,
+  Bike,
 } from 'lucide-react-native';
+import * as Location from 'expo-location';
+import { parseCoordinatesFromInput, isValidCoordinates, formatCoordInput } from '../../../domain/utils/locationUtils';
 import { RestaurantConfig, RestaurantOperatingHistoryEntry, StoreOperatingStatus } from '../../../domain/models/RestaurantConfig';
 import { StateMaster } from '../../../domain/models/MasterData';
 import { RestaurantConfigRemoteDataSource } from '../../../data/datasources/RestaurantConfigRemoteDataSource';
@@ -76,11 +81,15 @@ import {
   useSubscriptionStore,
   isTableOrderSubscriptionAllowed,
   extractTableOrderFlag,
+  isAdvanceBookingSubscriptionAllowed,
+  extractAdvanceBookingFlag,
 } from '../../state/useSubscriptionStore';
 import { GildedAlertModal, GildedAlertConfig } from '../../components/GildedAlertModal';
+import { FloatingToast, FloatingToastConfig, FloatingToastType } from '../../components/FloatingToast';
 import { TermsAndConditionsModal } from '../legal/TermsAndConditionsModal';
 import { PrivacyPolicyModal } from '../legal/PrivacyPolicyModal';
 import { RestaurantQrModal } from '../../components/RestaurantQrModal';
+import { MapLocationPickerModal } from '../../components/MapLocationPickerModal';
 import { RestaurantBankAccountScreen } from './RestaurantBankAccountScreen';
 import { WalletEvents } from '../../../core/utils/walletEvents';
 import { APP_CONSTANTS } from '../../../core/constants/appConstants';
@@ -91,11 +100,17 @@ const masterDataSource = new MasterDataRemoteDataSource();
 const tableRepository = new TableRepositoryImpl(new TableRemoteDataSource());
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
+type ConfigTabKey = 'identity' | 'operations' | 'taxes' | 'location' | 'security' | 'all';
+
 interface RestaurantConfigScreenProps {
   onClose: () => void;
+  initialTab?: ConfigTabKey;
 }
 
-export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ onClose }) => {
+export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({
+  onClose,
+  initialTab = 'identity',
+}) => {
   const {
     activeRestaurant,
     setActiveRestaurant,
@@ -138,7 +153,7 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
     });
   };
 
-  const { subscription: storeSub, plans } = useSubscriptionStore();
+  const { subscription: storeSub, plans, hasLoaded: subHasLoaded } = useSubscriptionStore();
   const isTableOrderAllowed = React.useMemo(() => {
     if (isSuperAdmin) return true;
     if (storeSub) {
@@ -150,6 +165,18 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
     }
     return false;
   }, [isSuperAdmin, storeSub, plans, activeRestaurant]);
+
+  const isAdvanceBookingAllowed = React.useMemo(() => {
+    if (isSuperAdmin) return true;
+    if (subHasLoaded && storeSub) {
+      return isAdvanceBookingSubscriptionAllowed(storeSub, plans);
+    }
+    if (activeRestaurant) {
+      const restFlag = extractAdvanceBookingFlag(activeRestaurant);
+      if (restFlag !== undefined) return restFlag;
+    }
+    return false;
+  }, [isSuperAdmin, subHasLoaded, storeSub, plans, activeRestaurant]);
 
   const promptTableOrderUpgrade = (profileName = 'Dine-In Restaurant') => {
     setAlertConfig({
@@ -178,17 +205,17 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
       setSavingProfile(true);
       setBusinessProfile(profile);
       await configDataSource.toggleOrdering(currentRestId, { businessProfile: profile });
-      showAlert(
-        'Store Business Profile Updated 🏬',
+      showToast(
+        'Business Profile Saved',
         profile === 'QSR_CAFE'
-          ? 'Store switched to Quick Cafe / QSR Mode. Table ordering & floor plan are disabled. Token pickup active.'
+          ? 'Quick Cafe / QSR Mode active. Token pickup enabled.'
           : profile === 'DINE_IN'
-          ? 'Store switched to Dine-In Restaurant Mode. Table QR ordering & interactive floor plan active.'
-          : 'Store switched to Hybrid Mode. Both Table Dine-In and Counter Takeaway tokens are active.',
+          ? 'Dine-In Restaurant Mode active. Table QR ordering enabled.'
+          : 'Hybrid Mode active. Table Dine-In & Takeaway enabled.',
         'success'
       );
     } catch (e: any) {
-      showAlert('Error Updating Profile', e?.message || 'Failed to update business profile.', 'danger');
+      showToast('Error Updating Profile', e?.message || 'Failed to update business profile.', 'danger');
     } finally {
       setSavingProfile(false);
     }
@@ -226,6 +253,25 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
 
   // Kitchen Mode & Preparation Stations
   const [kitchenMode, setKitchenMode] = useState<'SINGLE_KITCHEN' | 'MULTI_STATION'>('SINGLE_KITCHEN');
+
+  // Geo-Location, Discovery & Home Delivery Settings
+  const [latitudeInput, setLatitudeInput] = useState('');
+  const [longitudeInput, setLongitudeInput] = useState('');
+  const [mapLinkInput, setMapLinkInput] = useState('');
+  const [detectingGps, setDetectingGps] = useState(false);
+  const [mapPickerVisible, setMapPickerVisible] = useState(false);
+  const [savingDelivery, setSavingDelivery] = useState(false);
+  const [deliveryDirty, setDeliveryDirty] = useState(false);
+  const [deliveryEnabled, setDeliveryEnabled] = useState(false);
+  const [dietaryType, setDietaryType] = useState<'PURE_VEG' | 'NON_VEG' | 'BOTH'>('BOTH');
+  const [cuisinesInput, setCuisinesInput] = useState('');
+  const [avgPrepTimeInput, setAvgPrepTimeInput] = useState('25');
+  const [deliveryRadiusInput, setDeliveryRadiusInput] = useState('5');
+  const [deliveryFeeInput, setDeliveryFeeInput] = useState('30');
+  const [freeDeliveryAboveInput, setFreeDeliveryAboveInput] = useState('');
+  const [minDeliveryOrderInput, setMinDeliveryOrderInput] = useState('0');
+  const [isPaymentRequiredForDelivery, setIsPaymentRequiredForDelivery] = useState(true);
+  const [allowCashOnDelivery, setAllowCashOnDelivery] = useState(false);
   const [isKitchenActive, setIsKitchenActive] = useState<boolean>(true);
   const {
     stations,
@@ -273,11 +319,7 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
 
   const handleSaveTerminalPinConfig = async () => {
     if (!/^\d{4}$/.test(terminalPinInput)) {
-      setAlertConfig({
-        visible: true,
-        title: 'Invalid PIN',
-        message: 'Terminal Quick PIN must be exactly 4 numeric digits (e.g. 1234).',
-      });
+      showToast('Invalid PIN', 'Terminal Quick PIN must be exactly 4 numeric digits (e.g. 1234).', 'warning');
       return;
     }
 
@@ -286,35 +328,55 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
       await setStaffPin(terminalPinInput);
       await togglePinLockEnabled(terminalPinLockEnabled);
       setActiveStaffName(terminalStaffNameInput.trim());
-      setAlertConfig({
-        visible: true,
-        title: 'Terminal PIN Saved',
-        message: 'Terminal lock and staff PIN configuration updated successfully on this device.',
-      });
+      showToast(
+        'Terminal PIN Saved',
+        'Terminal lock and staff PIN configuration updated successfully on this device.',
+        'success'
+      );
     } catch (e: any) {
-      setAlertConfig({
-        visible: true,
-        title: 'Error Saving PIN',
-        message: e?.message || 'Failed to update PIN settings.',
-      });
+      showToast('Error Saving PIN', e?.message || 'Failed to update PIN settings.', 'danger');
     } finally {
       setSavingPin(false);
     }
   };
 
+  const [activeConfigTab, setActiveConfigTab] = useState<ConfigTabKey>(initialTab);
+
   // Accordion Section States
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
-    basic: true,
+    basic: initialTab === 'identity' || initialTab === 'all',
     profile: false,
     branding: false,
-    taxes: false,
+    taxes: initialTab === 'taxes',
     contact: false,
-    hours: false,
+    hours: initialTab === 'operations',
     kitchen: false,
     reservations: false,
-    terminal: false,
+    delivery: initialTab === 'location',
+    terminal: initialTab === 'security',
     history: false,
   });
+
+  const handleSelectConfigTab = (tab: ConfigTabKey) => {
+    setActiveConfigTab(tab);
+    if (tab === 'location') {
+      setExpandedSections((prev) => ({ ...prev, delivery: true }));
+    } else if (tab === 'taxes') {
+      setExpandedSections((prev) => ({ ...prev, taxes: true }));
+    } else if (tab === 'identity') {
+      setExpandedSections((prev) => ({ ...prev, basic: true }));
+    } else if (tab === 'operations') {
+      setExpandedSections((prev) => ({ ...prev, hours: true }));
+    } else if (tab === 'security') {
+      setExpandedSections((prev) => ({ ...prev, terminal: true }));
+    }
+  };
+
+  useEffect(() => {
+    if (initialTab) {
+      handleSelectConfigTab(initialTab);
+    }
+  }, [initialTab]);
 
   const [operatingHistory, setOperatingHistory] = useState<RestaurantOperatingHistoryEntry[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -365,6 +427,7 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
       hours: true,
       kitchen: true,
       reservations: true,
+      delivery: true,
       terminal: true,
       history: true,
     });
@@ -380,6 +443,7 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
       hours: false,
       kitchen: false,
       reservations: false,
+      delivery: false,
       terminal: false,
       history: false,
     });
@@ -393,6 +457,44 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
     title: '',
     message: '',
   });
+
+  // Floating Toaster
+  const [toastConfig, setToastConfig] = useState<FloatingToastConfig>({
+    visible: false,
+    title: '',
+    message: '',
+    type: 'success',
+  });
+  const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToastConfig((prev) => ({ ...prev, visible: false }));
+  }, []);
+
+  const showToast = useCallback(
+    (title: string, message: string, type: FloatingToastType = 'success', durationMs = 3600) => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      setToastConfig({ visible: true, title, message, type });
+      toastTimerRef.current = setTimeout(() => {
+        setToastConfig((prev) => ({ ...prev, visible: false }));
+        toastTimerRef.current = null;
+      }, durationMs);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const [qrModalVisible, setQrModalVisible] = useState(false);
   const [bankModalVisible, setBankModalVisible] = useState(false);
@@ -501,14 +603,39 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
         fetchStations(currentRestId);
 
         // Advance Table Booking & Reservation Policy
+        if (isAdvanceBookingAllowed) {
+          try {
+            const resCfg = await tableRepository.getReservationConfig(currentRestId);
+            if (resCfg) {
+              setIsAdvanceBookingEnabled(resCfg.isAdvanceBookingEnabled);
+              setSlotDurationMinutes(String(resCfg.averageDiningDurationMinutes || 75));
+              setAdvanceBookingWindowDays(String(resCfg.advanceBookingWindowDays || 14));
+              setRequireAdvanceDeposit(!!resCfg.requireAdvanceDeposit);
+              setDepositAmountPerPerson(String(resCfg.depositAmountPerPerson || 100));
+            }
+          } catch {
+            // Graceful fallback
+          }
+        }
+
+        // Geo-Location, Discovery & Home Delivery Settings
         try {
-          const resCfg = await tableRepository.getReservationConfig(currentRestId);
-          if (resCfg) {
-            setIsAdvanceBookingEnabled(resCfg.isAdvanceBookingEnabled);
-            setSlotDurationMinutes(String(resCfg.averageDiningDurationMinutes || 75));
-            setAdvanceBookingWindowDays(String(resCfg.advanceBookingWindowDays || 14));
-            setRequireAdvanceDeposit(!!resCfg.requireAdvanceDeposit);
-            setDepositAmountPerPerson(String(resCfg.depositAmountPerPerson || 100));
+          const delCfg = await configDataSource.getDeliverySettings(currentRestId);
+          if (delCfg) {
+            setLatitudeInput(delCfg.latitude != null ? formatCoordInput(Number(delCfg.latitude)) : '');
+            setLongitudeInput(delCfg.longitude != null ? formatCoordInput(Number(delCfg.longitude)) : '');
+            setDeliveryEnabled(Boolean(delCfg.isDeliveryEnabled));
+            const dt = String(delCfg.dietaryType || 'BOTH').toUpperCase();
+            setDietaryType(dt === 'PURE_VEG' ? 'PURE_VEG' : dt === 'NON_VEG' ? 'NON_VEG' : 'BOTH');
+            setCuisinesInput(delCfg.cuisines || '');
+            setAvgPrepTimeInput(String(delCfg.avgPrepTimeMinutes || 25));
+            setDeliveryRadiusInput(String(delCfg.deliveryRadiusKm ?? 5));
+            setDeliveryFeeInput(String(delCfg.deliveryFee ?? 30));
+            setFreeDeliveryAboveInput(delCfg.freeDeliveryAbove != null ? String(delCfg.freeDeliveryAbove) : '');
+            setMinDeliveryOrderInput(String(delCfg.minDeliveryOrderAmount ?? 0));
+            setIsPaymentRequiredForDelivery(delCfg.isPaymentRequiredForDelivery !== false);
+            setAllowCashOnDelivery(Boolean(delCfg.allowCashOnDelivery));
+            setDeliveryDirty(false);
           }
         } catch {
           // Graceful fallback
@@ -557,9 +684,14 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
 
         if (type === 'logo') setLogoUrl(finalUrl);
         else setImageUrl(finalUrl);
+        showToast(
+          type === 'logo' ? 'Store Logo Selected' : 'Store Banner Selected',
+          'Tap Save Branding or Master Save to persist this image.',
+          'info'
+        );
       }
     } catch (err: any) {
-      showAlert('Upload Note', 'Selected local image file.', 'info');
+      showToast('Upload Note', 'Selected local image file.', 'info');
     } finally {
       setUploadingLogo(false);
       setUploadingImage(false);
@@ -592,19 +724,19 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
 
   const handleSaveBasicDetails = async () => {
     if (cashierRestricted) {
-      showAlert('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
+      showToast('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
       return;
     }
     if (!restaurantName.trim()) {
-      showAlert('Required Field', 'Please enter your Restaurant / Outlet Name.', 'warning');
+      showToast('Required Field', 'Please enter your Restaurant / Outlet Name.', 'warning');
       return;
     }
     if (!address.trim()) {
-      showAlert('Address Required', 'Please enter your Street Address.', 'warning');
+      showToast('Address Required', 'Please enter your Street Address.', 'warning');
       return;
     }
     if (!city.trim()) {
-      showAlert('City Required', 'Please enter your City.', 'warning');
+      showToast('City Required', 'Please enter your City.', 'warning');
       return;
     }
 
@@ -623,9 +755,9 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
           restaurantName: restaurantName.trim(),
         });
       }
-      showAlert('Core Details Saved', 'Store name, street address, and city updated successfully.', 'success');
+      showToast('Core Details Saved', 'Store name, street address, and city updated successfully.', 'success');
     } catch (err: any) {
-      showAlert('Update Failed', err?.message || 'Could not update core details.', 'danger');
+      showToast('Update Failed', err?.message || 'Could not update core details.', 'danger');
     } finally {
       setSavingSection(null);
     }
@@ -633,7 +765,7 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
 
   const handleSaveBranding = async () => {
     if (cashierRestricted) {
-      showAlert('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
+      showToast('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
       return;
     }
     try {
@@ -650,9 +782,9 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
           imageUrl: imageUrl.trim(),
         });
       }
-      showAlert('Branding Saved', 'Restaurant logo and hero banner updated successfully.', 'success');
+      showToast('Branding Saved', 'Restaurant logo and hero banner updated successfully.', 'success');
     } catch (err: any) {
-      showAlert('Update Failed', err?.message || 'Could not update branding.', 'danger');
+      showToast('Update Failed', err?.message || 'Could not update branding.', 'danger');
     } finally {
       setSavingSection(null);
     }
@@ -660,13 +792,13 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
 
   const handleSaveTaxes = async () => {
     if (cashierRestricted) {
-      showAlert('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
+      showToast('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
       return;
     }
     const parsedSgst = parseFloat(sgstPercentage) || 0;
     const parsedCgst = parseFloat(cgstPercentage) || 0;
     if (parsedSgst < 0 || parsedSgst > 50 || parsedCgst < 0 || parsedCgst > 50) {
-      showAlert('Invalid Tax Rate', 'SGST and CGST percentages must be between 0% and 50%.', 'warning');
+      showToast('Invalid Tax Rate', 'SGST and CGST percentages must be between 0% and 50%.', 'warning');
       return;
     }
     try {
@@ -677,13 +809,13 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
         cgstPercentage: parsedCgst,
       });
       await configRepository.updateConfig(currentRestId, payload);
-      showAlert(
+      showToast(
         'Tax Rates Saved',
         `GSTIN and tax rates (${(parsedSgst + parsedCgst).toFixed(2)}% total) updated successfully.`,
         'success'
       );
     } catch (err: any) {
-      showAlert('Update Failed', err?.message || 'Could not update tax settings.', 'danger');
+      showToast('Update Failed', err?.message || 'Could not update tax settings.', 'danger');
     } finally {
       setSavingSection(null);
     }
@@ -691,12 +823,12 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
 
   const handleSaveContact = async () => {
     if (cashierRestricted) {
-      showAlert('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
+      showToast('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
       return;
     }
     const cleanedPhone = contactNumber.trim().replace(/[^0-9]/g, '');
     if (cleanedPhone.length > 0 && cleanedPhone.length !== 10) {
-      showAlert('Invalid Mobile Number', 'Official contact number must be exactly 10 digits.', 'warning');
+      showToast('Invalid Mobile Number', 'Official contact number must be exactly 10 digits.', 'warning');
       return;
     }
     try {
@@ -706,17 +838,148 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
         email: email.trim(),
       });
       await configRepository.updateConfig(currentRestId, payload);
-      showAlert('Contact Details Saved', 'Official contact phone and email address updated successfully.', 'success');
+      showToast('Contact Details Saved', 'Official contact phone number updated successfully.', 'success');
     } catch (err: any) {
-      showAlert('Update Failed', err?.message || 'Could not update contact details.', 'danger');
+      showToast('Update Failed', err?.message || 'Could not update contact details.', 'danger');
     } finally {
       setSavingSection(null);
     }
   };
 
+  const handleDetectStoreGps = async () => {
+    try {
+      setDetectingGps(true);
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        showToast(
+          'Location Permission Denied',
+          'Enable Location access or paste a Google Maps URL / coordinates manually.',
+          'warning'
+        );
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      setLatitudeInput(formatCoordInput(pos.coords.latitude));
+      setLongitudeInput(formatCoordInput(pos.coords.longitude));
+      setDeliveryDirty(true);
+      showToast(
+        'Store GPS Captured',
+        `Captured ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}. Tap Save Location & Delivery Settings to publish.`,
+        'info'
+      );
+    } catch (err: any) {
+      showToast('GPS Error', err?.message || 'Unable to detect device GPS.', 'danger');
+    } finally {
+      setDetectingGps(false);
+    }
+  };
+
+  const handleExtractMapCoordinates = (rawText: string) => {
+    setMapLinkInput(rawText);
+    const parsed = parseCoordinatesFromInput(rawText);
+    if (parsed) {
+      setLatitudeInput(formatCoordInput(parsed.latitude));
+      setLongitudeInput(formatCoordInput(parsed.longitude));
+      setDeliveryDirty(true);
+    }
+  };
+
+  const validateAndBuildDeliveryPayload = () => {
+    const parsedLat = latitudeInput.trim() ? Number(latitudeInput.trim()) : undefined;
+    const parsedLng = longitudeInput.trim() ? Number(longitudeInput.trim()) : undefined;
+
+    if ((latitudeInput.trim() || longitudeInput.trim()) && !isValidCoordinates(parsedLat, parsedLng)) {
+      showToast('Invalid Coordinates', 'Please enter valid non-zero Latitude (-90..90) and Longitude (-180..180).', 'warning');
+      return null;
+    }
+
+    if (deliveryEnabled && !isValidCoordinates(parsedLat, parsedLng)) {
+      showToast('Store GPS Required', 'Capture GPS coordinates or pick on Map before enabling Home Delivery.', 'warning');
+      return null;
+    }
+
+    const radiusKm = parseFloat(deliveryRadiusInput);
+    if (!Number.isFinite(radiusKm) || radiusKm < 0.5 || radiusKm > 50) {
+      showToast('Invalid Radius', 'Delivery radius must be between 0.5 km and 50 km.', 'warning');
+      return null;
+    }
+
+    const fee = parseFloat(deliveryFeeInput || '0');
+    const minOrder = parseFloat(minDeliveryOrderInput || '0');
+    const freeAbove = freeDeliveryAboveInput.trim() ? parseFloat(freeDeliveryAboveInput.trim()) : null;
+    const avgPrep = parseInt(avgPrepTimeInput, 10) || 25;
+
+    if (fee < 0 || minOrder < 0 || (freeAbove !== null && freeAbove < 0)) {
+      showToast('Invalid Amount', 'Delivery fee and order amounts cannot be negative.', 'warning');
+      return null;
+    }
+
+    if (avgPrep < 1 || avgPrep > 180) {
+      showToast('Invalid Prep Time', 'Average prep time must be between 1 and 180 minutes.', 'warning');
+      return null;
+    }
+
+    return {
+      radiusKm,
+      payload: {
+        latitude: parsedLat ?? null,
+        longitude: parsedLng ?? null,
+        isDeliveryEnabled: deliveryEnabled,
+        isPaymentRequiredForDelivery,
+        allowCashOnDelivery,
+        deliveryRadiusKm: radiusKm,
+        deliveryFee: fee,
+        freeDeliveryAbove: freeAbove,
+        minDeliveryOrderAmount: minOrder,
+        dietaryType,
+        cuisines: cuisinesInput.trim() || null,
+        avgPrepTimeMinutes: avgPrep,
+      },
+    };
+  };
+
+  const persistDeliverySettings = async (isSilent = false): Promise<boolean> => {
+    const validated = validateAndBuildDeliveryPayload();
+    if (!validated) return false;
+
+    try {
+      setSavingDelivery(true);
+      const updated = await configDataSource.updateDeliverySettings(currentRestId, validated.payload);
+
+      if (updated) {
+        setLatitudeInput(updated.latitude != null ? formatCoordInput(Number(updated.latitude)) : '');
+        setLongitudeInput(updated.longitude != null ? formatCoordInput(Number(updated.longitude)) : '');
+        setDeliveryEnabled(Boolean(updated.isDeliveryEnabled));
+      }
+      setDeliveryDirty(false);
+
+      if (!isSilent) {
+        showToast(
+          'Location & Delivery Saved',
+          deliveryEnabled
+            ? `Home Delivery is LIVE within ${validated.radiusKm} km.`
+            : 'Store GPS, dietary profile, and delivery settings saved.',
+          'success'
+        );
+      }
+      return true;
+    } catch (err: any) {
+      showToast('Update Failed', err?.message || 'Could not update delivery settings.', 'danger');
+      return false;
+    } finally {
+      setSavingDelivery(false);
+    }
+  };
+
+  const handleSaveDeliverySettings = async () => {
+    await persistDeliverySettings(false);
+  };
+
   const handleSaveOperatingHours = async () => {
     if (cashierRestricted) {
-      showAlert('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
+      showToast('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
       return;
     }
     try {
@@ -737,13 +1000,13 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
       });
       await configRepository.updateConfig(currentRestId, payload);
 
-      showAlert(
+      showToast(
         'Operating Hours Saved',
         `Store hours set to ${openingTime.trim()} - ${closingTime.trim()} (${orderingMode === 'SCHEDULE' ? 'Auto Schedule' : 'Manual Mode'}).`,
         'success'
       );
     } catch (err: any) {
-      showAlert('Update Failed', err?.message || 'Could not update operating hours.', 'danger');
+      showToast('Update Failed', err?.message || 'Could not update operating hours.', 'danger');
     } finally {
       setSavingSection(null);
     }
@@ -751,7 +1014,7 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
 
   const handleSaveKitchenConfig = async () => {
     if (!canManageStations) {
-      showAlert('Permission Denied', 'You do not have permission to modify kitchen configuration.', 'danger');
+      showToast('Permission Denied', 'You do not have permission to modify kitchen configuration.', 'danger');
       return;
     }
     try {
@@ -771,13 +1034,13 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
         // Graceful non-blocking
       }
 
-      showAlert(
+      showToast(
         'Kitchen Settings Saved',
-        `Kitchen mode set to ${kitchenMode === 'MULTI_STATION' ? 'Multi-Station' : 'Single Kitchen'}. Live kitchen progress tracking is ${isKitchenActive ? 'Active' : 'Deactivated'}.`,
+        `Kitchen mode: ${kitchenMode === 'MULTI_STATION' ? 'Multi-Station' : 'Single Kitchen'} (${isKitchenActive ? 'Active' : 'Deactivated'}).`,
         'success'
       );
     } catch (err: any) {
-      showAlert('Update Failed', err?.message || 'Could not update kitchen settings.', 'danger');
+      showToast('Update Failed', err?.message || 'Could not update kitchen settings.', 'danger');
     } finally {
       setSavingSection(null);
     }
@@ -785,7 +1048,7 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
 
   const handleSaveReservationConfig = async () => {
     if (cashierRestricted) {
-      showAlert('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
+      showToast('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
       return;
     }
     try {
@@ -798,15 +1061,15 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
         depositAmountPerPerson: parseInt(depositAmountPerPerson, 10) || 100,
       });
 
-      showAlert(
+      showToast(
         'Reservation Policy Saved',
         isAdvanceBookingEnabled
-          ? `Advance bookings enabled (${slotDurationMinutes}m dining duration, ${advanceBookingWindowDays} days window).`
+          ? `Advance bookings enabled (${slotDurationMinutes}m duration, ${advanceBookingWindowDays} days window).`
           : 'Advance table reservations disabled.',
         'success'
       );
     } catch (err: any) {
-      showAlert('Update Failed', err?.message || 'Could not update reservation policy.', 'danger');
+      showToast('Update Failed', err?.message || 'Could not update reservation policy.', 'danger');
     } finally {
       setSavingSection(null);
     }
@@ -814,28 +1077,28 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
 
   const handleSaveProfile = async () => {
     if (cashierRestricted) {
-      showAlert('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
+      showToast('Permission Denied', 'Cashiers are not permitted to modify store configuration.', 'danger');
       return;
     }
 
     if (!restaurantName.trim()) {
-      showAlert('Required Field', 'Please enter your Restaurant / Outlet Name.', 'warning');
+      showToast('Required Field', 'Please enter your Restaurant / Outlet Name.', 'warning');
       return;
     }
 
     if (!address.trim()) {
-      showAlert('Address Required', 'Please enter your Street Address.', 'warning');
+      showToast('Address Required', 'Please enter your Street Address.', 'warning');
       return;
     }
 
     if (!city.trim()) {
-      showAlert('City Required', 'Please enter your City.', 'warning');
+      showToast('City Required', 'Please enter your City.', 'warning');
       return;
     }
 
     const cleanedPhone = contactNumber.trim().replace(/[^0-9]/g, '');
     if (cleanedPhone.length > 0 && cleanedPhone.length !== 10) {
-      showAlert('Invalid Mobile Number', 'Official contact number must be exactly 10 digits.', 'warning');
+      showToast('Invalid Mobile Number', 'Official contact number must be exactly 10 digits.', 'warning');
       return;
     }
 
@@ -843,7 +1106,11 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
     const parsedCgst = parseFloat(cgstPercentage) || 0;
 
     if (parsedSgst < 0 || parsedSgst > 50 || parsedCgst < 0 || parsedCgst > 50) {
-      showAlert('Invalid Tax Rate', 'SGST and CGST percentages must be between 0% and 50%.', 'warning');
+      showToast('Invalid Tax Rate', 'SGST and CGST percentages must be between 0% and 50%.', 'warning');
+      return;
+    }
+
+    if (deliveryDirty && !validateAndBuildDeliveryPayload()) {
       return;
     }
 
@@ -880,16 +1147,27 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
       }
 
       // Save reservation policy settings
-      try {
-        await tableRepository.updateReservationConfig(currentRestId, {
-          isAdvanceBookingEnabled,
-          averageDiningDurationMinutes: parseInt(slotDurationMinutes, 10) || 75,
-          advanceBookingWindowDays: parseInt(advanceBookingWindowDays, 10) || 14,
-          requireAdvanceDeposit,
-          depositAmountPerPerson: parseInt(depositAmountPerPerson, 10) || 100,
-        });
-      } catch (resErr) {
-        console.warn('Failed to update reservation config:', resErr);
+      if (isAdvanceBookingAllowed) {
+        try {
+          await tableRepository.updateReservationConfig(currentRestId, {
+            isAdvanceBookingEnabled,
+            averageDiningDurationMinutes: parseInt(slotDurationMinutes, 10) || 75,
+            advanceBookingWindowDays: parseInt(advanceBookingWindowDays, 10) || 14,
+            requireAdvanceDeposit,
+            depositAmountPerPerson: parseInt(depositAmountPerPerson, 10) || 100,
+          });
+        } catch (resErr) {
+          console.warn('Failed to update reservation config:', resErr);
+        }
+      }
+
+      // Persist pending GPS location & delivery edits when Master Save is tapped
+      let deliverySaved = false;
+      if (deliveryDirty) {
+        deliverySaved = await persistDeliverySettings(true);
+        if (!deliverySaved) {
+          return;
+        }
       }
 
       // Optimistically update active restaurant in auth store
@@ -903,20 +1181,22 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
       }
 
       if (success) {
-        showAlert(
+        showToast(
           'All Settings Saved',
-          'Complete store profile, tax configuration, operating hours, and kitchen settings saved successfully.',
+          deliverySaved
+            ? 'Store profile, taxes, operating hours, kitchen, and GPS location & delivery saved.'
+            : 'Store profile, taxes, operating hours, and kitchen settings saved successfully.',
           'success'
         );
       } else {
-        showAlert(
+        showToast(
           'Profile Saved',
           'Store profile updated on device.',
           'success'
         );
       }
     } catch (err: any) {
-      showAlert('Update Failed', err?.message || 'Could not update store profile.', 'danger');
+      showToast('Update Failed', err?.message || 'Could not update store profile.', 'danger');
     } finally {
       setSaving(false);
     }
@@ -952,18 +1232,18 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
 
   const handleToggleStationActive = async (st: any) => {
     if (!canManageStations) {
-      showAlert('Permission Denied', 'You do not have permission to modify kitchen station status.', 'danger');
+      showToast('Permission Denied', 'You do not have permission to modify kitchen station status.', 'danger');
       return;
     }
     try {
       await toggleStationStatus(st.id, { isActive: !st.isActive, pauseMinutes: 0 });
-      showAlert(
+      showToast(
         st.isActive ? 'Station Deactivated' : 'Station Activated',
         `Kitchen station "${st.stationName}" is now ${st.isActive ? 'Inactive (Offline)' : 'Active (Online)'}.`,
         'success'
       );
     } catch (err: any) {
-      showAlert('Toggle Failed', err?.message || 'Could not update station status.', 'danger');
+      showToast('Toggle Failed', err?.message || 'Could not update station status.', 'danger');
     }
   };
 
@@ -989,7 +1269,7 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
             pauseMinutes: 0,
           });
         }
-        showAlert('Station Updated', `Kitchen station "${stationName.trim()}" updated successfully.`, 'success');
+        showToast('Station Updated', `Kitchen station "${stationName.trim()}" updated successfully.`, 'success');
       } else {
         const created = await createStation({
           restaurantId: currentRestId,
@@ -1006,7 +1286,7 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
             pauseMinutes: 0,
           });
         }
-        showAlert('Station Created', `Kitchen station "${stationName.trim()}" added successfully.`, 'success');
+        showToast('Station Created', `Kitchen station "${stationName.trim()}" added successfully.`, 'success');
       }
       setStationModalVisible(false);
     } catch (err: any) {
@@ -1023,10 +1303,10 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
         try {
           const success = await deleteStation(st.id);
           if (success) {
-            showAlert('Station Deleted', `Kitchen station "${st.stationName}" removed.`, 'success');
+            showToast('Station Deleted', `Kitchen station "${st.stationName}" removed.`, 'success');
           }
         } catch (err: any) {
-          showAlert('Delete Failed', err?.message || 'Could not delete station.', 'danger');
+          showToast('Delete Failed', err?.message || 'Could not delete station.', 'danger');
         }
       }
     );
@@ -1039,9 +1319,9 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
     }
     try {
       await initializeDefaults(currentRestId);
-      showAlert('Stations Initialized', 'Standard 7 Kitchen Stations have been configured for your restaurant.', 'success');
+      showToast('Stations Initialized', 'Standard 7 Kitchen Stations configured for your restaurant.', 'success');
     } catch (err: any) {
-      showAlert('Initialization Failed', err?.message || 'Could not initialize default stations.', 'danger');
+      showToast('Initialization Failed', err?.message || 'Could not initialize default stations.', 'danger');
     }
   };
 
@@ -1257,6 +1537,36 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
             </View>
           )}
 
+          {/* BIFURCATED CONFIG CATEGORY TABS */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.configTabBar}
+          >
+            {([
+              { key: 'identity' as const, label: 'Profile & Media' },
+              { key: 'operations' as const, label: 'Operations & QR' },
+              { key: 'taxes' as const, label: 'GST & Taxes' },
+              { key: 'location' as const, label: 'Map & Delivery' },
+              { key: 'security' as const, label: 'PIN & Audit' },
+              { key: 'all' as const, label: 'View All' },
+            ]).map((tab) => {
+              const active = activeConfigTab === tab.key;
+              return (
+                <TouchableOpacity
+                  key={tab.key}
+                  style={[styles.configTabChip, active && styles.configTabChipActive]}
+                  onPress={() => handleSelectConfigTab(tab.key)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.configTabChipText, active && styles.configTabChipTextActive]}>
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
           {/* PROFILE MODULES ACCORDION CONTROLS */}
           <View style={styles.sectionControlsRow}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -1274,6 +1584,8 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
             </TouchableOpacity>
           </View>
 
+          {(activeConfigTab === 'all' || activeConfigTab === 'identity') && (
+            <>
           {/* 1. CORE STORE DETAILS ACCORDION */}
           <View style={styles.accordionCard}>
             <TouchableOpacity
@@ -1669,7 +1981,11 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
               </View>
             )}
           </View>
+            </>
+          )}
 
+          {(activeConfigTab === 'all' || activeConfigTab === 'taxes') && (
+          <>
           {/* 3. GST NUMBER, SGST, CGST ACCORDION */}
           <View style={styles.accordionCard}>
             <TouchableOpacity
@@ -1778,7 +2094,11 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
               </View>
             )}
           </View>
+          </>
+          )}
 
+          {(activeConfigTab === 'all' || activeConfigTab === 'identity') && (
+          <>
           {/* 4. CONTACT & COMMUNICATION ACCORDION */}
           <View style={styles.accordionCard}>
             <TouchableOpacity
@@ -1793,7 +2113,7 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
                 <View style={{ flex: 1 }}>
                   <Text style={styles.accordionTitle}>CONTACT & COMMUNICATION</Text>
                   <Text style={styles.accordionSubtitle} numberOfLines={1}>
-                    {contactNumber ? `+91 ${contactNumber}` : 'No Mobile'} • {email || 'No Email'}
+                    {contactNumber ? `+91 ${contactNumber}` : 'No Mobile Configured'}
                   </Text>
                 </View>
               </View>
@@ -1839,20 +2159,6 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
                   </View>
                 </View>
 
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel}>OFFICIAL EMAIL ADDRESS</Text>
-                  <TextInput
-                    style={[styles.textInput, cashierRestricted && styles.inputDisabled]}
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="e.g. contact@royalspice.in"
-                    placeholderTextColor="#9CA3AF"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    editable={!cashierRestricted}
-                  />
-                </View>
-
                 {!cashierRestricted && (
                   <TouchableOpacity
                     style={[styles.sectionSaveBtn, savingSection !== null && { opacity: 0.6 }]}
@@ -1880,7 +2186,11 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
               </View>
             )}
           </View>
+          </>
+          )}
 
+          {(activeConfigTab === 'all' || activeConfigTab === 'operations') && (
+          <>
           {/* 5. STORE OPERATING HOURS & KITCHEN TIMINGS ACCORDION */}
           <View style={styles.accordionCard}>
             <TouchableOpacity
@@ -2333,6 +2643,7 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
           </View>
 
           {/* 7. ADVANCE TABLE BOOKING & RESERVATION POLICY ACCORDION */}
+          {isAdvanceBookingAllowed && (
           <View style={styles.accordionCard}>
             <TouchableOpacity
               style={[styles.accordionHeader, expandedSections.reservations && styles.accordionHeaderOpen]}
@@ -2473,7 +2784,12 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
               </View>
             )}
           </View>
+          )}
+          </>
+          )}
 
+          {(activeConfigTab === 'all' || activeConfigTab === 'security') && (
+          <>
           {/* TERMINAL LOCK & STAFF PIN ACCORDION */}
           <View style={styles.accordionCard}>
             <TouchableOpacity
@@ -2579,7 +2895,346 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
               </View>
             )}
           </View>
+          </>
+          )}
 
+          {(activeConfigTab === 'all' || activeConfigTab === 'location') && (
+          <>
+          {/* 7B. GEO-LOCATION, DISCOVERY & HOME DELIVERY SETTINGS ACCORDION */}
+          <View style={styles.accordionCard}>
+            <TouchableOpacity
+              style={[styles.accordionHeader, expandedSections.delivery && styles.accordionHeaderOpen]}
+              onPress={() => toggleSection('delivery')}
+              activeOpacity={0.8}
+            >
+              <View style={styles.accordionHeaderLeft}>
+                <View style={[styles.accordionIconCircle, expandedSections.delivery && styles.accordionIconCircleOpen]}>
+                  <Bike size={16} color={expandedSections.delivery ? '#DE8626' : '#78716C'} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.accordionTitle}>GPS LOCATION & HOME DELIVERY</Text>
+                  <Text style={styles.accordionSubtitle} numberOfLines={1}>
+                    {deliveryEnabled
+                      ? `Delivery LIVE • ${deliveryRadiusInput} km • ₹${deliveryFeeInput} fee • ${dietaryType}`
+                      : latitudeInput && longitudeInput
+                      ? `GPS Set (${latitudeInput}, ${longitudeInput}) • Delivery Off`
+                      : 'Set store GPS coordinates, Veg/Non-Veg filter & delivery radius'}
+                  </Text>
+                </View>
+              </View>
+              <View style={[styles.accordionChevronBadge, expandedSections.delivery && styles.accordionChevronBadgeOpen]}>
+                {expandedSections.delivery ? (
+                  <ChevronUp size={16} color="#D96B14" strokeWidth={2.4} />
+                ) : (
+                  <ChevronDown size={16} color="#78716C" strokeWidth={2.4} />
+                )}
+              </View>
+            </TouchableOpacity>
+
+            {expandedSections.delivery && (
+              <View style={styles.accordionBody}>
+                <View
+                  style={[
+                    styles.deliveryStatusBanner,
+                    isValidCoordinates(
+                      latitudeInput.trim() ? Number(latitudeInput.trim()) : undefined,
+                      longitudeInput.trim() ? Number(longitudeInput.trim()) : undefined
+                    )
+                      ? styles.deliveryStatusBannerReady
+                      : styles.deliveryStatusBannerWarn,
+                  ]}
+                >
+                  <MapPin size={14} color="#D96B14" />
+                  <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '600', color: '#44403C' }}>
+                    {isValidCoordinates(
+                      latitudeInput.trim() ? Number(latitudeInput.trim()) : undefined,
+                      longitudeInput.trim() ? Number(longitudeInput.trim()) : undefined
+                    )
+                      ? 'Store GPS coordinates captured. Customers can discover you in Nearby restaurants.'
+                      : 'Capture store GPS or paste a Google Maps link so nearby customers can find your restaurant.'}
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <TouchableOpacity
+                      style={styles.deliveryMapPickBtn}
+                      onPress={() => setMapPickerVisible(true)}
+                      activeOpacity={0.85}
+                    >
+                      <MapPin size={13} color="#DE8626" />
+                      <Text style={styles.deliveryMapPickBtnText}>Pick on Map</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.deliveryGpsBtn}
+                      onPress={handleDetectStoreGps}
+                      disabled={detectingGps}
+                      activeOpacity={0.85}
+                    >
+                      {detectingGps ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <>
+                          <LocateFixed size={13} color="#FFFFFF" />
+                          <Text style={styles.deliveryGpsBtnText}>Detect GPS</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>PASTE GOOGLE MAPS LINK OR "LAT, LNG"</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    value={mapLinkInput}
+                    onChangeText={handleExtractMapCoordinates}
+                    placeholder="https://maps.google.com/?q=12.9716,77.5946"
+                    placeholderTextColor="#9CA3AF"
+                    autoCapitalize="none"
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={[styles.fieldGroup, { flex: 1 }]}>
+                    <Text style={styles.fieldLabel}>LATITUDE</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={latitudeInput}
+                      onChangeText={(txt) => {
+                        setLatitudeInput(txt);
+                        setDeliveryDirty(true);
+                      }}
+                      placeholder="12.971600"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+                    />
+                  </View>
+                  <View style={[styles.fieldGroup, { flex: 1 }]}>
+                    <Text style={styles.fieldLabel}>LONGITUDE</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={longitudeInput}
+                      onChangeText={(txt) => {
+                        setLongitudeInput(txt);
+                        setDeliveryDirty(true);
+                      }}
+                      placeholder="77.594600"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>DIETARY CLASSIFICATION</Text>
+                  <View style={styles.deliveryPillRow}>
+                    {[
+                      { key: 'BOTH' as const, label: 'Veg & Non-Veg' },
+                      { key: 'PURE_VEG' as const, label: 'Pure Veg' },
+                      { key: 'NON_VEG' as const, label: 'Non-Veg' },
+                    ].map((opt) => {
+                      const active = dietaryType === opt.key;
+                      return (
+                        <TouchableOpacity
+                          key={opt.key}
+                          activeOpacity={0.8}
+                          style={[styles.deliveryPill, active && styles.deliveryPillActive]}
+                          onPress={() => {
+                            setDietaryType(opt.key);
+                            setDeliveryDirty(true);
+                          }}
+                        >
+                          <Text style={[styles.deliveryPillText, active && styles.deliveryPillTextActive]}>
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={[styles.fieldGroup, { flex: 2 }]}>
+                    <Text style={styles.fieldLabel}>CUISINES (COMMA SEPARATED)</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={cuisinesInput}
+                      onChangeText={(txt) => {
+                        setCuisinesInput(txt);
+                        setDeliveryDirty(true);
+                      }}
+                      placeholder="North Indian, Biryani, Chinese"
+                      placeholderTextColor="#9CA3AF"
+                    />
+                  </View>
+                  <View style={[styles.fieldGroup, { flex: 1 }]}>
+                    <Text style={styles.fieldLabel}>PREP TIME (MIN)</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={avgPrepTimeInput}
+                      onChangeText={(txt) => {
+                        setAvgPrepTimeInput(txt);
+                        setDeliveryDirty(true);
+                      }}
+                      placeholder="25"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="number-pad"
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.switchRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.switchTitle}>Enable Home Delivery</Text>
+                    <Text style={styles.switchDesc}>
+                      Owner, Manager, or Cashier can toggle delivery live once GPS coordinates are set
+                    </Text>
+                  </View>
+                  <Switch
+                    value={deliveryEnabled}
+                    onValueChange={(val: boolean) => {
+                      if (val) {
+                        const lat = latitudeInput.trim() ? Number(latitudeInput.trim()) : undefined;
+                        const lng = longitudeInput.trim() ? Number(longitudeInput.trim()) : undefined;
+                        if (!isValidCoordinates(lat, lng)) {
+                          showAlert('GPS Needed First', 'Capture GPS or enter Latitude & Longitude before enabling Home Delivery.', 'warning');
+                          return;
+                        }
+                      }
+                      setDeliveryEnabled(val);
+                      setDeliveryDirty(true);
+                    }}
+                    trackColor={{ false: '#E5E7EB', true: '#FED7AA' }}
+                    thumbColor={deliveryEnabled ? '#DE8626' : '#9CA3AF'}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={[styles.fieldGroup, { flex: 1 }]}>
+                    <Text style={styles.fieldLabel}>RADIUS (KM)</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={deliveryRadiusInput}
+                      onChangeText={(txt) => {
+                        setDeliveryRadiusInput(txt);
+                        setDeliveryDirty(true);
+                      }}
+                      placeholder="5"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="numeric"
+                    />
+                  </View>
+                  <View style={[styles.fieldGroup, { flex: 1 }]}>
+                    <Text style={styles.fieldLabel}>DELIVERY FEE (₹)</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={deliveryFeeInput}
+                      onChangeText={(txt) => {
+                        setDeliveryFeeInput(txt);
+                        setDeliveryDirty(true);
+                      }}
+                      placeholder="30"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="numeric"
+                    />
+                  </View>
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={[styles.fieldGroup, { flex: 1 }]}>
+                    <Text style={styles.fieldLabel}>FREE DELIVERY ABOVE (₹)</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={freeDeliveryAboveInput}
+                      onChangeText={(txt) => {
+                        setFreeDeliveryAboveInput(txt);
+                        setDeliveryDirty(true);
+                      }}
+                      placeholder="Optional"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="numeric"
+                    />
+                  </View>
+                  <View style={[styles.fieldGroup, { flex: 1 }]}>
+                    <Text style={styles.fieldLabel}>MIN ORDER (₹)</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={minDeliveryOrderInput}
+                      onChangeText={(txt) => {
+                        setMinDeliveryOrderInput(txt);
+                        setDeliveryDirty(true);
+                      }}
+                      placeholder="0"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="numeric"
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.switchRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.switchTitle}>Require Online Prepaid Payment</Text>
+                    <Text style={styles.switchDesc}>
+                      Customer pays online during delivery checkout
+                    </Text>
+                  </View>
+                  <Switch
+                    value={isPaymentRequiredForDelivery}
+                    onValueChange={(val: boolean) => {
+                      setIsPaymentRequiredForDelivery(val);
+                      setDeliveryDirty(true);
+                    }}
+                    trackColor={{ false: '#E5E7EB', true: '#FED7AA' }}
+                    thumbColor={isPaymentRequiredForDelivery ? '#DE8626' : '#9CA3AF'}
+                  />
+                </View>
+
+                <View style={styles.switchRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.switchTitle}>Allow Cash on Delivery (COD)</Text>
+                    <Text style={styles.switchDesc}>
+                      Permit customers to choose cash payment at doorstep
+                    </Text>
+                  </View>
+                  <Switch
+                    value={allowCashOnDelivery}
+                    onValueChange={(val: boolean) => {
+                      setAllowCashOnDelivery(val);
+                      setDeliveryDirty(true);
+                    }}
+                    trackColor={{ false: '#E5E7EB', true: '#FED7AA' }}
+                    thumbColor={allowCashOnDelivery ? '#DE8626' : '#9CA3AF'}
+                  />
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.sectionSaveBtn, savingDelivery && { opacity: 0.6 }]}
+                  onPress={handleSaveDeliverySettings}
+                  disabled={savingDelivery}
+                  activeOpacity={0.85}
+                >
+                  <LinearGradient
+                    colors={['#F59E0B', '#E58B24', '#DE8626', '#CB741B']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.sectionSaveGradient}
+                  >
+                    {savingDelivery ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <Save size={13} color="#FFFFFF" strokeWidth={2.2} />
+                        <Text style={styles.sectionSaveText}>Save Location & Delivery Settings</Text>
+                      </>
+                    )}
+                  </LinearGradient>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+          </>
+          )}
+
+          {(activeConfigTab === 'all' || activeConfigTab === 'security') && (
+          <>
           {/* 8. OPERATING HISTORY & AUDIT TRAIL ACCORDION */}
           <View style={styles.accordionCard}>
             <TouchableOpacity
@@ -2769,6 +3424,8 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
               </View>
             )}
           </View>
+          </>
+          )}
 
           {/* 9. LEGAL & COMPLIANCE SECTION */}
           <View style={styles.formCard}>
@@ -2846,6 +3503,31 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
           <View style={{ height: 40 }} />
         </ScrollView>
       )}
+
+      {/* Interactive Map Pin-Picker Modal */}
+      <MapLocationPickerModal
+        visible={mapPickerVisible}
+        onClose={() => setMapPickerVisible(false)}
+        initialLatitude={latitudeInput.trim() ? Number(latitudeInput.trim()) : null}
+        initialLongitude={longitudeInput.trim() ? Number(longitudeInput.trim()) : null}
+        addressHint={[address, city, stateCode].filter(Boolean).join(', ')}
+        onConfirm={({ latitude, longitude, resolvedAddress }) => {
+          setLatitudeInput(formatCoordInput(latitude));
+          setLongitudeInput(formatCoordInput(longitude));
+          if (!address.trim() && resolvedAddress?.address) {
+            setAddress(resolvedAddress.address);
+          }
+          if (!city.trim() && resolvedAddress?.city) {
+            setCity(resolvedAddress.city);
+          }
+          setDeliveryDirty(true);
+          showToast(
+            'Coordinates Applied',
+            `Selected ${latitude.toFixed(5)}, ${longitude.toFixed(5)}. Tap Save Location & Delivery Settings or Master Save to publish.`,
+            'info'
+          );
+        }}
+      />
 
       {/* Terms & Conditions Modal */}
       <TermsAndConditionsModal
@@ -3051,6 +3733,15 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({ 
           </View>
         </View>
       </Modal>
+
+      {/* Floating Toaster */}
+      <FloatingToast
+        visible={toastConfig.visible}
+        type={toastConfig.type}
+        title={toastConfig.title}
+        message={toastConfig.message}
+        onDismiss={dismissToast}
+      />
 
       {/* Gilded Alert Dialog */}
       <GildedAlertModal
@@ -4341,5 +5032,105 @@ const styles = StyleSheet.create({
   historyTimelineMetaText: {
     fontSize: 10,
     color: '#78716C',
+  },
+  deliveryStatusBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  deliveryStatusBannerReady: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  deliveryStatusBannerWarn: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  deliveryGpsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#DE8626',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  deliveryGpsBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  deliveryPillRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  deliveryPill: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E7E1DA',
+    backgroundColor: '#FAF7F2',
+    alignItems: 'center',
+  },
+  deliveryPillActive: {
+    backgroundColor: '#FFF7ED',
+    borderColor: '#DE8626',
+  },
+  deliveryPillText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#6B7280',
+  },
+  deliveryPillTextActive: {
+    color: '#C2410C',
+    fontWeight: '800',
+  },
+  configTabBar: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingBottom: 12,
+    paddingTop: 2,
+  },
+  configTabChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E7E1DA',
+  },
+  configTabChipActive: {
+    backgroundColor: '#DE8626',
+    borderColor: '#DE8626',
+  },
+  configTabChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#6B7280',
+  },
+  configTabChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  deliveryMapPickBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DE8626',
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  deliveryMapPickBtnText: {
+    color: '#D96B14',
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

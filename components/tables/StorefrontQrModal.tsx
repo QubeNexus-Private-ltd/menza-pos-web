@@ -897,25 +897,25 @@ export function StorefrontQrModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="w-full max-w-sm rounded-3xl border border-[#CBD5E1] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-2xl space-y-3.5 my-auto">
+      <div className="w-full max-w-sm rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-2xl space-y-3.5 my-auto">
         {/* Modal Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#DE8626]/10 text-[#DE8626]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
               <Store className="h-4.5 w-4.5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-[#0B1320] dark:text-[#F3F4F6] leading-tight">
+              <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC] leading-tight">
                 Storefront Menu Standee
               </h3>
-              <p className="text-[11px] text-[#475569] dark:text-[#94A3B8]">
+              <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                 Physical Acrylic QR Tabletop Standee
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-1 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            className="rounded-lg p-1 text-[#64748B] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
@@ -924,16 +924,16 @@ export function StorefrontQrModal({
         {/* Physical Standee Size Selector Tabs */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-bold text-[#0B1320] dark:text-[#F3F4F6] flex items-center gap-1">
-              <Sliders className="h-3 w-3 text-[#DE8626]" />
+            <span className="font-bold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-1">
+              <Sliders className="h-3 w-3 text-[#E87916]" />
               <span>Acrylic Standee Size:</span>
             </span>
-            <span className="font-mono text-[10px] text-[#DE8626] font-bold">
+            <span className="font-mono text-[10px] text-[#E87916] font-bold">
               300 DPI Print-Ready
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#FAF7F2] dark:bg-[#151A20] p-1 border border-[#E7E1DA] dark:border-[#2B3540]">
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#F8F7F4] dark:bg-[#11151B] p-1 border border-[#E8E5DF] dark:border-[#26323E]">
             {(Object.keys(STANDEE_SIZES) as StandeeSizeKey[]).map((key) => {
               const item = STANDEE_SIZES[key];
               const isSelected = selectedStandeeSize === key;
@@ -944,8 +944,8 @@ export function StorefrontQrModal({
                   onClick={() => setSelectedStandeeSize(key)}
                   className={`py-1.5 px-1 rounded-lg text-center transition-all ${
                     isSelected
-                      ? 'bg-white dark:bg-[#242C35] text-[#DE8626] font-extrabold shadow-xs border border-[#E7E1DA]/80 dark:border-[#384350]'
-                      : 'text-[#64748B] hover:text-[#0B1320] dark:hover:text-[#F3F4F6] font-medium'
+                      ? 'bg-white dark:bg-[#242C35] text-[#E87916] font-extrabold shadow-xs border border-[#E8E5DF] dark:border-[#384350]'
+                      : 'text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC] font-medium'
                   }`}
                 >
                   <div className="text-[11px] leading-tight">{key.toUpperCase()}</div>
@@ -1060,19 +1060,19 @@ export function StorefrontQrModal({
         </div>
 
         {/* Quick Share Link */}
-        <div className="flex items-center gap-1.5 rounded-xl border border-[#CBD5E1] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-1.5 text-xs">
+        <div className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-1.5 text-xs">
           <input
             type="text"
             readOnly
             value={customerUrl}
-            className="flex-1 bg-transparent text-[10.5px] font-mono font-medium text-[#334155] dark:text-[#CBD5E1] outline-none truncate px-1"
+            className="flex-1 bg-transparent text-[10.5px] font-mono font-medium text-[#172033] dark:text-[#CBD5E1] outline-none truncate px-1"
           />
           <button
             type="button"
             onClick={handleCopyLink}
-            className="flex items-center gap-1 rounded-lg bg-white dark:bg-[#1B2127] border border-[#CBD5E1] dark:border-[#2B3540] px-2.5 py-1 text-[10.5px] font-bold text-[#DE8626] hover:bg-black/5 dark:hover:bg-white/5 shrink-0 transition-colors"
+            className="flex items-center gap-1 rounded-lg bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] px-2.5 py-1 text-[10.5px] font-bold text-[#E87916] hover:bg-black/5 dark:hover:bg-white/5 shrink-0 transition-colors"
           >
-            {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+            {copied ? <Check className="h-3 w-3 text-[#16A34A]" /> : <Copy className="h-3 w-3" />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
         </div>
@@ -1084,7 +1084,7 @@ export function StorefrontQrModal({
             type="button"
             onClick={handleDownloadStandee}
             disabled={isGeneratingDownload}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#DE8626]/40 bg-[#FFF7ED] dark:bg-[#2A1E11] py-2.5 text-xs font-bold text-[#C25E00] dark:text-[#F59E0B] hover:bg-[#FFEDD5] dark:hover:bg-[#382613] transition-colors shadow-xs"
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E87916]/35 bg-[#FFEBD6] dark:bg-[#2A1E11] py-2.5 text-xs font-bold text-[#B45309] dark:text-[#F59E0B] hover:bg-[#E87916] hover:text-white transition-all shadow-xs"
             title={`Download ${activeSpec.name} (${activeSpec.dimensionsMm}) at 300 DPI`}
           >
             <Download className={`h-4 w-4 ${isGeneratingDownload ? 'animate-bounce' : ''}`} />
@@ -1095,10 +1095,10 @@ export function StorefrontQrModal({
           <button
             type="button"
             onClick={handleDownloadQrOnly}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#CBD5E1] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] py-2.5 text-xs font-bold text-[#0B1320] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] py-2.5 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F8F7F4] dark:hover:bg-[#11151B] transition-colors"
             title="Download Branded QR Code PNG"
           >
-            <QrCode className="h-4 w-4 text-[#DE8626]" />
+            <QrCode className="h-4 w-4 text-[#E87916]" />
             <span>QR Code Only</span>
           </button>
 
@@ -1106,7 +1106,7 @@ export function StorefrontQrModal({
           <button
             type="button"
             onClick={handlePrint}
-            className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-[#DE8626] py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#C4721C] active:scale-[0.98] transition-all"
+            className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] py-2.5 text-xs font-bold text-white shadow-md active:scale-[0.98] transition-all"
           >
             <Printer className="h-4 w-4" />
             <span>Print Standee Card ({activeSpec.dimensionsMm})</span>

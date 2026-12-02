@@ -210,9 +210,9 @@ export function DishCustomizationModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 glass-panel p-4">
       <div className="w-full max-w-lg rounded-3xl border border-[#E8E2D9] dark:border-[#26323E] bg-white dark:bg-[#161B22] shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="flex items-center justify-between p-5 border-b border-[#E8E2D9] dark:border-[#26323E]">
+        <div className="flex items-center justify-between p-5 border-b border-[#E8E5DF] dark:border-[#26323E]">
           <div className="flex items-center gap-3 min-w-0 flex-1 pr-2">
-            <div className="relative h-12 w-12 rounded-xl overflow-hidden shrink-0 border border-[#E7E1DA] dark:border-[#2B3540]">
+            <div className="relative h-12 w-12 rounded-xl overflow-hidden shrink-0 border border-[#E8E5DF] dark:border-[#26323E]">
               <DishImage
                 src={item.imageUrl}
                 alt={item.itemName}
@@ -225,14 +225,14 @@ export function DishCustomizationModal({
               <div className="flex items-start gap-1.5">
                 <span
                   className={`mt-1 h-2.5 w-2.5 rounded-full shrink-0 ${
-                    item.isVeg ? 'bg-emerald-500' : 'bg-red-500'
+                    item.isVeg ? 'bg-[#16A34A]' : 'bg-[#DC2626]'
                   }`}
                 />
-                <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6] break-words">
+                <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC] break-words">
                   {item.itemName}
                 </h3>
               </div>
-              <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-0.5">
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5 tabular-nums">
                 Base: ₹{item.price} • {item.categoryName || 'Dish'}
               </p>
             </div>
@@ -240,7 +240,7 @@ export function DishCustomizationModal({
 
           <button
             onClick={onClose}
-            className="rounded-xl p-1.5 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            className="rounded-xl p-1.5 text-[#64748B] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
@@ -249,7 +249,7 @@ export function DishCustomizationModal({
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {loadingOptions ? (
-            <div className="py-12 text-center text-xs text-[#667085] animate-pulse">
+            <div className="py-12 text-center text-xs text-[#64748B] animate-pulse">
               Loading dish portions & customization options...
             </div>
           ) : (
@@ -258,11 +258,11 @@ export function DishCustomizationModal({
               {variants.length > 0 && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] uppercase tracking-wider flex items-center gap-1.5">
-                      <Layers className="h-3.5 w-3.5 text-[#DE8626]" />
+                    <label className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC] uppercase tracking-wider flex items-center gap-1.5">
+                      <Layers className="h-3.5 w-3.5 text-[#E87916]" />
                       <span>Portion / Size (Select 1)</span>
                     </label>
-                    <span className="text-[10px] font-semibold text-amber-600 bg-amber-500/10 px-2 py-0.5 rounded-full">
+                    <span className="text-[10px] font-semibold text-[#B45309] bg-[#FFEBD6] border border-[#E87916]/25 px-2 py-0.5 rounded-full">
                       Required
                     </span>
                   </div>
@@ -278,13 +278,13 @@ export function DishCustomizationModal({
                           onClick={() => setSelectedVariant(v)}
                           className={`flex items-center justify-between p-3 rounded-2xl border text-left transition-all ${
                             isSelected
-                              ? 'border-[#DE8626] bg-[#DE8626]/10 text-[#DE8626] shadow-sm ring-1 ring-[#DE8626]'
-                              : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#1E2930] dark:text-[#F3F4F6] hover:border-[#DE8626]'
+                              ? 'border-[#E87916] bg-[#FFEBD6]/45 dark:bg-[#E87916]/15 text-[#E87916] shadow-sm ring-1 ring-[#E87916]'
+                              : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]'
                           }`}
                         >
                           <div>
                             <p className="text-xs font-extrabold">{v.variantName}</p>
-                            <p className="text-[10px] text-[#667085] dark:text-[#94A3B8]">
+                            <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] tabular-nums">
                               ₹{calculatedVariantPrice}
                               {v.additionalPrice > 0 && ` (+₹${v.additionalPrice})`}
                             </p>
@@ -292,8 +292,8 @@ export function DishCustomizationModal({
                           <div
                             className={`h-4 w-4 rounded-full border flex items-center justify-center ${
                               isSelected
-                                ? 'border-[#DE8626] bg-[#DE8626] text-white'
-                                : 'border-[#667085]/40'
+                                ? 'border-[#E87916] bg-[#E87916] text-white'
+                                : 'border-[#64748B]/40'
                             }`}
                           >
                             {isSelected && <Check className="h-2.5 w-2.5" />}
@@ -309,8 +309,8 @@ export function DishCustomizationModal({
               {modifierGroups.length > 0 &&
                 modifierGroups.map((group) => (
                   <div key={group.id || group.groupName} className="space-y-2">
-                    <label className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] uppercase tracking-wider flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-[#DE8626]" />
+                    <label className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC] uppercase tracking-wider flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-[#E87916]" />
                       <span>{group.groupName}</span>
                     </label>
 
@@ -326,14 +326,14 @@ export function DishCustomizationModal({
                             onClick={() => toggleModifier(mod)}
                             className={`flex items-center justify-between p-2.5 rounded-2xl border text-left transition-all ${
                               isChecked
-                                ? 'border-[#DE8626] bg-[#DE8626]/10 text-[#DE8626] ring-1 ring-[#DE8626]'
-                                : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#1E2930] dark:text-[#F3F4F6] hover:border-[#DE8626]'
+                                ? 'border-[#E87916] bg-[#FFEBD6]/45 dark:bg-[#E87916]/15 text-[#E87916] ring-1 ring-[#E87916]'
+                                : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]'
                             }`}
                           >
                             <span className="text-xs font-semibold truncate pr-1">
                               {mod.modifierName}
                             </span>
-                            <span className="text-xs font-bold shrink-0">
+                            <span className="text-xs font-bold shrink-0 tabular-nums">
                               +₹{mod.extraPrice}
                             </span>
                           </button>
@@ -345,8 +345,8 @@ export function DishCustomizationModal({
 
               {/* 3. Cooking Instructions / Notes */}
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] uppercase tracking-wider flex items-center gap-1.5">
-                  <ChefHat className="h-3.5 w-3.5 text-[#DE8626]" />
+                <label className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC] uppercase tracking-wider flex items-center gap-1.5">
+                  <ChefHat className="h-3.5 w-3.5 text-[#E87916]" />
                   <span>Kitchen Cooking Instructions (Optional)</span>
                 </label>
                 <div className="relative">
@@ -355,31 +355,31 @@ export function DishCustomizationModal({
                     value={cookingInstructions}
                     onChange={(e) => setCookingInstructions(e.target.value)}
                     placeholder="e.g. Less spicy, no coriander, extra hot..."
-                    className="w-full rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-4 py-2.5 text-xs text-[#1E2930] dark:text-[#F3F4F6] placeholder-[#9CA3AF] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-4 py-2.5 text-xs text-[#172033] dark:text-[#F8FAFC] placeholder-[#94A3B8] outline-none focus:border-[#E87916]"
                   />
                 </div>
               </div>
 
               {/* 4. Quantity Stepper */}
-              <div className="flex items-center justify-between p-3 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20]">
+              <div className="flex items-center justify-between p-3 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B]">
                 <div>
-                  <p className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6]">Quantity</p>
-                  <p className="text-[11px] text-[#667085]">Item Count to Add</p>
+                  <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">Quantity</p>
+                  <p className="text-[11px] text-[#64748B]">Item Count to Add</p>
                 </div>
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                     disabled={quantity <= 1}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] text-[#1E2930] dark:text-[#F3F4F6] disabled:opacity-30 hover:bg-black/5"
+                    className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#172033] dark:text-[#F8FAFC] disabled:opacity-30 hover:bg-black/5"
                   >
                     <Minus className="h-4 w-4" />
                   </button>
-                  <span className="text-base font-extrabold w-6 text-center">{quantity}</span>
+                  <span className="text-base font-extrabold w-6 text-center tabular-nums">{quantity}</span>
                   <button
                     type="button"
                     onClick={() => setQuantity((q) => q + 1)}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#DE8626] text-white hover:bg-[#C4721C]"
+                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white hover:from-[#F27408] hover:to-[#D66300]"
                   >
                     <Plus className="h-4 w-4" />
                   </button>
@@ -390,10 +390,10 @@ export function DishCustomizationModal({
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-[#E8E2D9] dark:border-[#26323E] bg-[#FAF8F5] dark:bg-[#11151B] flex items-center justify-between gap-4">
+        <div className="p-4 border-t border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] flex items-center justify-between gap-4">
           <div>
-            <p className="text-[10px] text-[#667085] uppercase font-bold tracking-wider">Item Total</p>
-            <p className="text-xl font-extrabold tabular-nums text-[#DE8626]">
+            <p className="text-[10px] text-[#64748B] uppercase font-bold tracking-wider">Item Total</p>
+            <p className="text-xl font-extrabold tabular-nums text-[#E87916]">
               ₹{totalPrice}
             </p>
           </div>
@@ -402,14 +402,14 @@ export function DishCustomizationModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] text-xs font-bold text-[#667085] hover:bg-black/5"
+              className="px-4 py-2.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] text-xs font-bold text-[#64748B] hover:bg-black/5"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleApply}
-              className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#DE8626] text-white text-xs font-bold shadow-md shadow-[#DE8626]/20 hover:bg-[#C4721C] transition-colors pos-tap tabular-nums"
+              className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] text-white text-xs font-bold shadow-md shadow-[#E87916]/25 transition-all pos-tap tabular-nums"
             >
               <Check className="h-4 w-4" />
               <span>Add to Order (₹{totalPrice})</span>

@@ -646,33 +646,33 @@ export default function WalletPage() {
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                   Prepaid Platform Fee & SMS Wallet
                 </h1>
                 <span
                   className={`rounded-full px-3 py-0.5 text-xs font-bold ${
                     isHealthy
-                      ? 'bg-emerald-500/10 text-emerald-600'
-                      : 'bg-red-500/10 text-red-600'
+                      ? 'bg-[#EDF9F0] text-[#087A50] border border-[#CBEAD4] dark:bg-emerald-950/40 dark:text-emerald-400'
+                      : 'bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] dark:bg-rose-950/40'
                   }`}
                 >
                   {isHealthy ? 'Healthy Balance' : 'Low Balance'}
                 </span>
               </div>
-              <p className="mt-1 text-xs sm:text-sm text-[#667085] dark:text-[#94A3B8]">
+              <p className="mt-1 text-xs sm:text-sm text-[#64748B] dark:text-[#94A3B8]">
                 Prepaid wallet ledger for transactional SMS, WhatsApp receipts, and order platform fee deductions
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => loadData(true)}
                 disabled={loading || isRefreshing}
-                className="flex items-center gap-2 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3.5 py-2 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5"
+                className="flex items-center gap-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3.5 py-2 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F8F7F4] dark:hover:bg-[#1D242E] shadow-2xs transition-colors"
               >
-                <RefreshCw className={`h-4 w-4 ${loading || isRefreshing ? 'animate-spin text-[#DE8626]' : ''}`} />
+                <RefreshCw className={`h-4 w-4 text-[#64748B] ${loading || isRefreshing ? 'animate-spin text-[#E87916]' : ''}`} />
                 <span>{isRefreshing ? 'Syncing...' : 'Refresh'}</span>
               </button>
 
@@ -680,9 +680,9 @@ export default function WalletPage() {
                 type="button"
                 onClick={handleExportPdf}
                 disabled={exportingPdf || transactions.length === 0}
-                className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3.5 py-2 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:border-[#DE8626] hover:text-[#DE8626] disabled:opacity-50 transition-colors"
+                className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3.5 py-2 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]/40 hover:text-[#E87916] disabled:opacity-50 shadow-2xs transition-colors"
               >
-                <FileText className="h-4 w-4 text-[#DE8626]" />
+                <FileText className="h-4 w-4 text-[#E87916]" />
                 <span>{exportingPdf ? 'Generating...' : 'PDF Statement'}</span>
               </button>
 
@@ -690,9 +690,9 @@ export default function WalletPage() {
                 type="button"
                 onClick={handleExportCsv}
                 disabled={exportingCsv || transactions.length === 0}
-                className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3.5 py-2 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:border-[#DE8626] hover:text-[#DE8626] disabled:opacity-50 transition-colors"
+                className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3.5 py-2 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] hover:border-[#087A50]/40 hover:text-[#087A50] disabled:opacity-50 shadow-2xs transition-colors"
               >
-                <Download className="h-4 w-4 text-emerald-600" />
+                <Download className="h-4 w-4 text-[#087A50]" />
                 <span>{exportingCsv ? 'Exporting...' : 'Export CSV'}</span>
               </button>
 
@@ -712,10 +712,10 @@ export default function WalletPage() {
                     alert('No verified wallet recharge tax invoices found yet. Top up your wallet to generate a GST Tax Invoice, or visit Billing for your Subscription Tax Invoice.');
                   }
                 }}
-                className="flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-400 transition-colors shadow-xs cursor-pointer"
+                className="flex items-center gap-1.5 rounded-xl border border-[#CBEAD4] dark:border-emerald-800/40 bg-[#EDF9F0] dark:bg-emerald-950/30 hover:opacity-90 px-3.5 py-2 text-xs font-bold text-[#087A50] dark:text-emerald-400 transition-opacity shadow-2xs cursor-pointer"
                 title="Download / View Latest GST Tax Invoice"
               >
-                <FileText className="h-4 w-4 text-emerald-600" />
+                <FileText className="h-4 w-4 text-[#087A50]" />
                 <span>Tax Invoice</span>
                 <Download className="h-3.5 w-3.5 opacity-80" />
               </button>
@@ -723,7 +723,7 @@ export default function WalletPage() {
               <button
                 type="button"
                 onClick={() => setRechargeModalOpen(true)}
-                className="flex items-center gap-2 rounded-xl bg-[#DE8626] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#DE8626]/20 hover:bg-[#C4721C] transition-colors"
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#E87916]/20 hover:opacity-95 transition-opacity"
               >
                 <Plus className="h-4 w-4" />
                 <span>Top Up Wallet</span>
@@ -734,69 +734,69 @@ export default function WalletPage() {
           {/* KPI Wallet Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Balance Card */}
-            <div className="rounded-2xl border border-[#DE8626]/30 bg-gradient-to-br from-[#FFF4E5] to-[#FFFFFF] dark:from-[#2A1E11] dark:to-[#1B2127] p-5 shadow-sm">
+            <div className="rounded-2xl border border-[#E87916]/30 bg-gradient-to-br from-[#FFEBD6]/60 to-[#FFFFFF] dark:from-[#2A1E11] dark:to-[#161B22] p-5 shadow-card">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+                <span className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
                   Available Balance
                 </span>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#DE8626] text-white shadow-md shadow-[#DE8626]/30">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-md shadow-[#E87916]/25">
                   <Wallet className="h-5 w-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   ₹{formatCurrency(wallet?.balance)}
                 </h2>
-                <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8] tabular-nums">
                   Alert threshold: ₹{formatCurrency(wallet?.lowBalanceThreshold || 200)}
                 </p>
               </div>
             </div>
 
             {/* Total Recharged */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm">
+            <div className="rounded-2xl border border-[#CBEAD4] dark:border-emerald-800/40 bg-[#EDF9F0]/60 dark:bg-emerald-950/20 p-5 shadow-card">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+                <span className="text-[11px] font-bold text-[#087A50] dark:text-emerald-400 uppercase tracking-wider">
                   Total Recharges
                 </span>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#087A50]/10 text-[#087A50]">
                   <ArrowDownLeft className="h-5 w-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-emerald-600 dark:text-emerald-400">
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#087A50] dark:text-emerald-400 tabular-nums">
                   +₹{formatCurrency(wallet?.totalRecharged)}
                 </h2>
-                <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8] tabular-nums">
                   Lifetime credits via {isRazorpayActive() ? 'Razorpay' : 'Cashfree'} ({ledgerCounts.credits} txns)
                 </p>
               </div>
             </div>
 
             {/* Deductions / Platform Fees */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+                <span className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
                   Platform Fee Debited
                 </span>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-500/10 text-red-600">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FEF2F2] text-[#DC2626]">
                   <ArrowUpRight className="h-5 w-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   -₹{formatCurrency(wallet?.totalCommissionPaid)}
                 </h2>
-                <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8] tabular-nums">
                   Order platform fees & usage debits ({ledgerCounts.debits} txns)
                 </p>
               </div>
             </div>
 
             {/* Refunds / Reversals */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+                <span className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
                   Platform Fee Refunds
                 </span>
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600">
@@ -804,10 +804,10 @@ export default function WalletPage() {
                 </div>
               </div>
               <div className="mt-3">
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   ₹{formatCurrency(wallet?.totalRefunded)}
                 </h2>
-                <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8] tabular-nums">
                   Cancelled order reversals ({ledgerCounts.refunds} txns)
                 </p>
               </div>
@@ -815,33 +815,33 @@ export default function WalletPage() {
           </div>
 
           {/* GST Platform Supplier & Restaurant GSTIN Disclosure Card */}
-          <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-xs">
+          <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-card">
             <div className="flex items-start sm:items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-[#DE8626] font-black text-xs">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916] font-black text-xs">
                 GST
               </div>
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <span className="font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                     Menza Platform Supplier:
                   </span>
-                  <span className="font-semibold text-[#1E2930] dark:text-[#E2E8F0]">
+                  <span className="font-semibold text-[#172033] dark:text-[#E2E8F0]">
                     {platformGstInfo?.platformLegalName || 'Menza Technologies Private Limited'}
                   </span>
-                  <span className="font-mono font-black text-[#DE8626] bg-amber-500/10 px-2 py-0.5 rounded border border-[#DE8626]/30">
+                  <span className="font-mono font-black text-[#E87916] bg-[#FFEBD6] dark:bg-[#E87916]/15 px-2 py-0.5 rounded border border-[#E87916]/25">
                     GSTIN: {platformGstInfo?.platformGstin || '27AABCM8821F1ZX'}
                   </span>
                 </div>
-                <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                   Inclusive GST {gstRate}% (CGST {cgstRate}% + SGST {sgstRate}%) • Tax Invoice issued on every recharge
                 </p>
               </div>
             </div>
 
             {recipientGst ? (
-              <div className="flex items-center gap-2 self-start md:self-center shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-[#E7E1DA] dark:border-[#2B3540]">
-                <span className="text-[11px] text-[#667085] dark:text-[#94A3B8] font-semibold">Billed Restaurant GSTIN:</span>
-                <span className="font-mono font-bold text-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-2.5 py-1 rounded-xl">
+              <div className="flex items-center gap-2 self-start md:self-center shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-[#E8E5DF] dark:border-[#26323E]">
+                <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8] font-semibold">Billed Restaurant GSTIN:</span>
+                <span className="font-mono font-bold text-xs bg-[#EDF9F0] text-[#087A50] dark:bg-emerald-950/40 dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-800/40 px-2.5 py-1 rounded-xl">
                   {recipientGst}
                 </span>
               </div>
@@ -849,13 +849,13 @@ export default function WalletPage() {
           </div>
 
           {/* Statement & Ledger Passbook */}
-          <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#E7E1DA] dark:border-[#2B3540] pb-4">
+          <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#E8E5DF] dark:border-[#26323E] pb-4">
               <div>
-                <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                   Wallet Ledger Passbook & Statement
                 </h3>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                   Complete chronological audit trail of wallet recharges, order platform fee deductions, and opening/closing balances
                 </p>
               </div>
@@ -876,8 +876,8 @@ export default function WalletPage() {
                       onClick={() => setActiveFilterTab(tab.id)}
                       className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
                         active
-                          ? 'bg-[#DE8626] text-white shadow-xs'
-                          : 'bg-[#FAF7F2] dark:bg-[#151A20] text-[#667085] dark:text-[#94A3B8] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                          ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                          : 'bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                       }`}
                     >
                       {tab.label}
@@ -891,23 +891,23 @@ export default function WalletPage() {
             <div className="flex flex-col gap-3">
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                 <div className="relative flex-1">
-                  <Search className="h-4 w-4 text-[#667085] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Search className="h-4 w-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search by Order #, Txn ID, Category, Amount, Reference, or Particulars..."
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] pl-9 pr-4 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] pl-9 pr-4 py-2 text-xs text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3 py-1.5">
-                    <span className="text-[11px] font-semibold text-[#667085]">Category:</span>
+                  <div className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3 py-1.5">
+                    <span className="text-[11px] font-semibold text-[#64748B]">Category:</span>
                     <select
                       value={categoryFilter}
                       onChange={(e) => setCategoryFilter(e.target.value as LedgerCategoryFilter)}
-                      className="bg-transparent text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none cursor-pointer"
+                      className="bg-transparent text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none cursor-pointer"
                     >
                       <option value="ALL">All Categories</option>
                       <option value="PLATFORM_FEE">Platform Fee</option>
@@ -918,8 +918,8 @@ export default function WalletPage() {
                     </select>
                   </div>
 
-                  <div className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3 py-1.5">
-                    <span className="text-[11px] font-semibold text-[#667085]">From:</span>
+                  <div className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3 py-1.5">
+                    <span className="text-[11px] font-semibold text-[#64748B]">From:</span>
                     <input
                       type="date"
                       value={fromDate}
@@ -928,11 +928,11 @@ export default function WalletPage() {
                         setActiveDatePreset(null);
                         setFromDate(e.target.value);
                       }}
-                      className="bg-transparent text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none"
+                      className="bg-transparent text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none"
                     />
                   </div>
-                  <div className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3 py-1.5">
-                    <span className="text-[11px] font-semibold text-[#667085]">To:</span>
+                  <div className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3 py-1.5">
+                    <span className="text-[11px] font-semibold text-[#64748B]">To:</span>
                     <input
                       type="date"
                       value={toDate}
@@ -941,7 +941,7 @@ export default function WalletPage() {
                         setActiveDatePreset(null);
                         setToDate(e.target.value);
                       }}
-                      className="bg-transparent text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none"
+                      className="bg-transparent text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none"
                     />
                   </div>
                   {hasActiveFilters && (
@@ -955,7 +955,7 @@ export default function WalletPage() {
                         setCategoryFilter('ALL');
                         setActiveFilterTab('ALL');
                       }}
-                      className="rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] px-2.5 py-1.5 text-[11px] font-semibold text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]"
+                      className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] px-2.5 py-1.5 text-[11px] font-semibold text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC]"
                     >
                       Clear
                     </button>
@@ -966,8 +966,8 @@ export default function WalletPage() {
               {/* Quick Date Preset Chips */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span className="inline-flex items-center gap-1 font-semibold text-[#667085] mr-1">
-                    <Calendar className="h-3.5 w-3.5 text-[#DE8626]" />
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#64748B] mr-1">
+                    <Calendar className="h-3.5 w-3.5 text-[#E87916]" />
                     Quick Range:
                   </span>
                   {[
@@ -985,8 +985,8 @@ export default function WalletPage() {
                         onClick={() => handleApplyDatePreset(preset.id)}
                         className={`rounded-lg px-2.5 py-1 font-semibold transition-all ${
                           isSelected
-                            ? 'bg-[#DE8626]/15 text-[#DE8626] border border-[#DE8626]/40'
-                            : 'bg-[#FAF7F2] dark:bg-[#151A20] text-[#667085] dark:text-[#94A3B8] border border-[#E7E1DA] dark:border-[#2B3540] hover:border-[#DE8626]/40 hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                            ? 'bg-[#FFEBD6] dark:bg-[#E87916]/20 text-[#E87916] border border-[#E87916]/30'
+                            : 'bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] dark:text-[#94A3B8] border border-[#E8E5DF] dark:border-[#26323E] hover:border-[#E87916]/40 hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                         }`}
                       >
                         {preset.label}
@@ -997,31 +997,31 @@ export default function WalletPage() {
 
                 {/* Filtered Period Summary Banner */}
                 {hasActiveFilters && (
-                  <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[#FAF7F2] dark:bg-[#151A20] border border-[#E7E1DA] dark:border-[#2B3540] px-3 py-1.5 text-[11px]">
-                    <span className="font-semibold text-[#667085]">
+                  <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] px-3 py-1.5 text-[11px] tabular-nums">
+                    <span className="font-semibold text-[#64748B]">
                       Filtered ({filteredPeriodSummary.count}):
                     </span>
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                    <span className="font-bold text-[#087A50] dark:text-emerald-400">
                       +₹{formatCurrency(filteredPeriodSummary.credited)} Credited
                     </span>
-                    <span className="text-[#E7E1DA] dark:text-[#2B3540]">|</span>
-                    <span className="font-bold text-red-500">
+                    <span className="text-[#E8E5DF] dark:text-[#26323E]">|</span>
+                    <span className="font-bold text-[#DC2626]">
                       -₹{formatCurrency(filteredPeriodSummary.debited)} Platform Fee / Debits
                     </span>
                     {filteredPeriodSummary.refunded > 0 && (
                       <>
-                        <span className="text-[#E7E1DA] dark:text-[#2B3540]">|</span>
+                        <span className="text-[#E8E5DF] dark:text-[#26323E]">|</span>
                         <span className="font-bold text-blue-600">
                           ₹{formatCurrency(filteredPeriodSummary.refunded)} Refunded
                         </span>
                       </>
                     )}
-                    <span className="text-[#E7E1DA] dark:text-[#2B3540]">|</span>
+                    <span className="text-[#E8E5DF] dark:text-[#26323E]">|</span>
                     <span
                       className={`font-extrabold ${
                         filteredPeriodSummary.net >= 0
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-[#1E2930] dark:text-[#F3F4F6]'
+                          ? 'text-[#087A50] dark:text-emerald-400'
+                          : 'text-[#172033] dark:text-[#F8FAFC]'
                       }`}
                     >
                       Net: {filteredPeriodSummary.net >= 0 ? '+' : '-'}₹
@@ -1048,14 +1048,14 @@ export default function WalletPage() {
                 ))}
               </div>
             ) : filteredTransactions.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[#667085] dark:text-[#94A3B8]">
+              <div className="py-12 text-center text-xs text-[#64748B] dark:text-[#94A3B8]">
                 No wallet ledger entries match the selected filter.
               </div>
             ) : (
               <div className="space-y-4">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[#E7E1DA] dark:border-[#2B3540] text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider text-[10px]">
+                    <thead className="border-b border-[#E8E5DF] dark:border-[#26323E] text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider text-[10px]">
                       <tr>
                         <th className="pb-3 pr-3 font-bold">Txn ID / Reference</th>
                         <th className="pb-3 px-3 font-bold">Ledger Particulars</th>
@@ -1067,7 +1067,7 @@ export default function WalletPage() {
                         <th className="pb-3 pl-3 font-bold text-center">Tax Invoice</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E7E1DA]/60 dark:divide-[#2B3540]/60">
+                    <tbody className="divide-y divide-[#E8E5DF] dark:divide-[#26323E]">
                       {paginatedTransactions.map((tx) => {
                         const isCredit = tx.direction === 'CREDIT';
                         const typeLabel = formatTransactionTypeLabel(tx.transactionType, tx.direction);
@@ -1077,22 +1077,22 @@ export default function WalletPage() {
                         return (
                           <tr
                             key={tx.id}
-                            className="hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                            className="hover:bg-[#F8F7F4]/70 dark:hover:bg-white/5 transition-colors"
                           >
                             {/* Txn ID & Order / Payment Reference */}
                             <td className="py-3.5 pr-3 align-top">
-                              <div className="font-mono text-[11px] font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                              <div className="font-mono text-[11px] font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                                 {tx.id}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 mt-1">
                                 {tx.orderId && (
-                                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-[#DE8626]">
+                                  <span className="inline-flex items-center gap-1 rounded-md bg-[#FFEBD6] dark:bg-[#E87916]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#E87916] tabular-nums">
                                     <Receipt className="h-3 w-3" />
                                     Order #{tx.orderId}
                                   </span>
                                 )}
                                 {tx.paymentReference && tx.paymentReference !== `ORD-${tx.orderId}` && (
-                                  <span className="font-mono text-[10px] text-[#667085] dark:text-[#94A3B8]">
+                                  <span className="font-mono text-[10px] text-[#64748B] dark:text-[#94A3B8]">
                                     Ref: {tx.paymentReference}
                                   </span>
                                 )}
@@ -1100,10 +1100,10 @@ export default function WalletPage() {
                                   <button
                                     type="button"
                                     onClick={() => handleOpenInvoice(tx)}
-                                    className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-1.5 py-0.5 text-[10px] font-mono font-bold transition-all cursor-pointer shadow-xs"
+                                    className="inline-flex items-center gap-1 rounded-md bg-[#EDF9F0] hover:opacity-90 text-[#087A50] dark:bg-emerald-950/40 dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-800/40 px-1.5 py-0.5 text-[10px] font-mono font-bold transition-opacity cursor-pointer shadow-2xs"
                                     title="View & Print GST Tax Invoice"
                                   >
-                                    <FileText className="h-3 w-3 text-emerald-600" />
+                                    <FileText className="h-3 w-3 text-[#087A50]" />
                                     <span>{tx.invoiceNumber}</span>
                                   </button>
                                 )}
@@ -1116,8 +1116,8 @@ export default function WalletPage() {
                                 <div
                                   className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
                                     isCredit
-                                      ? 'bg-emerald-500/10 text-emerald-600'
-                                      : 'bg-red-500/10 text-red-600'
+                                      ? 'bg-[#EDF9F0] text-[#087A50]'
+                                      : 'bg-[#FEF2F2] text-[#DC2626]'
                                   }`}
                                 >
                                   {isCredit ? (
@@ -1127,10 +1127,10 @@ export default function WalletPage() {
                                   )}
                                 </div>
                                 <div>
-                                  <p className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                                  <p className="font-bold text-[#172033] dark:text-[#F8FAFC]">
                                     {tx.description || typeLabel}
                                   </p>
-                                  <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] mt-0.5">
+                                  <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                                     {isCredit ? 'Credited to store prepaid wallet' : 'Deducted from store prepaid wallet'}
                                   </p>
                                 </div>
@@ -1142,8 +1142,8 @@ export default function WalletPage() {
                               <span
                                 className={`inline-flex items-center rounded-lg px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide ${
                                   isCredit
-                                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                    : 'bg-red-500/10 text-red-600 dark:text-red-400'
+                                    ? 'bg-[#EDF9F0] text-[#087A50] dark:bg-emerald-950/40 dark:text-emerald-400'
+                                    : 'bg-[#FEF2F2] text-[#DC2626] dark:bg-rose-950/40 dark:text-red-400'
                                 }`}
                               >
                                 {typeLabel}
@@ -1152,28 +1152,28 @@ export default function WalletPage() {
 
                             {/* Amount */}
                             <td
-                              className={`py-3.5 px-3 align-top text-right font-extrabold text-sm whitespace-nowrap ${
-                                isCredit ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'
+                              className={`py-3.5 px-3 align-top text-right font-extrabold text-sm whitespace-nowrap tabular-nums ${
+                                isCredit ? 'text-[#087A50] dark:text-emerald-400' : 'text-[#DC2626]'
                               }`}
                             >
                               {isCredit ? `+₹${formatCurrency(tx.amount)}` : `-₹${formatCurrency(tx.amount)}`}
                             </td>
 
                             {/* Balance Before */}
-                            <td className="py-3.5 px-3 align-top text-right font-medium text-[#667085] dark:text-[#94A3B8] whitespace-nowrap">
+                            <td className="py-3.5 px-3 align-top text-right font-medium text-[#64748B] dark:text-[#94A3B8] whitespace-nowrap tabular-nums">
                               ₹{formatCurrency(tx.balanceBefore)}
                             </td>
 
                             {/* Balance After */}
-                            <td className="py-3.5 px-3 align-top text-right font-extrabold text-[#1E2930] dark:text-[#F3F4F6] whitespace-nowrap">
+                            <td className="py-3.5 px-3 align-top text-right font-extrabold text-[#172033] dark:text-[#F8FAFC] whitespace-nowrap tabular-nums">
                               ₹{formatCurrency(tx.balanceAfter)}
                             </td>
 
                             {/* Date & Time */}
-                            <td className="py-3.5 px-3 align-top text-right text-[#667085] dark:text-[#94A3B8] whitespace-nowrap">
+                            <td className="py-3.5 px-3 align-top text-right text-[#64748B] dark:text-[#94A3B8] whitespace-nowrap tabular-nums">
                               {validDate ? (
                                 <div>
-                                  <div className="font-semibold text-[#1E2930] dark:text-[#F3F4F6]">
+                                  <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                                     {dt.toLocaleDateString('en-IN', {
                                       day: '2-digit',
                                       month: 'short',
@@ -1198,22 +1198,22 @@ export default function WalletPage() {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenInvoice(tx)}
-                                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-3 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-xs hover:scale-105 active:scale-95"
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#EDF9F0] hover:opacity-90 text-[#087A50] dark:bg-emerald-950/40 dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-800/40 px-3 py-1.5 text-xs font-bold transition-opacity cursor-pointer shadow-2xs"
                                   title="Download / View Tax Invoice"
                                 >
-                                  <FileText className="h-3.5 w-3.5 text-emerald-600" />
+                                  <FileText className="h-3.5 w-3.5 text-[#087A50]" />
                                   <span>Invoice</span>
                                   <Download className="h-3 w-3 opacity-80" />
                                 </button>
                               ) : isCredit && tx.transactionType.toUpperCase().includes('BONUS') ? (
                                 <span
-                                  className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20"
+                                  className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold text-[#E87916] bg-[#FFEBD6] dark:bg-[#E87916]/15 border border-[#E87916]/25"
                                   title="Complimentary benefit included with your SaaS subscription. See Billing for your full Subscription Tax Invoice."
                                 >
                                   Plan Perk
                                 </span>
                               ) : (
-                                <span className="text-[11px] text-[#667085] dark:text-[#94A3B8]">—</span>
+                                <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">—</span>
                               )}
                             </td>
                           </tr>
@@ -1224,30 +1224,30 @@ export default function WalletPage() {
                 </div>
 
                 {/* Pagination Footer */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[#E7E1DA] dark:border-[#2B3540] pt-3 text-xs text-[#667085] dark:text-[#94A3B8]">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[#E8E5DF] dark:border-[#26323E] pt-3 text-xs text-[#64748B] dark:text-[#94A3B8]">
+                  <div className="flex items-center gap-2 tabular-nums">
                     <span>
                       Showing{' '}
-                      <strong className="text-[#1E2930] dark:text-[#F3F4F6]">
+                      <strong className="text-[#172033] dark:text-[#F8FAFC]">
                         {(safeCurrentPage - 1) * pageSize + 1}
                       </strong>
                       –
-                      <strong className="text-[#1E2930] dark:text-[#F3F4F6]">
+                      <strong className="text-[#172033] dark:text-[#F8FAFC]">
                         {Math.min(safeCurrentPage * pageSize, filteredTransactions.length)}
                       </strong>{' '}
                       of{' '}
-                      <strong className="text-[#1E2930] dark:text-[#F3F4F6]">
+                      <strong className="text-[#172033] dark:text-[#F8FAFC]">
                         {filteredTransactions.length}
                       </strong>{' '}
                       entries
                     </span>
-                    <span className="text-[#E7E1DA] dark:text-[#2B3540]">|</span>
+                    <span className="text-[#E8E5DF] dark:text-[#26323E]">|</span>
                     <div className="flex items-center gap-1">
                       <span>Rows:</span>
                       <select
                         value={pageSize}
                         onChange={(e) => setPageSize(Number(e.target.value))}
-                        className="rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-2 py-0.5 font-semibold text-[#1E2930] dark:text-[#F3F4F6] outline-none"
+                        className="rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-2 py-0.5 font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none"
                       >
                         <option value={20}>20</option>
                         <option value={50}>50</option>
@@ -1257,24 +1257,24 @@ export default function WalletPage() {
                   </div>
 
                   {totalPages > 1 && (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 tabular-nums">
                       <button
                         type="button"
                         disabled={safeCurrentPage <= 1}
                         onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-2.5 py-1 font-semibold text-[#1E2930] dark:text-[#F3F4F6] disabled:opacity-40 hover:border-[#DE8626]"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-2.5 py-1 font-semibold text-[#172033] dark:text-[#F8FAFC] disabled:opacity-40 hover:border-[#E87916]"
                       >
                         <ChevronLeft className="h-3.5 w-3.5" />
                         <span>Prev</span>
                       </button>
-                      <span className="px-2 font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                      <span className="px-2 font-bold text-[#172033] dark:text-[#F8FAFC]">
                         Page {safeCurrentPage} of {totalPages}
                       </span>
                       <button
                         type="button"
                         disabled={safeCurrentPage >= totalPages}
                         onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-2.5 py-1 font-semibold text-[#1E2930] dark:text-[#F3F4F6] disabled:opacity-40 hover:border-[#DE8626]"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-2.5 py-1 font-semibold text-[#172033] dark:text-[#F8FAFC] disabled:opacity-40 hover:border-[#E87916]"
                       >
                         <span>Next</span>
                         <ChevronRight className="h-3.5 w-3.5" />
@@ -1290,17 +1290,17 @@ export default function WalletPage() {
         {/* Top Up Recharge Modal */}
         {rechargeModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="w-full max-w-md rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-6 shadow-2xl">
+            <div className="w-full max-w-md rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-2xl">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/10 text-[#DE8626]">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
                     <Wallet className="h-5 w-5" />
                   </div>
-                  <h3 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">Top Up Wallet</h3>
+                  <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">Top Up Wallet</h3>
                 </div>
                 <button
                   onClick={() => setRechargeModalOpen(false)}
-                  className="rounded-lg p-1 text-[#667085] hover:bg-black/5"
+                  className="rounded-lg p-1 text-[#64748B] hover:bg-black/5"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -1308,12 +1308,12 @@ export default function WalletPage() {
 
               {paymentSuccess ? (
                 <div className="py-8 text-center space-y-4">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 mx-auto">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#EDF9F0] text-[#087A50] mx-auto">
                     <CheckCircle2 className="h-7 w-7" />
                   </div>
                   <div>
-                    <h4 className="text-base font-bold text-emerald-600">Recharge Successful!</h4>
-                    <p className="text-xs text-[#667085]">Your wallet has been credited with ₹{rechargeAmount}</p>
+                    <h4 className="text-base font-bold text-[#087A50]">Recharge Successful!</h4>
+                    <p className="text-xs text-[#64748B]">Your wallet has been credited with ₹{rechargeAmount}</p>
                   </div>
 
                   <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2">
@@ -1332,7 +1332,7 @@ export default function WalletPage() {
                           alert('Recharge invoice is being generated. You can download it shortly from your ledger below.');
                         }
                       }}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow-md transition-colors cursor-pointer"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087A50] to-[#063D30] hover:opacity-95 px-4 py-2.5 text-xs font-bold text-white shadow-md transition-opacity cursor-pointer"
                     >
                       <FileText className="h-4 w-4" />
                       <span>Download Tax Invoice</span>
@@ -1344,7 +1344,7 @@ export default function WalletPage() {
                         setRechargeModalOpen(false);
                         setPaymentSuccess(false);
                       }}
-                      className="w-full sm:w-auto rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] px-4 py-2.5 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5"
+                      className="w-full sm:w-auto rounded-xl border border-[#E8E5DF] dark:border-[#26323E] px-4 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F8F7F4]"
                     >
                       Done
                     </button>
@@ -1353,17 +1353,17 @@ export default function WalletPage() {
               ) : (
                 <div className="space-y-4 text-xs">
                   <div>
-                    <label className="block font-semibold mb-2 text-[#667085]">Select Quick Amount</label>
+                    <label className="block font-semibold mb-2 text-[#64748B]">Select Quick Amount</label>
                     <div className="grid grid-cols-4 gap-2">
                       {[500, 1000, 2000, 5000].map((amt) => (
                         <button
                           key={amt}
                           type="button"
                           onClick={() => setRechargeAmount(amt)}
-                          className={`rounded-xl py-2.5 font-bold transition-all ${
+                          className={`rounded-xl py-2.5 font-bold transition-all tabular-nums ${
                             rechargeAmount === amt
-                              ? 'bg-[#DE8626] text-white shadow-md shadow-[#DE8626]/20'
-                              : 'border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#1E2930] dark:text-[#F3F4F6]'
+                              ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-md shadow-[#E87916]/20'
+                              : 'border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC]'
                           }`}
                         >
                           ₹{amt}
@@ -1373,26 +1373,26 @@ export default function WalletPage() {
                   </div>
 
                   <div>
-                    <label className="block font-semibold mb-1">Custom Amount (₹)</label>
+                    <label className="block font-semibold text-[#172033] dark:text-[#F8FAFC] mb-1">Custom Amount (₹)</label>
                     <input
                       type="number"
                       min={100}
                       value={rechargeAmount}
                       onChange={(e) => setRechargeAmount(Number(e.target.value))}
-                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-2.5 font-bold text-sm outline-none focus:border-[#DE8626]"
+                      className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-2.5 font-bold text-sm text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916] tabular-nums"
                     />
                   </div>
 
                   {/* GST Bifurcated Breakdown Card */}
-                  <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-3.5 space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-[#1E2930] dark:text-[#F3F4F6] border-b border-[#E7E1DA] dark:border-[#2B3540] pb-1.5">
+                  <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-3.5 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[#172033] dark:text-[#F8FAFC] border-b border-[#E8E5DF] dark:border-[#26323E] pb-1.5">
                       <span>GST Tax Invoice Breakdown</span>
                     </div>
 
-                    <div className="space-y-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <div className="space-y-1 text-[11px] text-[#64748B] dark:text-[#94A3B8] tabular-nums">
                       <div className="flex justify-between">
                         <span>Net Value (Taxable Base)</span>
-                        <span className="font-mono font-semibold text-[#1E2930] dark:text-[#F3F4F6]">₹{formatCurrency(rechargeBaseAmount)}</span>
+                        <span className="font-mono font-semibold text-[#172033] dark:text-[#F8FAFC]">₹{formatCurrency(rechargeBaseAmount)}</span>
                       </div>
                       <div className="flex justify-between">
                         <span>Central GST (CGST @ {cgstRate}%)</span>
@@ -1402,21 +1402,21 @@ export default function WalletPage() {
                         <span>State GST (SGST @ {sgstRate}%)</span>
                         <span className="font-mono">₹{formatCurrency(rechargeSgstAmount)}</span>
                       </div>
-                      <div className="flex justify-between font-bold text-[#1E2930] dark:text-[#F3F4F6] pt-1 border-t border-[#E7E1DA]/60 dark:border-[#2B3540]/60">
+                      <div className="flex justify-between font-bold text-[#172033] dark:text-[#F8FAFC] pt-1 border-t border-[#E8E5DF] dark:border-[#26323E]">
                         <span>Total Payable (incl. {gstRate}% GST)</span>
-                        <span className="font-mono text-[#DE8626] font-extrabold">₹{formatCurrency(rechargeAmount)}</span>
+                        <span className="font-mono text-[#E87916] font-extrabold">₹{formatCurrency(rechargeAmount)}</span>
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-[#E7E1DA] dark:border-[#2B3540] text-[10px] space-y-1 text-[#667085] dark:text-[#94A3B8]">
+                    <div className="pt-2 border-t border-[#E8E5DF] dark:border-[#26323E] text-[10px] space-y-1 text-[#64748B] dark:text-[#94A3B8]">
                       <div className="flex items-center justify-between">
                         <span>Paying to: <strong>{platformGstInfo?.platformLegalName || 'Menza Technologies Pvt Ltd'}</strong></span>
-                        <span className="font-mono font-bold text-[#DE8626]">GSTIN: {platformGstInfo?.platformGstin || '27AABCM8821F1ZX'}</span>
+                        <span className="font-mono font-bold text-[#E87916]">GSTIN: {platformGstInfo?.platformGstin || '27AABCM8821F1ZX'}</span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span>Billed to: <strong>{wallet?.restaurantName || activeRestaurant?.restaurantName || 'Restaurant Partner'}</strong></span>
                         {recipientGst ? (
-                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                          <span className="font-mono font-bold text-[#087A50] dark:text-emerald-400">
                             GSTIN: {recipientGst}
                           </span>
                         ) : null}
@@ -1424,19 +1424,19 @@ export default function WalletPage() {
                     </div>
                   </div>
 
-                  <div className="rounded-xl bg-amber-500/5 border border-amber-500/20 p-3 text-[11px] text-[#667085] dark:text-[#94A3B8]">
-                    <div className="flex items-center gap-1.5 font-bold text-[#DE8626] mb-1">
+                  <div className="rounded-xl bg-[#FFEBD6]/40 dark:bg-[#E87916]/10 border border-[#E87916]/25 p-3 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                    <div className="flex items-center gap-1.5 font-bold text-[#E87916] mb-1">
                       <ShieldCheck className="h-4 w-4" />
                       <span>{isRazorpayActive() ? 'Secure Razorpay Payment Gateway' : 'Instant Cashfree Gateway'}</span>
                     </div>
                     <span>Supports UPI (Google Pay, PhonePe, Paytm), Netbanking, and Debit/Credit Cards.</span>
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E7E1DA] dark:border-[#2B3540]">
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E8E5DF] dark:border-[#26323E]">
                     <button
                       type="button"
                       onClick={() => setRechargeModalOpen(false)}
-                      className="rounded-xl border border-[#E7E1DA] px-4 py-2 font-semibold text-[#667085]"
+                      className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] px-4 py-2 font-semibold text-[#64748B]"
                     >
                       Cancel
                     </button>
@@ -1444,7 +1444,7 @@ export default function WalletPage() {
                       type="button"
                       disabled={isRecharging}
                       onClick={handleInitiateRecharge}
-                      className="rounded-xl bg-[#DE8626] px-5 py-2 font-bold text-white shadow-md hover:bg-[#C4721C] disabled:opacity-50"
+                      className="rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] px-5 py-2 font-bold text-white shadow-md hover:opacity-95 disabled:opacity-50"
                     >
                       {isRecharging ? 'Redirecting to Gateway...' : `Proceed to Pay ₹${rechargeAmount}`}
                     </button>

@@ -26,6 +26,7 @@ import { PaymentProcessingScreen } from './PaymentProcessingScreen';
 import { WalletBalanceWidget } from '../../components/WalletBalanceWidget';
 import { WalletEvents } from '../../../core/utils/walletEvents';
 import { SubscriptionEvents } from '../../../core/utils/subscriptionEvents';
+import { hasRestaurantClaimedPlan, isOneTimeTrialPlan } from '../../../core/utils/trialEligibility';
 import { apiCacheManager } from '../../../core/network/apiClient';
 import { useAuthStore } from '../../state/useAuthStore';
 import { useSubscriptionStore, PlanChangeCalculation } from '../../state/useSubscriptionStore';
@@ -94,6 +95,13 @@ export const SubscriptionBillingScreen: React.FC<SubscriptionBillingScreenProps>
 
   const executeRenew = async (plan: SubscriptionPlan) => {
     if (isRenewingRef.current || payingPlanId !== null) return;
+    if (hasRestaurantClaimedPlan(plan, subscription, history)) {
+      Alert.alert(
+        'Trial Already Used',
+        `The trial plan "${plan.subscriptionName || plan.planName}" has already been accepted by this restaurant and cannot be chosen again.`
+      );
+      return;
+    }
     const activeRestId = activeRestaurant?.restaurantId || (globalThis as any).__MENZA_ACTIVE_REST_ID__ || 0;
     if (!activeRestId) {
       Alert.alert('No Restaurant Selected', 'Please select a restaurant location first.');
@@ -222,6 +230,13 @@ export const SubscriptionBillingScreen: React.FC<SubscriptionBillingScreenProps>
   };
 
   const handleRenew = (plan: SubscriptionPlan) => {
+    if (hasRestaurantClaimedPlan(plan, subscription, history)) {
+      Alert.alert(
+        'Trial Already Used',
+        `The trial plan "${plan.subscriptionName || plan.planName}" has already been accepted by this restaurant and cannot be chosen again.`
+      );
+      return;
+    }
     const activeRestId = activeRestaurant?.restaurantId || (globalThis as any).__MENZA_ACTIVE_REST_ID__ || 0;
     if (!activeRestId) {
       Alert.alert('No Restaurant Selected', 'Please select a restaurant location first.');
@@ -443,6 +458,8 @@ export const SubscriptionBillingScreen: React.FC<SubscriptionBillingScreenProps>
                 subscription?.lifecycleState !== 'INACTIVE' &&
                 subscription?.status?.toUpperCase() !== 'INACTIVE';
               const isCurrentPlan = subscription?.subscriptionConfigurationId === plan.id;
+              const isTrialPlan = isOneTimeTrialPlan(plan);
+              const trialAlreadyUsed = hasRestaurantClaimedPlan(plan, subscription, history);
 
               return (
                 <View
@@ -540,13 +557,15 @@ export const SubscriptionBillingScreen: React.FC<SubscriptionBillingScreenProps>
 
                   <TouchableOpacity
                     activeOpacity={0.88}
-                    style={styles.renewBtn}
+                    style={[styles.renewBtn, trialAlreadyUsed && { opacity: 0.55 }]}
                     onPress={() => handleRenew(plan)}
-                    disabled={payingPlanId === plan.id}
+                    disabled={payingPlanId === plan.id || trialAlreadyUsed}
                   >
                     <LinearGradient
                       colors={
-                        isCurrentPlan && isSubActive
+                        trialAlreadyUsed
+                          ? ['#9CA3AF', '#6B7280']
+                          : isCurrentPlan && isSubActive
                           ? ['#059669', '#10B981']
                           : ['#F59E0B', '#E58B24', '#DE8626', '#CB741B']
                       }
@@ -556,6 +575,13 @@ export const SubscriptionBillingScreen: React.FC<SubscriptionBillingScreenProps>
                     >
                       {payingPlanId === plan.id ? (
                         <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : trialAlreadyUsed ? (
+                        <>
+                          <Lock size={15} color="#FFFFFF" />
+                          <Text style={styles.renewBtnText}>
+                            {isTrialPlan ? 'Trial Already Used (One-Time Only)' : 'Already Claimed'}
+                          </Text>
+                        </>
                       ) : isCurrentPlan && isSubActive ? (
                         <>
                           <CheckCircle2 size={16} color="#FFFFFF" />

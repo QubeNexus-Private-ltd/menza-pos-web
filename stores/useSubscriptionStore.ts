@@ -195,7 +195,10 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
   fetchPlans: async () => {
     try {
       set({ isPlansLoading: true });
-      const rawPlans = await SubscriptionService.getPlans();
+      const authRestId = useAuthStore.getState().activeRestaurant?.restaurantId;
+      const fallbackRestId = useAuthStore.getState().restaurants?.[0]?.restaurantId;
+      const targetRestId = authRestId || fallbackRestId || 0;
+      const rawPlans = await SubscriptionService.getPlans(targetRestId > 0 ? targetRestId : undefined);
       const activePlans = Array.isArray(rawPlans) ? rawPlans.filter((p) => p.isActive) : [];
       set({ plans: activePlans, isPlansLoading: false });
       return activePlans;
@@ -388,7 +391,19 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
     const { subscription, lifecycleState, isExpired, isNoSubscription, hasLoaded } = get();
     const k = featureKey.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!hasLoaded) {
-      if (k === 'inventory' || k === 'aiinventory' || k === 'stockmanagement' || k === 'isinventory' || k === 'isinventoryenabled') {
+      if (
+        k === 'inventory' ||
+        k === 'aiinventory' ||
+        k === 'stockmanagement' ||
+        k === 'isinventory' ||
+        k === 'isinventoryenabled' ||
+        k === 'advancereservation' ||
+        k === 'advancebooking' ||
+        k === 'reservation' ||
+        k === 'isreservationenabled' ||
+        k === 'isadvancebookingenabled' ||
+        k === 'istablebookingenabled'
+      ) {
         return false;
       }
       return true;
@@ -410,8 +425,27 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
     if (k === 'tableconfiguration') {
       return subscription.isTableConfigurationEnabled ?? true;
     }
-    if (k === 'advancereservation' || k === 'reservation') {
-      return subscription.isReservationEnabled ?? false;
+    if (
+      k === 'advancereservation' ||
+      k === 'advancebooking' ||
+      k === 'reservation' ||
+      k === 'isreservationenabled' ||
+      k === 'isadvancebookingenabled' ||
+      k === 'istablebookingenabled'
+    ) {
+      if (subscription.isReservationEnabled === true) return true;
+      if (subscription.isReservationEnabled === false) {
+        const ent = subscription.entitlements?.find((e: any) => {
+          const ek = (e.configKey || e.ConfigKey || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          return ek.includes('reservation') || ek.includes('advancebooking') || ek.includes('tablebooking');
+        });
+        return ent ? Boolean(ent.isAllowed ?? (ent as any).IsAllowed) : false;
+      }
+      const ent = subscription.entitlements?.find((e: any) => {
+        const ek = (e.configKey || e.ConfigKey || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        return ek.includes('reservation') || ek.includes('advancebooking') || ek.includes('tablebooking');
+      });
+      return ent ? Boolean(ent.isAllowed ?? (ent as any).IsAllowed) : false;
     }
     if (k === 'kitchenrouting' || k === 'kds' || k === 'iskdsenabled' || k === 'iskdsappenabled') {
       return Boolean(

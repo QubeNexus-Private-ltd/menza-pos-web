@@ -76,19 +76,19 @@ export default function OnboardingPage() {
   };
 
   return (
-    <div className="flex min-h-screen w-screen items-center justify-center bg-[#FAF7F2] dark:bg-[#111418] p-4">
-      <div className="relative w-full max-w-lg rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-8 sm:p-10 shadow-2xl shadow-amber-900/5">
+    <div className="flex min-h-screen w-screen items-center justify-center bg-[#F8F7F4] dark:bg-[#0E1217] p-4">
+      <div className="relative w-full max-w-lg rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] p-8 sm:p-10 shadow-2xl shadow-[#172033]/5">
         {/* Header skip link */}
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#DE8626] text-white font-extrabold text-sm">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF7E0F] to-[#E86D00] text-white font-extrabold text-sm shadow-xs">
               M
             </div>
-            <span className="font-bold text-sm text-[#1E2930] dark:text-[#F3F4F6]">Menza POS</span>
+            <span className="font-bold text-sm text-[#172033] dark:text-[#F8FAFC]">Menza POS</span>
           </div>
           <button
             onClick={handleSkip}
-            className="text-xs font-semibold text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6] transition-colors"
+            className="text-xs font-semibold text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors"
           >
             Skip Intro
           </button>
@@ -96,22 +96,22 @@ export default function OnboardingPage() {
 
         {/* Feature Visual Hero Card */}
         <div
-          className={`flex flex-col items-center justify-center rounded-3xl bg-gradient-to-br ${currentSlide.gradient} p-12 text-center transition-all duration-300 mb-8 border border-[#E7E1DA]/40 dark:border-[#2B3540]/40`}
+          className={`flex flex-col items-center justify-center rounded-3xl bg-gradient-to-br ${currentSlide.gradient} p-12 text-center transition-all duration-300 mb-8 border border-[#E8E5DF] dark:border-[#26323E]`}
         >
-          <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-white dark:bg-[#111418] shadow-lg shadow-black/5 mb-4">
+          <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-white dark:bg-[#11151B] shadow-lg shadow-black/5 mb-4">
             <Icon className={`h-10 w-10 ${currentSlide.iconColor}`} />
           </div>
-          <span className="rounded-full bg-white/80 dark:bg-[#111418]/80 px-3 py-1 text-[10px] font-extrabold tracking-widest text-[#DE8626] uppercase">
+          <span className="rounded-full bg-[#FFEBD6] dark:bg-[#11151B]/90 border border-[#E87916]/25 px-3 py-1 text-[10px] font-extrabold tracking-widest text-[#E87916] uppercase">
             {currentSlide.badge}
           </span>
         </div>
 
         {/* Slide Copy */}
         <div className="text-center mb-8">
-          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E2930] dark:text-[#F3F4F6] mb-3">
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#172033] dark:text-[#F8FAFC] mb-3">
             {currentSlide.title}
           </h2>
-          <p className="text-xs sm:text-sm leading-relaxed text-[#667085] dark:text-[#94A3B8]">
+          <p className="text-xs sm:text-sm leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
             {currentSlide.description}
           </p>
         </div>
@@ -123,7 +123,7 @@ export default function OnboardingPage() {
               key={slide.id}
               onClick={() => setActiveIndex(idx)}
               className={`h-2 rounded-full transition-all duration-300 ${
-                activeIndex === idx ? 'w-8 bg-[#DE8626]' : 'w-2 bg-[#E7E1DA] dark:bg-[#2B3540]'
+                activeIndex === idx ? 'w-8 bg-[#E87916]' : 'w-2 bg-[#E8E5DF] dark:bg-[#26323E]'
               }`}
             />
           ))}
@@ -132,7 +132,7 @@ export default function OnboardingPage() {
         {/* Action Button */}
         <button
           onClick={handleNext}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#DE8626] py-3.5 text-sm font-bold text-white shadow-md shadow-[#DE8626]/25 hover:bg-[#C4721C] transition-all"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] py-3.5 text-sm font-bold text-white shadow-md shadow-[#E87916]/25 transition-all"
         >
           <span>{activeIndex === SLIDES.length - 1 ? 'Get Started' : 'Next Step'}</span>
           <ArrowRight className="h-4 w-4" />

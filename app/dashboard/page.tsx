@@ -5,31 +5,20 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   ShoppingBag,
-  IndianRupee,
-  UtensilsCrossed,
-  Table,
-  BarChart3,
-  Users,
+  Monitor,
+  ConciergeBell,
   Store,
-  Clock,
-  TrendingUp,
   Sparkles,
   ArrowRight,
-  CheckCircle2,
   RefreshCw,
-  Printer,
-  Calendar,
-  Layers,
-  ChevronRight,
-  AlertTriangle,
-  ChefHat,
-  CalendarDays,
-  Wallet,
   ReceiptIndianRupee as Receipt,
   Search,
   Eye,
   X,
   QrCode,
+  Crown,
+  Building2,
+  Globe,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
@@ -51,8 +40,29 @@ import { SuperAdminRemoteDataSource } from '@shared/data/datasources/SuperAdminR
 import { SuperAdminRepositoryImpl } from '@shared/data/repositories/SuperAdminRepositoryImpl';
 import { RestaurantConfigRemoteDataSource } from '@shared/data/datasources/RestaurantConfigRemoteDataSource';
 import { TableRemoteDataSource } from '@shared/data/datasources/TableRemoteDataSource';
+import { ReportRemoteDataSource } from '@shared/data/datasources/ReportRemoteDataSource';
 import { RestaurantTodayRevenue, OrderMaster } from '@shared/domain/models/Order';
 import { StoreOperatingStatus } from '@shared/domain/models/RestaurantConfig';
+import { ExecutiveDashboard, DatewiseSalesSummary } from '@shared/domain/models/Report';
+import { WebInventoryService } from '@/services/inventoryService';
+import { walletRepository } from '@/services/walletService';
+import { WalletEvents } from '@shared/core/utils/walletEvents';
+import { useSubscriptionStore } from '@/stores/useSubscriptionStore';
+import { isCashierOnly } from '@shared/core/auth/rolePermissions';
+import {
+  SalesTrendAreaChartWeb,
+  SalesTrendPeriod,
+} from '@/components/analytics/SalesTrendAreaChartWeb';
+import {
+  TopStatusAndPulseStrip,
+  ExecutiveRevenueHeroCard,
+  KpiFiveCardRow,
+} from '@/components/dashboard/ExecutiveDashboardWidgets';
+
+const WalletRechargeModal = dynamic(
+  () => import('@/components/common/WalletRechargeModal').then((mod) => mod.WalletRechargeModal),
+  { ssr: false }
+);
 import {
   PipelineStageKey,
   DashboardPipelineStages,
@@ -62,7 +72,6 @@ import {
   getNextRecommendedStatus,
   isOrderSettled,
 } from '@/lib/utils/orderStatusEngine';
-import { Crown, Building2, Globe, ShieldCheck } from 'lucide-react';
 import { extractUserRoles } from '@shared/core/auth/rolePermissions';
 import { isSalesPersonUser } from '@/lib/auth/permissions';
 import { SubscriptionRemoteDataSource } from '@shared/data/datasources/SubscriptionRemoteDataSource';
@@ -108,16 +117,53 @@ export default function DashboardPage() {
   const orderRemoteDataSource = useMemo(() => new OrderRemoteDataSource(), []);
   const configRemoteDataSource = useMemo(() => new RestaurantConfigRemoteDataSource(), []);
   const tableRemoteDataSource = useMemo(() => new TableRemoteDataSource(), []);
+  const reportRemoteDataSource = useMemo(() => new ReportRemoteDataSource(), []);
   const superAdminRepo = useMemo(() => new SuperAdminRepositoryImpl(new SuperAdminRemoteDataSource()), []);
   const subscriptionDs = useMemo(() => new SubscriptionRemoteDataSource(), []);
 
+  const {
+    subscription,
+    hasLoaded: subHasLoaded,
+    isExpired: isSubExpired,
+    isNoSubscription,
+    isZeroCommission,
+    isFeatureAllowed,
+    openRenewalModal,
+  } = useSubscriptionStore();
+
+  const isCashier = isCashierOnly(user, activeRestaurant);
+  const isInventoryAllowed = isSuperAdmin || isFeatureAllowed('inventory');
+
+  const hasActiveSub =
+    isSuperAdmin ||
+    !subHasLoaded ||
+    (!isNoSubscription &&
+      Boolean(subscription) &&
+      !isSubExpired &&
+      subscription?.lifecycleState !== 'NONE' &&
+      (subscription?.daysRemaining ?? 0) > 0);
+
   const [loading, setLoading] = useState(true);
   const [revenueData, setRevenueData] = useState<RestaurantTodayRevenue | null>(null);
+  const [executiveData, setExecutiveData] = useState<ExecutiveDashboard | null>(null);
+  const [salesTrendPeriod, setSalesTrendPeriod] = useState<SalesTrendPeriod>('7days');
+  const [salesTrendSummary, setSalesTrendSummary] = useState<DatewiseSalesSummary | null>(null);
+  const [loadingSalesTrend, setLoadingSalesTrend] = useState(false);
+  const [lowStockItems, setLowStockItems] = useState<string[]>([]);
+  const [wasteTodayAmount, setWasteTodayAmount] = useState<number>(0);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [recentOrders, setRecentOrders] = useState<OrderMaster[]>([]);
   const [operatingStatus, setOperatingStatus] = useState<StoreOperatingStatus | null>(null);
   const [tableCount, setTableCount] = useState({ total: 0, occupied: 0 });
   const [superAdminMetrics, setSuperAdminMetrics] = useState({ totalStores: 0, mrrAmount: 0 });
   const [recentStores, setRecentStores] = useState<RestaurantDetail[]>([]);
+
+  const isTableOrderingActive =
+    isSuperAdmin ||
+    (isFeatureAllowed('tableConfiguration') &&
+      subscription?.allowTableOrdering !== false &&
+      operatingStatus?.businessProfile !== 'QSR_CAFE');
 
   // Pipeline Filter & Order Selection State
   const [activePipelineStage, setActivePipelineStage] = useState<PipelineStageKey>('ALL');
@@ -131,6 +177,11 @@ export default function DashboardPage() {
   // Clean slate and show skeleton immediately upon restaurant switch
   useEffect(() => {
     setRevenueData(null);
+    setExecutiveData(null);
+    setSalesTrendSummary(null);
+    setLowStockItems([]);
+    setWasteTodayAmount(0);
+    setWalletBalance(null);
     setRecentOrders([]);
     setOperatingStatus(null);
     setTableCount({ total: 0, occupied: 0 });
@@ -138,6 +189,84 @@ export default function DashboardPage() {
     setSettlingOrder(null);
     setLoading(true);
   }, [currentRestId]);
+
+  const loadSalesTrend = useCallback(
+    async (restId: number, period: SalesTrendPeriod, silent = false) => {
+      if (!restId || isSuperAdmin) return;
+      try {
+        if (!silent) setLoadingSalesTrend(true);
+        const now = new Date();
+        const toDate = now.toISOString().split('T')[0];
+        let fromDate = toDate;
+        if (period === '7days') {
+          fromDate = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        } else if (period === '30days') {
+          fromDate = new Date(now.getTime() - 29 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        } else {
+          fromDate = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
+        }
+        const summary = await reportRemoteDataSource.getDatewiseSalesSummary(restId, fromDate, toDate);
+        if (summary) {
+          setSalesTrendSummary(summary);
+        }
+      } catch {
+        // non-blocking
+      } finally {
+        if (!silent) setLoadingSalesTrend(false);
+      }
+    },
+    [isSuperAdmin, reportRemoteDataSource]
+  );
+
+  const loadInventoryPulse = useCallback(
+    async (restId: number, allowed: boolean) => {
+      if (!restId || isSuperAdmin || !allowed) {
+        setLowStockItems([]);
+        setWasteTodayAmount(0);
+        return;
+      }
+      try {
+        const [ingRes, wasteRes] = await Promise.allSettled([
+          WebInventoryService.getPagedIngredients(restId, { page: 1, pageSize: 50 }),
+          WebInventoryService.getPagedWasteLogs(restId, { page: 1, pageSize: 50 }),
+        ]);
+
+        if (ingRes.status === 'fulfilled' && ingRes.value?.items) {
+          const lowNames = ingRes.value.items
+            .filter((i) => i.isLowStock || Number(i.currentStock) <= Number(i.minimumReorderLevel))
+            .map((i) => i.ingredientName)
+            .filter(Boolean);
+          setLowStockItems(lowNames);
+        }
+
+        if (wasteRes.status === 'fulfilled' && wasteRes.value?.items) {
+          const todayStr = new Date().toISOString().split('T')[0];
+          const todaysWaste = wasteRes.value.items
+            .filter((w) => (w.loggedAtUtc || '').startsWith(todayStr))
+            .reduce((sum, w) => sum + Number(w.totalEstimatedLoss || 0), 0);
+          setWasteTodayAmount(Math.round(todaysWaste));
+        }
+      } catch {
+        // non-blocking
+      }
+    },
+    [isSuperAdmin]
+  );
+
+  const loadWallet = useCallback(
+    async (restId: number) => {
+      if (!restId || isSuperAdmin) return;
+      try {
+        const wal = await walletRepository.getWallet(restId);
+        if (wal) {
+          setWalletBalance(Number(wal.balance ?? 0));
+        }
+      } catch {
+        // non-blocking
+      }
+    },
+    [isSuperAdmin]
+  );
 
 
   const loadDashboardData = useCallback(async () => {
@@ -214,11 +343,12 @@ export default function DashboardPage() {
 
     try {
       setLoading(true);
-      const [rev, orders, op, tables] = await Promise.allSettled([
+      const [rev, orders, op, tables, exec] = await Promise.allSettled([
         orderRemoteDataSource.getTodayRevenue(currentRestId),
         orderRemoteDataSource.getTodayOrders(currentRestId, 'ALL', 1, 20),
         configRemoteDataSource.getOperatingStatus(currentRestId),
         tableRemoteDataSource.getTables(currentRestId),
+        reportRemoteDataSource.getExecutiveDashboard(currentRestId),
       ]);
 
       if (rev.status === 'fulfilled' && rev.value) {
@@ -235,12 +365,52 @@ export default function DashboardPage() {
         const occupied = tables.value.filter((t) => t.status?.toUpperCase() === 'OCCUPIED' || Boolean(t.activeOrderId)).length;
         setTableCount({ total, occupied });
       }
+      if (exec.status === 'fulfilled' && exec.value) {
+        setExecutiveData(exec.value);
+      }
+
+      loadSalesTrend(currentRestId, salesTrendPeriod, true);
+      loadInventoryPulse(currentRestId, isInventoryAllowed);
+      loadWallet(currentRestId);
     } catch (err) {
       console.warn('Dashboard telemetry error', err);
     } finally {
       setLoading(false);
     }
-  }, [currentRestId, isSuperAdmin, orderRemoteDataSource, configRemoteDataSource, tableRemoteDataSource, superAdminRepo]);
+  }, [
+    currentRestId,
+    isSuperAdmin,
+    orderRemoteDataSource,
+    configRemoteDataSource,
+    tableRemoteDataSource,
+    reportRemoteDataSource,
+    superAdminRepo,
+    subscriptionDs,
+    salesTrendPeriod,
+    isInventoryAllowed,
+    loadSalesTrend,
+    loadInventoryPulse,
+    loadWallet,
+  ]);
+
+  useEffect(() => {
+    if (currentRestId && !isSuperAdmin) {
+      loadSalesTrend(currentRestId, salesTrendPeriod);
+    }
+  }, [salesTrendPeriod, currentRestId, isSuperAdmin, loadSalesTrend]);
+
+  useEffect(() => {
+    if (currentRestId && !isSuperAdmin) {
+      loadInventoryPulse(currentRestId, isInventoryAllowed);
+    }
+  }, [currentRestId, isSuperAdmin, isInventoryAllowed, loadInventoryPulse]);
+
+  useEffect(() => {
+    if (!currentRestId || isSuperAdmin) return;
+    return WalletEvents.subscribe(() => {
+      loadWallet(currentRestId);
+    });
+  }, [currentRestId, isSuperAdmin, loadWallet]);
 
   useEffect(() => {
     loadDashboardData();
@@ -377,52 +547,55 @@ export default function DashboardPage() {
   return (
     <AuthGuard>
       <AppShell>
-        <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
-          {/* Welcome Banner */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="p-4 sm:p-6 space-y-4 max-w-[1440px] mx-auto">
+          {/* Page Heading */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                   {isSuperAdmin ? 'SuperAdmin Overview' : activeRestaurant?.restaurantName || 'Restaurant Overview'}
                 </h1>
-                <span className="rounded-full bg-amber-500/10 px-3 py-0.5 text-xs font-bold text-[#DE8626] uppercase">
+                <span className="rounded-full bg-[#FFEBD6] dark:bg-amber-500/15 px-3 py-0.5 text-[11px] font-bold text-[#D97706] dark:text-amber-300 uppercase tracking-wide">
                   {roleName}
                 </span>
               </div>
-              <p className="mt-1 text-xs sm:text-sm text-[#667085] dark:text-[#94A3B8]">
+              <p className="mt-0.5 text-xs sm:text-[13px] text-[#64748B] dark:text-[#94A3B8]">
                 {isSuperAdmin
-                  ? 'Monitor multi-tenant platform health, active stores, and enterprise accounts'
-                  : 'Live restaurant operations, daily revenue telemetry, and order flow'}
+                  ? 'Monitor multi-tenant platform health, active stores, and enterprise accounts.'
+                  : 'Live restaurant operations, daily revenue telemetry, and order flow.'}
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
+                type="button"
                 onClick={loadDashboardData}
                 disabled={loading}
-                className="flex items-center gap-2 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] px-3.5 py-2 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-4 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] shadow-2xs hover:bg-[#F8F7F4] dark:hover:bg-[#1C222B] transition-colors disabled:opacity-50"
               >
-                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`h-3.5 w-3.5 text-[#172033] dark:text-[#CBD5E1] ${loading ? 'animate-spin' : ''}`} />
                 <span>Refresh</span>
               </button>
 
               {!isSuperAdmin && (
                 <button
+                  type="button"
                   onClick={() => setStoreQrOpen(true)}
-                  className="flex items-center gap-1.5 rounded-xl border border-[#DE8626] bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-[#DE8626] hover:bg-amber-500/20 shadow-xs transition-colors"
+                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#F5B77E] dark:border-amber-500/40 bg-[#FFFDF9] dark:bg-amber-500/10 px-4 text-xs font-bold text-[#E87916] hover:bg-[#FFF5EB] transition-colors"
                   title="Generate, download or print Store Profile QR Standee"
                 >
-                  <QrCode className="h-4 w-4" />
+                  <QrCode className="h-3.5 w-3.5 text-[#E87916]" />
                   <span>Store QR</span>
                 </button>
               )}
 
               {!isSuperAdmin && (
                 <button
+                  type="button"
                   onClick={() => router.push('/pos')}
-                  className="flex items-center gap-2 rounded-xl bg-[#DE8626] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#DE8626]/20 hover:bg-[#C4721C] transition-colors"
+                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D46200] px-4 text-xs font-bold text-white shadow-sm transition-all"
                 >
-                  <ShoppingBag className="h-4 w-4" />
+                  <Monitor className="h-3.5 w-3.5" />
                   <span>Punch Order (POS)</span>
                 </button>
               )}
@@ -634,282 +807,164 @@ export default function DashboardPage() {
               )}
             </div>
           ) : (
-            <>
-              {/* KPI Metrics Cards Grid */}
+            <div className="space-y-4">
+              {/* Paired Desktop Status & Inventory Pulse Strip */}
+              <TopStatusAndPulseStrip
+                hasActiveSub={hasActiveSub}
+                subscription={subscription}
+                isCashier={isCashier}
+                isZeroCommission={isZeroCommission()}
+                walletBalance={walletBalance}
+                isInventoryAllowed={isInventoryAllowed}
+                lowStockItems={lowStockItems}
+                wasteTodayAmount={wasteTodayAmount}
+                onExplorePlans={() => openRenewalModal(undefined, 'explore')}
+                onViewSubscription={() => openRenewalModal(undefined, 'renew')}
+                onOpenWalletRecharge={() => setWalletModalOpen(true)}
+                onOpenStock={() =>
+                  isInventoryAllowed
+                    ? router.push('/inventory?tab=ingredients')
+                    : openRenewalModal(undefined, 'explore')
+                }
+                onOpenWaste={() =>
+                  isInventoryAllowed
+                    ? router.push('/inventory?tab=waste')
+                    : openRenewalModal(undefined, 'explore')
+                }
+              />
+
+              {/* Executive Bento Row: Hero Revenue + 2x2 KPIs (Left 5 Cols) & Sales Trend Area Chart (Right 7 Cols) */}
               {loading && !revenueData ? (
                 <DashboardMetricsSkeleton />
               ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* KPI 1: Today's Net Revenue */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
-                  Today's Sales
-                </span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/10 text-[#DE8626]">
-                  <IndianRupee className="h-5 w-5" />
-                </div>
-              </div>
-              <div className="mt-3">
-                <h3 className="text-2xl font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
-                  ₹{Number(revenueData?.todayRevenue || 0).toLocaleString('en-IN')}
-                </h3>
-                <div className="mt-1 flex items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
-                  <span>Total {revenueData?.todayOrdersCount || recentOrders.length} bills punched</span>
-                </div>
-              </div>
-            </div>
-
-            {/* KPI 2: Live Kitchen / Active Orders */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
-                  Active Queue
-                </span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600">
-                  <Clock className="h-5 w-5" />
-                </div>
-              </div>
-              <div className="mt-3">
-                <h3 className="text-2xl font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
-                  {
+                (() => {
+                  const todayRev = Number(
+                    revenueData?.todayRevenue ?? executiveData?.todayGrossSales ?? 0
+                  );
+                  const settledCount =
+                    revenueData?.completedOrdersCount ??
+                    executiveData?.todayCompletedOrders ??
+                    recentOrders.filter((o) => isOrderSettled(o)).length;
+                  const ordersTodayCount =
+                    revenueData?.todayOrdersCount ??
+                    executiveData?.todayTotalOrders ??
+                    recentOrders.length;
+                  const activeCount =
+                    revenueData?.activeOrdersCount ??
+                    executiveData?.todayActiveOrders ??
                     recentOrders.filter(
-                      (o) => !isOrderSettled(o) && normalizeOrderStatus(o.status) !== OrderStatuses.Cancelled
-                    ).length
-                  }
-                </h3>
-                <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
-                  Orders in kitchen, counter & tables
-                </p>
-              </div>
-            </div>
+                      (o) =>
+                        !isOrderSettled(o) &&
+                        normalizeOrderStatus(o.status) !== OrderStatuses.Cancelled
+                    ).length;
+                  const avgBillVal =
+                    ordersTodayCount > 0
+                      ? Math.round(todayRev / (settledCount || ordersTodayCount))
+                      : Math.round(executiveData?.todayAverageOrderValue ?? 0);
+                  const growthPct = executiveData?.salesGrowthPercentage;
+                  const hasYesterdayData =
+                    executiveData !== null &&
+                    ((executiveData.yesterdayGrossSales || 0) > 0 ||
+                      (growthPct !== undefined && growthPct !== 0));
 
-            {/* KPI 3: Floor Tables Occupancy */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
-                  Floor Occupancy
-                </span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600">
-                  <Table className="h-5 w-5" />
-                </div>
-              </div>
-              <div className="mt-3">
-                <h3 className="text-2xl font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
-                  {tableCount.occupied} / {tableCount.total}
-                </h3>
-                <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
-                  {tableCount.total > 0
-                    ? `${Math.round((tableCount.occupied / tableCount.total) * 100)}% dining capacity in use`
-                    : 'No tables configured'}
-                </p>
-              </div>
-            </div>
+                  const jumpToOrdersStage = (stage: PipelineStageKey) => {
+                    setActivePipelineStage(stage);
+                    if (typeof document !== 'undefined') {
+                      document
+                        .getElementById('live-orders-section')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                  };
 
-            {/* KPI 4: Store Service Status */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
-                  Operating Shift
-                </span>
-                <div
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl ${
-                    operatingStatus?.isOpen ? 'bg-emerald-500/10 text-emerald-600' : 'bg-red-500/10 text-red-600'
-                  }`}
-                >
-                  <Store className="h-5 w-5" />
-                </div>
-              </div>
-              <div className="mt-3">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full ${
-                      operatingStatus?.isOpen ? 'bg-emerald-500' : 'bg-red-500'
-                    }`}
-                  />
-                  <h3 className="text-lg font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                    {operatingStatus?.isOpen ? 'Active Service' : 'Store Closed'}
-                  </h3>
-                </div>
-                <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
-                  {operatingStatus?.isOpen ? 'Online orders & dining open' : 'Shift currently closed'}
-                </p>
-              </div>
-            </div>
-          </div>
+                  return (
+                    <div className="space-y-4">
+                      {/* Two-Column Revenue & Sales Trend Analytics (Balanced 6/6 Split Matching Mockup) */}
+                      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+                        {/* Left 6 Columns: Today's Revenue & Settlement Progress */}
+                        <div className="xl:col-span-6">
+                          <ExecutiveRevenueHeroCard
+                            todayRevenue={todayRev}
+                            ordersTodayCount={ordersTodayCount}
+                            settledCount={settledCount}
+                            growthPct={growthPct}
+                            hasYesterdayData={hasYesterdayData}
+                            hasActiveSub={hasActiveSub}
+                            loading={loading && !revenueData}
+                            bannerImageUrl={activeRestaurant?.imageUrl || activeRestaurant?.bannerUrl}
+                            onViewDetails={() => router.push('/orders')}
+                          />
+                        </div>
+
+                        {/* Right 6 Columns: Smooth Sales Trend Area Chart */}
+                        <div className="xl:col-span-6">
+                          <SalesTrendAreaChartWeb
+                            data={salesTrendSummary?.dailyBreakdown || []}
+                            period={salesTrendPeriod}
+                            onPeriodChange={setSalesTrendPeriod}
+                            loading={loadingSalesTrend}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Five Consistent KPI Cards */}
+                      <KpiFiveCardRow
+                        totalOrders={ordersTodayCount}
+                        activeOrders={activeCount}
+                        settledOrders={settledCount}
+                        avgBillValue={avgBillVal}
+                        tableCount={tableCount}
+                        isTableOrderingActive={isTableOrderingActive}
+                        onSelectActive={() => jumpToOrdersStage('ALL')}
+                        onSelectSettled={() => jumpToOrdersStage('SETTLED')}
+                        onOpenTables={() => router.push('/tables')}
+                      />
+                    </div>
+                  );
+                })()
               )}
 
-          {/* Canonical Order Status Pipeline Widget */}
-          {!isSuperAdmin && (
-            <OrderStatusPipeline
-              orders={recentOrders}
-              activeStage={activePipelineStage}
-              onSelectStage={(stage) => setActivePipelineStage(stage)}
-            />
-          )}
+              {/* Canonical Order Status Pipeline Widget */}
+              {!isSuperAdmin && (
+                <OrderStatusPipeline
+                  orders={recentOrders}
+                  activeStage={activePipelineStage}
+                  onSelectStage={(stage) => setActivePipelineStage(stage)}
+                />
+              )}
 
-          {/* Quick Access Operational Grid */}
-          <div>
-            <h2 className="text-sm font-bold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider mb-3">
-              Daily Service Shortcuts
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div
-                onClick={() => router.push('/pos')}
-                className="group cursor-pointer rounded-2xl border border-[#DE8626]/30 bg-gradient-to-br from-[#FFF4E5] to-[#FFFFFF] dark:from-[#2A1E11] dark:to-[#1B2127] p-5 shadow-sm hover:shadow-md hover:border-[#DE8626] transition-all"
-              >
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#DE8626] text-white shadow-md shadow-[#DE8626]/30 mb-3 group-hover:scale-105 transition-transform">
-                  <ShoppingBag className="h-5 w-5" />
-                </div>
-                <h4 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">POS Terminal</h4>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
-                  High-speed billing, KOT ticketing, and instant payment settlement
-                </p>
-              </div>
-
-              <div
-                onClick={() => router.push('/menu')}
-                className="group cursor-pointer rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm hover:shadow-md hover:border-[#DE8626] transition-all"
-              >
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/10 text-[#DE8626] mb-3 group-hover:scale-105 transition-transform">
-                  <UtensilsCrossed className="h-5 w-5" />
-                </div>
-                <h4 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">Menu & Catalog</h4>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
-                  Categories, dish pricing, availability toggles, and stock
-                </p>
-              </div>
-
-              <div
-                onClick={() => router.push('/tables')}
-                className="group cursor-pointer rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm hover:shadow-md hover:border-[#DE8626] transition-all"
-              >
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 mb-3 group-hover:scale-105 transition-transform">
-                  <Table className="h-5 w-5" />
-                </div>
-                <h4 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">Floor Tables</h4>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
-                  Dine-in floor plan, active occupancy, and open order linking
-                </p>
-              </div>
-
-              <div
-                onClick={() => setStoreQrOpen(true)}
-                className="group cursor-pointer rounded-2xl border border-amber-500/35 bg-gradient-to-br from-amber-500/10 via-[#FAF7F2] to-[#FFFFFF] dark:via-[#1B2127] dark:to-[#1B2127] p-5 shadow-sm hover:shadow-md hover:border-[#DE8626] transition-all"
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#DE8626] text-white shadow-md shadow-[#DE8626]/20 group-hover:scale-105 transition-transform">
-                    <QrCode className="h-5 w-5" />
-                  </div>
-                  <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[9px] font-extrabold text-[#DE8626] uppercase">
-                    Store & Tables
-                  </span>
-                </div>
-                <h4 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">QR Codes & Standee</h4>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
-                  Store Profile QR Standee, customer mobile ordering, and table stickers
-                </p>
-              </div>
-
-              <div
-                onClick={() => router.push('/kitchen')}
-                className="group cursor-pointer rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm hover:shadow-md hover:border-[#DE8626] transition-all"
-              >
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-500/10 text-orange-600 mb-3 group-hover:scale-105 transition-transform">
-                  <ChefHat className="h-5 w-5" />
-                </div>
-                <h4 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">Kitchen (KDS)</h4>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
-                  Live preparation queue, station routing, and kitchen ticket dispatch
-                </p>
-              </div>
-
-              <div
-                onClick={() => router.push('/reports')}
-                className="group cursor-pointer rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm hover:shadow-md hover:border-[#DE8626] transition-all"
-              >
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-500/10 text-purple-600 mb-3 group-hover:scale-105 transition-transform">
-                  <BarChart3 className="h-5 w-5" />
-                </div>
-                <h4 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">Business Reports</h4>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
-                  Daily revenue summaries, top items, and hourly sales heatmaps
-                </p>
-              </div>
-
-              <div
-                onClick={() => router.push('/reservations')}
-                className="group cursor-pointer rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm hover:shadow-md hover:border-[#DE8626] transition-all"
-              >
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-500/10 text-teal-600 mb-3 group-hover:scale-105 transition-transform">
-                  <CalendarDays className="h-5 w-5" />
-                </div>
-                <h4 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">Reservations</h4>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
-                  Guest bookings, slot timings, seating allocations, and walk-ins
-                </p>
-              </div>
-
-              <div
-                onClick={() => router.push('/wallet')}
-                className="group cursor-pointer rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm hover:shadow-md hover:border-[#DE8626] transition-all"
-              >
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 mb-3 group-hover:scale-105 transition-transform">
-                  <Wallet className="h-5 w-5" />
-                </div>
-                <h4 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">Prepaid Wallet</h4>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
-                  Platform fee ledger, instant gateway top-ups, and SMS balances
-                </p>
-              </div>
-
-              <div
-                onClick={() => router.push('/settings/printer')}
-                className="group cursor-pointer rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm hover:shadow-md hover:border-[#DE8626] transition-all"
-              >
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/10 text-[#DE8626] mb-3 group-hover:scale-105 transition-transform">
-                  <Printer className="h-5 w-5" />
-                </div>
-                <h4 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">Thermal Printer & KOT</h4>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
-                  Receipt roll dimensions, Bluetooth & USB drivers, and automated billing
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Today's Live Orders Feed with Quick Filter & Search */}
-          <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E7E1DA] dark:border-[#2B3540]">
+          {/* Today's Live Orders Management Table */}
+          <div id="live-orders-section" className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                    Today's Live Orders
+                  <h3 className="text-[15px] font-bold text-[#172033] dark:text-[#F8FAFC]">
+                    Today&apos;s Live Orders
                   </h3>
-                  <span className="rounded-full bg-[#DE8626]/10 px-2.5 py-0.5 text-xs font-black text-[#DE8626]">
+                  <span className="rounded-full bg-[#FFEBD6] dark:bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-[#E87916] tabular-nums">
                     {filteredOrders.length}
                   </span>
                 </div>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-0.5">
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                   Showing {activePipelineStage === 'ALL' ? 'all active queue' : `${activePipelineStage} orders`} across counter, dine-in, and online
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 {/* Search Box */}
-                <div className="relative min-w-[200px]">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#667085]" />
+                <div className="relative min-w-[220px] flex-1 sm:flex-initial">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#64748B]" />
                   <input
                     type="text"
                     value={orderSearchQuery}
                     onChange={(e) => setOrderSearchQuery(e.target.value)}
                     placeholder="Search token, table, guest..."
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF8F5] dark:bg-[#151A1E] pl-8 pr-7 py-1.5 text-xs text-[#1E2930] dark:text-[#F3F4F6] placeholder-[#667085] focus:outline-hidden focus:border-[#DE8626]"
+                    className="h-9 w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] pl-8.5 pr-7 text-xs text-[#172033] dark:text-[#F8FAFC] placeholder-[#64748B] focus:outline-hidden focus:border-[#E87916] transition-colors"
                   />
                   {orderSearchQuery && (
                     <button
+                      type="button"
                       onClick={() => setOrderSearchQuery('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[#667085]"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-[#64748B] hover:text-[#172033]"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -917,18 +972,20 @@ export default function DashboardPage() {
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => router.push('/orders')}
-                  className="flex items-center gap-1 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] px-3 py-1.5 text-xs font-semibold text-[#667085] hover:text-[#DE8626] transition-colors"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3.5 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] hover:text-[#E87916] transition-colors"
                 >
-                  <span>Orders & History</span>
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  <span>Orders &amp; History</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => router.push('/pos')}
-                  className="flex items-center gap-1 rounded-xl bg-[#DE8626] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#C4721C] transition-colors"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D46200] px-3.5 text-xs font-bold text-white shadow-2xs transition-all"
                 >
-                  <ShoppingBag className="h-3.5 w-3.5" />
+                  <Monitor className="h-3.5 w-3.5" />
                   <span>Open POS</span>
                 </button>
               </div>
@@ -936,127 +993,173 @@ export default function DashboardPage() {
 
             {loading && recentOrders.length === 0 ? (
               <OrdersTableSkeleton rows={5} />
-            ) : filteredOrders.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[#667085] dark:text-[#94A3B8]">
-                {orderSearchQuery || activePipelineStage !== 'ALL'
-                  ? 'No orders match the current filter or search. Try clearing filters.'
-                  : 'No orders punched yet today. Click "Punch Order (POS)" to create the first sale!'}
-              </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#E7E1DA] dark:border-[#2B3540] text-[#667085] dark:text-[#94A3B8]">
+                  <thead className="border-y border-[#E8E5DF] dark:border-[#26323E] bg-[#FAF8F5] dark:bg-[#11151B] text-xs font-bold text-[#172033] dark:text-[#CBD5E1]">
                     <tr>
-                      <th className="pb-3 font-semibold">Token / Order</th>
-                      <th className="pb-3 font-semibold">Table / Service</th>
-                      <th className="pb-3 font-semibold">Customer</th>
-                      <th className="pb-3 font-semibold">Items</th>
-                      <th className="pb-3 font-semibold">Total Amount</th>
-                      <th className="pb-3 font-semibold">Status</th>
-                      <th className="pb-3 font-semibold">Time</th>
-                      <th className="pb-3 font-semibold text-right">Quick Action</th>
+                      <th className="py-2.5 px-3 font-bold">#</th>
+                      <th className="py-2.5 px-3 font-bold">Token</th>
+                      <th className="py-2.5 px-3 font-bold">Table</th>
+                      <th className="py-2.5 px-3 font-bold">Order Type</th>
+                      <th className="py-2.5 px-3 font-bold">Items</th>
+                      <th className="py-2.5 px-3 font-bold">Amount</th>
+                      <th className="py-2.5 px-3 font-bold">Status</th>
+                      <th className="py-2.5 px-3 font-bold">Time</th>
+                      <th className="py-2.5 px-3 font-bold text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E7E1DA]/60 dark:divide-[#2B3540]/60">
-                    {filteredOrders.map((order) => {
-                      const badge = getOrderStatusBadge(order.status);
-                      const norm = normalizeOrderStatus(order.status);
-                      const isSettled = isOrderSettled(order);
-                      const token = formatTokenDisplay(order);
-                      const nextProg = getNextRecommendedStatus(order.status, order.orderTypeName, order.tableId);
-
-                      return (
-                        <tr
-                          key={order.id}
-                          onClick={() => setSelectedOrder(order)}
-                          className="hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer group"
-                        >
-                          <td className="py-3 font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-extrabold text-[#DE8626] bg-[#DE8626]/10 px-1.5 py-0.5 rounded-md text-[11px]">
-                                {token}
-                              </span>
-                              <span className="text-[#667085] text-[10px]">#{order.id}</span>
-                            </div>
-                          </td>
-                          <td className="py-3 text-[#1E2930] dark:text-[#F3F4F6]">
-                            <span className="font-medium">
-                              {order.tableName ? `Table ${order.tableName}` : order.orderTypeName || 'Counter'}
-                            </span>
-                          </td>
-                          <td className="py-3 text-[#667085] dark:text-[#94A3B8]">
-                            {order.customerName || order.mobileNumber || 'Walk-in Guest'}
-                          </td>
-                          <td className="py-3 text-[#667085] dark:text-[#94A3B8] max-w-[200px] truncate">
-                            {Array.isArray(order.items)
-                              ? order.items.map((i) => `${i.quantity}x ${i.itemName}`).join(', ')
-                              : 'Items'}
-                          </td>
-                          <td className="py-3 font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                            ₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}
-                          </td>
-                          <td className="py-3">
-                            <span
-                              className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase border inline-flex items-center gap-1 ${badge.bgClass} ${badge.textClass} ${badge.borderClass}`}
-                            >
-                              <span className={`inline-block h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
-                              {badge.label}
-                            </span>
-                          </td>
-                          <td className="py-3 text-[#667085] dark:text-[#94A3B8]">
-                            {order.createdAt
-                              ? new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                              : '-'}
-                          </td>
-                          <td className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center justify-end gap-1.5">
-                              {/* If unsettled, show progression or settle */}
-                              {!isSettled && norm !== OrderStatuses.Cancelled ? (
-                                <>
-                                  {nextProg && nextProg.nextStatus !== OrderStatuses.Settled && (
-                                    <button
-                                      onClick={() => handleUpdateOrderStatus(order.id, nextProg.nextStatus)}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] hover:border-[#DE8626] px-2 py-1 text-[11px] font-bold text-[#1E2930] dark:text-[#F3F4F6] shadow-2xs transition-colors"
-                                      title={nextProg.actionLabel}
-                                    >
-                                      <Sparkles className="h-3 w-3 text-[#DE8626]" />
-                                      <span>{nextProg.nextStatus}</span>
-                                    </button>
-                                  )}
-
-                                  <button
-                                    onClick={() => setSettlingOrder(order)}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-bold shadow-xs transition-colors"
-                                    title="Settle Bill & Free Table"
-                                  >
-                                    <Receipt className="h-3 w-3" />
-                                    <span>Settle</span>
-                                  </button>
-                                </>
-                              ) : (
-                                <span className="text-[10px] font-bold uppercase text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-md">
-                                  {isSettled ? 'Paid' : 'Void'}
-                                </span>
-                              )}
-
+                  <tbody className="divide-y divide-[#E8E5DF]/70 dark:divide-[#26323E]/70">
+                    {filteredOrders.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-10 px-4 text-center">
+                          <div className="flex flex-col items-center justify-center">
+                            <ConciergeBell className="h-7 w-7 text-[#64748B]/70 mb-2 stroke-[1.75]" />
+                            <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
+                              {orderSearchQuery || activePipelineStage !== 'ALL'
+                                ? 'No orders match the current filter.'
+                                : 'No orders punched yet today.'}
+                            </p>
+                            <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                              {orderSearchQuery || activePipelineStage !== 'ALL'
+                                ? 'Clear search or select "All Active" in the funnel above.'
+                                : 'Click "Punch Order (POS)" to create the first sale.'}
+                            </p>
+                            {(orderSearchQuery || activePipelineStage !== 'ALL') && (
                               <button
-                                onClick={() => setSelectedOrder(order)}
-                                className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-[#667085]"
-                                title="Inspect Order Details"
+                                type="button"
+                                onClick={() => {
+                                  setOrderSearchQuery('');
+                                  setActivePipelineStage('ALL');
+                                }}
+                                className="mt-3 inline-flex h-8 items-center rounded-lg border border-[#E8E5DF] dark:border-[#26323E] px-3 text-xs font-semibold text-[#E87916] hover:bg-[#FFF5EB]"
                               >
-                                <Eye className="h-3.5 w-3.5" />
+                                Clear Filters
                               </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredOrders.map((order, idx) => {
+                        const badge = getOrderStatusBadge(order.status);
+                        const norm = normalizeOrderStatus(order.status);
+                        const isSettled = isOrderSettled(order);
+                        const token = formatTokenDisplay(order);
+                        const nextProg = getNextRecommendedStatus(order.status, order.orderTypeName, order.tableId);
+                        const orderTypeLabel = order.orderTypeName || (order.tableName || order.tableId ? 'Dine-In' : 'Takeaway');
+
+                        return (
+                          <tr
+                            key={order.id}
+                            onClick={() => setSelectedOrder(order)}
+                            className="hover:bg-[#F8F7F4] dark:hover:bg-white/[0.03] transition-colors cursor-pointer group"
+                          >
+                            <td className="py-3 px-3 text-[#64748B] font-semibold tabular-nums">
+                              {idx + 1}
+                            </td>
+                            <td className="py-3 px-3">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-bold text-[#E87916] bg-[#E87916]/10 px-2 py-0.5 rounded-lg text-[11px] tabular-nums">
+                                  {token}
+                                </span>
+                                <span className="text-[#64748B] text-[10px] tabular-nums">#{order.id}</span>
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 text-[#172033] dark:text-[#F8FAFC] font-medium">
+                              {order.tableName ? `Table ${order.tableName}` : '—'}
+                            </td>
+                            <td className="py-3 px-3">
+                              <div className="flex flex-col">
+                                <span className="font-medium text-[#172033] dark:text-[#F8FAFC]">
+                                  {orderTypeLabel}
+                                </span>
+                                {(order.customerName || order.mobileNumber) && (
+                                  <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate max-w-[130px]">
+                                    {order.customerName || order.mobileNumber}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 text-[#64748B] dark:text-[#94A3B8] max-w-[200px] truncate">
+                              {Array.isArray(order.items) && order.items.length > 0
+                                ? order.items.map((i) => `${i.quantity}x ${i.itemName}`).join(', ')
+                                : 'Order items'}
+                            </td>
+                            <td className="py-3 px-3 font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                              ₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-3 px-3">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase border inline-flex items-center gap-1.5 ${badge.bgClass} ${badge.textClass} ${badge.borderClass}`}
+                              >
+                                <span className={`inline-block h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
+                                {badge.label}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-[#64748B] dark:text-[#94A3B8] tabular-nums">
+                              {order.createdAt
+                                ? new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                                : '—'}
+                            </td>
+                            <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex items-center justify-end gap-1.5">
+                                {!isSettled && norm !== OrderStatuses.Cancelled ? (
+                                  <>
+                                    {nextProg && nextProg.nextStatus !== OrderStatuses.Settled && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateOrderStatus(order.id, nextProg.nextStatus)}
+                                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#1B2127] hover:border-[#E87916] px-2.5 text-[11px] font-semibold text-[#172033] dark:text-[#F8FAFC] transition-colors"
+                                        title={nextProg.actionLabel}
+                                      >
+                                        <Sparkles className="h-3 w-3 text-[#E87916]" />
+                                        <span>{nextProg.nextStatus}</span>
+                                      </button>
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      onClick={() => setSettlingOrder(order)}
+                                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#087A50] hover:bg-[#063D30] text-white px-2.5 text-[11px] font-semibold transition-colors"
+                                      title="Settle Bill & Free Table"
+                                    >
+                                      <Receipt className="h-3 w-3" />
+                                      <span>Settle</span>
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span
+                                    className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${
+                                      isSettled
+                                        ? 'text-[#16A34A] bg-[#16A34A]/10'
+                                        : 'text-[#DC2626] bg-[#DC2626]/10'
+                                    }`}
+                                  >
+                                    {isSettled ? 'Paid' : 'Void'}
+                                  </span>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedOrder(order)}
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-[#64748B] hover:text-[#172033] dark:hover:text-white transition-colors"
+                                  title="Inspect Order Details"
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
             )}
           </div>
-            </>
+            </div>
           )}
           {/* Store Profile Standee QR Modal */}
           <StorefrontQrModal
@@ -1064,6 +1167,14 @@ export default function DashboardPage() {
             onClose={() => setStoreQrOpen(false)}
             restaurantId={currentRestId}
             restaurantName={activeRestaurant?.restaurantName || 'Menza Restaurant'}
+          />
+
+          {/* Prepaid Wallet Recharge Modal */}
+          <WalletRechargeModal
+            isOpen={walletModalOpen}
+            onClose={() => setWalletModalOpen(false)}
+            restaurantId={currentRestId}
+            onRechargeSuccess={() => loadWallet(currentRestId)}
           />
         </div>
       </AppShell>

@@ -1,14 +1,14 @@
 import '../shims/globals';
 import type { Metadata, Viewport } from 'next';
-import { Plus_Jakarta_Sans } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import './globals.css';
 import { ThemeProvider } from '../components/theme/ThemeProvider';
 import { AxiomWebVitals } from 'next-axiom';
 
-const jakarta = Plus_Jakarta_Sans({
+const inter = Inter({
   subsets: ['latin'],
   display: 'swap',
-  variable: '--font-jakarta',
+  variable: '--font-inter',
 });
 
 export const metadata: Metadata = {
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#DE8626',
+  themeColor: '#063D30',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
@@ -41,7 +41,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${jakarta.variable} font-sans min-h-screen bg-[#FAF8F5] dark:bg-[#0E1217] text-[#162028] dark:text-[#F8FAFC] transition-colors duration-200 antialiased selection:bg-amber-500/20 selection:text-[#DE8626]`}>
+      <body className={`${inter.variable} font-sans min-h-screen bg-[#F8F7F4] dark:bg-[#0E1217] text-[#172033] dark:text-[#F8FAFC] transition-colors duration-200 antialiased selection:bg-[#E87916]/15 selection:text-[#E87916]`}>
         <ThemeProvider>
           {children}
         </ThemeProvider>

@@ -3,6 +3,7 @@ import { APP_CONSTANTS } from '../constants/appConstants';
 import { useAuthStore } from '../../presentation/state/useAuthStore';
 import { logger } from '../logging';
 import { SubscriptionEvents } from '../utils/subscriptionEvents';
+import { AuthEvents } from '../utils/authEvents';
 
 /**
  * Client-Side Rate Limiter & Request Throttler Engine
@@ -205,6 +206,14 @@ class ApiCacheManager {
 }
 
 export const apiCacheManager = new ApiCacheManager();
+
+// Clear cached GET responses on auth session change so fresh logins never read stale data
+AuthEvents.subscribeLogin(() => {
+  apiCacheManager.invalidate();
+});
+AuthEvents.subscribeLogout(() => {
+  apiCacheManager.invalidate();
+});
 
 export const apiRateLimiter = new ApiRateLimiter();
 

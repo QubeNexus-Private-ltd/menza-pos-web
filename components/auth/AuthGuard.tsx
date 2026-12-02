@@ -14,10 +14,10 @@ export const AuthGuard: React.FC<{ children: React.ReactNode }> = ({ children })
   const { isHydrating, isAuthenticated, isPinLocked, hasCompletedOnboarding, hasAcceptedTerms, hydrateSession, user, activeRestaurant } = useAuthStore();
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || isHydrating) {
       hydrateSession();
     }
-  }, [isAuthenticated, hydrateSession]);
+  }, [isAuthenticated, isHydrating, hydrateSession]);
 
   useEffect(() => {
     if (isHydrating) return;

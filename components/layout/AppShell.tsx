@@ -37,14 +37,18 @@ import {
   Maximize2,
   Minimize2,
   Wifi,
+  WifiOff,
   BellRing,
   Lock,
   ShieldAlert,
   PanelLeftClose,
   PanelLeftOpen,
   ChevronRight,
+  RefreshCw,
+  Bluetooth,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
+import { WebPrinterService } from '@/services/webPrinterService';
 
 const StoreShiftModal = dynamic(
   () => import('../common/StoreShiftModal').then((mod) => mod.StoreShiftModal),
@@ -55,6 +59,7 @@ const StoreOperatingStatusModal = dynamic(
   { ssr: false }
 );
 import { WalletBalanceWidget } from '../common/WalletBalanceWidget';
+import { MenzaLogo } from '../common/MenzaLogo';
 const WalletRechargeModal = dynamic(
   () => import('../common/WalletRechargeModal').then((mod) => mod.WalletRechargeModal),
   { ssr: false }
@@ -135,6 +140,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const [isLiveConnected, setIsLiveConnected] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [liveSyncMenuOpen, setLiveSyncMenuOpen] = useState(false);
+  const [printerMenuOpen, setPrinterMenuOpen] = useState(false);
+  const [printerMeta, setPrinterMeta] = useState({
+    channel: 'auto',
+    bleConnected: false,
+    hasSavedBle: false,
+    serialConnected: false,
+    deviceName: null as string | null,
+    reconnecting: false,
+  });
 
   const getBreadcrumbLabel = () => {
     if (pathname === '/dashboard') return isSuperAdmin ? 'Platform Overview' : 'Overview';
@@ -206,6 +221,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const outletMenuRef = useRef<HTMLDivElement>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const notifMenuRef = useRef<HTMLDivElement>(null);
+  const liveSyncMenuRef = useRef<HTMLDivElement>(null);
+  const printerMenuRef = useRef<HTMLDivElement>(null);
 
   const extractedRoles = extractUserRoles(user, activeRestaurant);
   const isSuperAdmin =
@@ -245,7 +262,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const currentRestId = activeRestaurant?.restaurantId || (restaurants.length > 0 ? restaurants[0].restaurantId : 0);
 
   // Close popups on click outside
+  const syncAppPrinterStatus = () => {
+    setPrinterMeta((prev) => ({
+      ...prev,
+      channel: WebPrinterService.getPrintChannel(),
+      bleConnected: WebPrinterService.isBluetoothConnected(),
+      hasSavedBle: WebPrinterService.hasSavedBluetoothDevice(),
+      serialConnected: WebPrinterService.isSerialConnected(),
+      deviceName: WebPrinterService.getConnectedBluetoothDeviceName(),
+    }));
+  };
+
   useEffect(() => {
+    syncAppPrinterStatus();
+    const unsubBle = WebPrinterService.onBluetoothStatusChange(() => syncAppPrinterStatus());
     const handleClickOutside = (e: MouseEvent) => {
       if (outletMenuRef.current && !outletMenuRef.current.contains(e.target as Node)) {
         setOutletMenuOpen(false);
@@ -256,9 +286,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       if (notifMenuRef.current && !notifMenuRef.current.contains(e.target as Node)) {
         setNotifDrawerOpen(false);
       }
+      if (liveSyncMenuRef.current && !liveSyncMenuRef.current.contains(e.target as Node)) {
+        setLiveSyncMenuOpen(false);
+      }
+      if (printerMenuRef.current && !printerMenuRef.current.contains(e.target as Node)) {
+        setPrinterMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    return () => {
+      unsubBle();
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
   }, []);
 
   // Auto-dismiss floating toast alert after 8 seconds
@@ -552,9 +591,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           }`}
         >
           <div className={`flex items-center gap-3 min-w-0 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF8C1A] to-[#E86D00] text-white shadow-md shadow-black/25">
-              <span className="font-extrabold text-lg tracking-wide">M</span>
-            </div>
+            <MenzaLogo variant="badge" className="h-10 w-10 shrink-0" />
             <div className="min-w-0">
               <span className="font-bold text-lg tracking-tight text-white block leading-none">
                 Menza
@@ -982,31 +1019,78 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
           {/* RIGHT: Clean SaaS Telemetry & Header Utilities */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Live Sync Status Indicator */}
-            <div
-              className={`hidden lg:flex h-9 items-center gap-1.5 px-3 rounded-xl border text-xs font-semibold ${
-                isLiveConnected
-                  ? 'bg-[#EBF9EE] border-[#CBEAD4] text-[#087A50] dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-400'
-                  : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309] dark:bg-amber-500/10 dark:border-amber-500/25 dark:text-amber-300'
-              }`}
-              title={isLiveConnected ? 'Connected to Menza Live Real-Time Gateway' : 'Connecting to Live Gateway...'}
-            >
-              <Wifi className="h-3.5 w-3.5" />
-              <span className="hidden 2xl:inline">{isLiveConnected ? 'Live Sync' : 'Connecting'}</span>
+            {/* Live Sync Status Indicator Button */}
+            <div className="relative" ref={liveSyncMenuRef}>
+              <button
+                type="button"
+                onClick={() => setLiveSyncMenuOpen((o) => !o)}
+                className={`hidden md:flex h-9 items-center gap-1.5 px-3 rounded-xl border text-xs font-semibold transition-all ${
+                  isLiveConnected
+                    ? 'bg-[#EBF9EE] border-[#CBEAD4] text-[#087A50] hover:bg-[#DCF4E3] dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-400'
+                    : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309] hover:bg-[#FEF3C7] dark:bg-amber-500/10 dark:border-amber-500/25 dark:text-amber-300'
+                }`}
+                title={isLiveConnected ? 'Connected to Menza Live Real-Time Gateway' : 'Click to inspect / reconnect Live Gateway'}
+              >
+                {isLiveConnected ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
+                <span className="hidden 2xl:inline">{isLiveConnected ? 'Live Sync' : 'Connecting'}</span>
+              </button>
+
+              {liveSyncMenuOpen && (
+                <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-3.5 shadow-2xl z-50 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC]">Real-Time Gateway</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        isLiveConnected
+                          ? 'bg-[#EDF9F0] text-[#087A50] border border-[#CBEAD4]'
+                          : 'bg-[#FFEBD6] text-[#B45309] border border-[#E87916]/30'
+                      }`}
+                    >
+                      {isLiveConnected ? 'Connected' : 'Standby'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                    {isLiveConnected
+                      ? `SignalR live order & KDS updates active for Outlet #${currentRestId}.`
+                      : 'Gateway sync is reconnecting. Tap below to trigger immediate reconnection.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setLiveSyncMenuOpen(false);
+                      if (currentRestId > 0) {
+                        try {
+                          await startPosSignalRConnection(currentRestId);
+                          setIsLiveConnected(true);
+                        } catch {
+                          setIsLiveConnected(false);
+                        }
+                      }
+                      router.refresh();
+                    }}
+                    className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#087A50] to-[#063D30] py-2 text-xs font-bold text-white shadow-xs hover:opacity-95"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Reconnect & Refresh Sync</span>
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* Today's Sales Telemetry Pill */}
+            {/* Today's Sales Telemetry Pill (Navigates to Today's Orders) */}
             {!isSuperAdmin && !isSalesPerson && (
-              <div
-                title={`Today's Sales: ₹${todaySales.revenue.toLocaleString('en-IN')} across ${todaySales.orderCount} orders`}
-                className="hidden xl:inline-flex h-9 items-center gap-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F5F7F6] dark:bg-[#11151B] px-3 text-xs"
+              <button
+                type="button"
+                onClick={() => router.push('/orders')}
+                title={`Today's Sales: ₹${todaySales.revenue.toLocaleString('en-IN')} across ${todaySales.orderCount} orders • View Today's Orders`}
+                className="hidden xl:inline-flex h-9 items-center gap-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F5F7F6] dark:bg-[#11151B] hover:border-[#087A50]/40 px-3 text-xs transition-colors cursor-pointer"
               >
                 <BarChart3 className="h-3.5 w-3.5 text-[#087A50] dark:text-emerald-400 shrink-0" />
                 <span className="text-[#64748B] dark:text-[#94A3B8] font-medium">Today:</span>
                 <strong className="font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   ₹{todaySales.revenue.toLocaleString('en-IN')}
                 </strong>
-              </div>
+              </button>
             )}
 
             {/* Prepaid Platform Fee Wallet Pill (Unified h-9 styling) */}
@@ -1161,14 +1245,102 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
             {/* Quick Bluetooth / Thermal Printer Status Action */}
             {!isSuperAdmin && !isSalesPerson && (
-              <button
-                type="button"
-                onClick={() => router.push('/settings/printer')}
-                className="relative flex items-center justify-center h-9 w-9 rounded-xl text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-                title="Thermal Printer Settings & Status"
-              >
-                <Printer className="h-[18px] w-[18px]" />
-              </button>
+              <div className="relative" ref={printerMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    syncAppPrinterStatus();
+                    setPrinterMenuOpen((o) => !o);
+                  }}
+                  className="relative flex items-center justify-center h-9 w-9 rounded-xl text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  title="Thermal Printer Status & Quick Controls"
+                >
+                  <Printer className="h-[18px] w-[18px]" />
+                  <span
+                    className={`absolute top-1.5 right-1.5 h-2 w-2 rounded-full ring-2 ring-white dark:ring-[#161B22] ${
+                      printerMeta.bleConnected || printerMeta.serialConnected
+                        ? 'bg-[#16A34A]'
+                        : printerMeta.hasSavedBle
+                        ? 'bg-[#F59E0B]'
+                        : 'bg-[#CBD5E1] dark:bg-[#475569]'
+                    }`}
+                  />
+                </button>
+
+                {printerMenuOpen && (
+                  <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-3.5 shadow-2xl z-50 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-1.5">
+                        <Printer className="h-3.5 w-3.5 text-[#E87916]" />
+                        <span>Thermal Printer</span>
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          printerMeta.bleConnected || printerMeta.serialConnected
+                            ? 'bg-[#EDF9F0] text-[#087A50] border border-[#CBEAD4]'
+                            : printerMeta.hasSavedBle
+                            ? 'bg-[#FFEBD6] text-[#B45309] border border-[#E87916]/30'
+                            : 'bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] border border-[#E8E5DF] dark:border-[#26323E]'
+                        }`}
+                      >
+                        {printerMeta.bleConnected || printerMeta.serialConnected
+                          ? 'Connected'
+                          : printerMeta.hasSavedBle
+                          ? 'Saved (Offline)'
+                          : 'Standby'}
+                      </span>
+                    </div>
+
+                    <div className="rounded-xl bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] p-2.5 text-[11px] space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-[#64748B]">Channel:</span>
+                        <span className="font-bold text-[#172033] dark:text-[#F8FAFC] capitalize">
+                          {printerMeta.channel.replace('_', ' ')}
+                        </span>
+                      </div>
+                      {printerMeta.deviceName && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[#64748B]">Device:</span>
+                          <span className="font-bold text-[#172033] dark:text-[#F8FAFC] truncate">
+                            {printerMeta.deviceName}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      {printerMeta.hasSavedBle && !printerMeta.bleConnected && (
+                        <button
+                          type="button"
+                          disabled={printerMeta.reconnecting}
+                          onClick={async () => {
+                            setPrinterMeta((p) => ({ ...p, reconnecting: true }));
+                            await WebPrinterService.reconnectBluetooth().catch(() => {});
+                            syncAppPrinterStatus();
+                            setPrinterMeta((p) => ({ ...p, reconnecting: false }));
+                          }}
+                          className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] py-2 text-xs font-bold text-white shadow-xs disabled:opacity-60"
+                        >
+                          <Bluetooth className="h-3.5 w-3.5" />
+                          <span>{printerMeta.reconnecting ? 'Reconnecting...' : 'Reconnect Bluetooth'}</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPrinterMenuOpen(false);
+                          router.push('/settings/printer');
+                        }}
+                        className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] py-2 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] hover:text-[#E87916] transition-colors"
+                      >
+                        <Settings className="h-3.5 w-3.5" />
+                        <span>Open Printer Setup</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Day / Night Theme Toggle Button */}
@@ -1186,7 +1358,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               type="button"
               onClick={toggleFullscreen}
               title={isFullscreen ? 'Exit Fullscreen' : 'Enter Kiosk Fullscreen Mode'}
-              className="hidden md:flex items-center justify-center h-9 w-9 rounded-xl text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+              className="hidden sm:flex items-center justify-center h-9 w-9 rounded-xl text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
             >
               {isFullscreen ? <Minimize2 className="h-[18px] w-[18px]" /> : <Maximize2 className="h-[18px] w-[18px]" />}
             </button>
@@ -1197,7 +1369,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 type="button"
                 onClick={lockToPinScreen}
                 title="Lock Terminal • Fast Multi-Staff PIN Switch"
-                className="hidden xl:flex items-center justify-center h-9 w-9 rounded-xl text-[#64748B] hover:text-[#DC2626] hover:bg-red-500/5 transition-colors"
+                className="hidden sm:flex items-center justify-center h-9 w-9 rounded-xl text-[#64748B] hover:text-[#DC2626] hover:bg-red-500/5 transition-colors"
               >
                 <Lock className="h-4 w-4" />
               </button>

@@ -23,9 +23,12 @@ import {
   Wifi,
   Check,
   User,
+  LayoutGrid,
+  LogIn,
 } from 'lucide-react';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { extractApiErrorMessage } from '@shared/core/utils/errorSanitizer';
+import { PosLoginShell } from '@/components/auth/PosLoginShell';
 
 interface RecentStaff {
   mobile: string;
@@ -346,492 +349,397 @@ export const PinLockView: React.FC<PinLockViewProps> = ({
   };
 
   return (
-    <div
-      className={`flex min-h-screen w-full flex-col items-center justify-between p-3 sm:p-5 select-none transition-colors ${
-        isOverlay
-          ? 'fixed inset-0 z-50 overflow-y-auto bg-[#F8F7F4]/95 dark:bg-[#0E1217]/95 backdrop-blur-md'
-          : 'relative bg-[#F8F7F4] dark:bg-[#0E1217]'
-      }`}
-    >
-      {/* 
-        ========================================================================
-        AMBIENT LUXURY RESTAURANT WARM & EMERALD LIGHTING
-        ========================================================================
-      */}
-      <div className="fixed -top-36 left-1/2 -translate-x-1/2 h-[420px] w-[650px] rounded-full bg-gradient-to-b from-[#087A50]/18 via-[#E87916]/12 to-transparent blur-3xl pointer-events-none" />
-      <div className="fixed -bottom-40 -left-40 h-[380px] w-[380px] rounded-full bg-[#087A50]/10 blur-3xl pointer-events-none" />
-      <div className="fixed -bottom-40 -right-40 h-[380px] w-[380px] rounded-full bg-[#E87916]/12 blur-3xl pointer-events-none" />
+    <PosLoginShell
+      isOverlay={isOverlay}
+      restaurantName={restName}
+      restaurantSubtitle={restSubtitle}
+      currentTime={currentTime}
+      title={step === 'mobile' ? 'Staff Login' : 'Staff Login'}
+      subtitle={
+        step === 'mobile'
+          ? 'Identify operator to unlock terminal'
+          : 'Enter your PIN to continue'
+      }
+      onHelpClick={() => setShowHelpModal(true)}
+      footerActions={
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              if (onForgotPin) {
+                onForgotPin(mobile);
+              } else {
+                setAuthMode('forgot_pin');
+              }
+            }}
+            className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:text-[#E87916] transition-colors"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-[#16A34A]" />
+            <span>Forgot PIN / SMS OTP</span>
+          </button>
 
-      {/* 
-        ========================================================================
-        TOP BAR: OUTLET PILL & LIVE CLOCK
-        ========================================================================
-      */}
-      <header className="relative z-10 w-full max-w-md flex items-center justify-between py-1.5 sm:py-2">
-        <div className="flex items-center gap-2.5 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF]/95 dark:bg-[#161B22]/95 backdrop-blur-md px-3.5 py-1.5 shadow-card">
-          <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
-            <Store className="h-3.5 w-3.5" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC] truncate max-w-[170px] sm:max-w-xs">
-              {restName}
-            </p>
-            <p className="text-[10px] font-semibold text-[#64748B] dark:text-[#94A3B8] truncate max-w-[170px] sm:max-w-xs">
-              {restSubtitle}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF]/95 dark:bg-[#161B22]/95 backdrop-blur-md px-3 py-1.5 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] shadow-card tabular-nums">
-            <Clock className="h-3.5 w-3.5 text-[#E87916]" />
-            <span className="font-mono">{currentTime}</span>
-          </div>
+          <span className="text-[#E8E5DF] dark:text-[#26323E]">|</span>
 
           <button
             type="button"
             onClick={() => setShowHelpModal(true)}
-            className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF]/95 dark:bg-[#161B22]/95 backdrop-blur-md p-2 text-[#64748B] dark:text-[#94A3B8] hover:text-[#E87916] hover:border-[#E87916]/40 transition-colors shadow-card"
-            title="PIN Login Help"
+            className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:text-[#E87916] transition-colors"
           >
-            <HelpCircle className="h-4 w-4" />
+            <KeyRound className="h-3.5 w-3.5 text-[#E87916]" />
+            <span>Master PIN: 1234</span>
           </button>
-        </div>
-      </header>
 
-      {/* 
-        ========================================================================
-        MAIN CONSOLE: HIGH-VISIBILITY LUXURY PIN CARD
-        ========================================================================
-      */}
-      <main className="relative z-10 my-auto w-full max-w-[390px] sm:max-w-[420px] flex flex-col items-center">
-        {/* Card Shell */}
-        <div className="w-full rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF]/98 dark:bg-[#161B22]/95 backdrop-blur-2xl p-5 sm:p-7 shadow-2xl shadow-[#172033]/10 flex flex-col items-center transition-all">
-          
-          {/* 
-            1. PROMINENT MENZA CLOCHE LOGO EMBLEM
-            Placed proudly at top center with warm radiant halo
-          */}
-          <div className="relative mb-3 flex flex-col items-center">
-            <div className="relative group">
-              <div className="absolute inset-0 rounded-full bg-gradient-to-t from-[#FF7E0F]/25 via-[#087A50]/15 to-transparent blur-xl transform scale-125 pointer-events-none" />
-              <img
-                src="/brand/menza_logo_clean.png"
-                alt="Menza — Order • Dine • Delight"
-                className="relative h-15 sm:h-17 w-auto object-contain drop-shadow-md transition-transform duration-300 hover:scale-105"
-              />
-            </div>
-          </div>
-
-          {/* 
-            2. SEGMENTED AUTH MODE SWITCHER
-          */}
-          {showSwitchToOtp && (
-            <div className="flex items-center rounded-2xl bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] p-1 mb-4 w-full">
-              <div className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-extrabold bg-[#FFFFFF] dark:bg-[#161B22] text-[#E87916] shadow-xs">
-                <Lock className="h-3.5 w-3.5 text-[#E87916]" />
-                <span>Quick Staff PIN</span>
-              </div>
+          {isOverlay && (
+            <>
+              <span className="text-[#E8E5DF] dark:text-[#26323E]">|</span>
               <button
                 type="button"
                 onClick={() => {
+                  logout();
                   setAuthMode('otp');
                   if (onSwitchToOtp) onSwitchToOtp();
                 }}
-                className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-bold text-[#64748B] dark:text-[#94A3B8] hover:text-[#E87916] transition-colors"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#DC2626] hover:underline transition-colors"
               >
-                <Smartphone className="h-3.5 w-3.5" />
-                <span>Mobile OTP</span>
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sign Out</span>
               </button>
-            </div>
+            </>
           )}
-
-          {/* ======================================================== */}
-          {/* STEP 1: OPERATOR MOBILE NUMBER IDENTIFICATION            */}
-          {/* ======================================================== */}
-          {step === 'mobile' ? (
-            <div className="w-full flex flex-col items-center animate-in fade-in duration-200">
-              <div className="text-center mb-3">
-                <h1 className="text-lg sm:text-xl font-black tracking-tight text-[#172033] dark:text-[#F8FAFC]">
-                  Operator Identification
-                </h1>
-                <p className="mt-0.5 text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
-                  Select recent staff or enter 10-digit mobile number
-                </p>
-              </div>
-
-              {/* Quick Staff Switch Chips */}
-              {recentStaff.length > 0 && (
-                <div className="mb-3.5 w-full">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
-                      Recent Operators
-                    </span>
-                    <span className="text-[10px] text-[#E87916] font-bold">1-Tap Switch</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {recentStaff.map((staff) => (
-                      <button
-                        key={staff.mobile}
-                        type="button"
-                        onClick={() => handleSelectRecentStaff(staff)}
-                        className="flex items-center gap-2 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-2 hover:border-[#E87916] hover:bg-[#FFEBD6]/35 dark:hover:bg-[#E87916]/10 transition-all text-left group active:scale-98 shadow-xs"
-                      >
-                        <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF7E0F] to-[#E86D00] text-xs font-black text-white shrink-0 shadow-xs">
-                          {staff.name ? staff.name.charAt(0).toUpperCase() : 'S'}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC] truncate">
-                            {staff.name || 'Staff'}
-                          </p>
-                          <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] font-mono leading-none tabular-nums">
-                            •••• {staff.mobile.slice(-4)}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {errorMsg && (
-                <div className="mb-3 w-full flex items-start gap-2.5 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] dark:border-red-900/40 dark:bg-red-950/20 p-2.5 text-xs text-[#DC2626] dark:text-red-400">
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#DC2626]" />
-                  <span className="font-bold">{errorMsg}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleContinueToPin} className="w-full space-y-3">
-                <div>
-                  <div className="flex items-center rounded-2xl border-2 border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 shadow-inner focus-within:border-[#E87916] focus-within:bg-[#FFFFFF] dark:focus-within:bg-[#161B22] focus-within:ring-2 focus-within:ring-[#E87916]/20 transition-all">
-                    <div className="flex items-center gap-1.5 pr-2.5 border-r border-[#E8E5DF] dark:border-[#26323E] select-none text-xs font-black text-[#172033] dark:text-[#F8FAFC]">
-                      <span className="text-sm leading-none">🇮🇳</span>
-                      <span>+91</span>
-                      <ChevronDown className="h-3 w-3 text-[#64748B]" />
-                    </div>
-                    <input
-                      ref={mobileInputRef}
-                      type="tel"
-                      autoFocus
-                      inputMode="numeric"
-                      value={mobile}
-                      onChange={handleMobileChange}
-                      placeholder="Enter 10-digit mobile"
-                      maxLength={10}
-                      className="w-full bg-transparent pl-3 text-base sm:text-lg font-black tracking-wider text-[#172033] dark:text-[#F8FAFC] outline-none placeholder:text-[#94A3B8] tabular-nums"
-                    />
-                    {mobile.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          hasInitializedRef.current = true;
-                          setMobile('');
-                          mobileInputRef.current?.focus();
-                        }}
-                        className="text-xs font-bold text-[#64748B] hover:text-[#DC2626] px-1"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={mobile.length !== 10}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] py-3 text-sm font-black text-white shadow-lg shadow-[#E87916]/25 disabled:opacity-40 disabled:cursor-not-allowed transition-all active:scale-[0.99]"
-                >
-                  <span>Continue to PIN</span>
-                  <ArrowRight className="h-4 w-4 stroke-[2.5]" />
-                </button>
-              </form>
-
-              {/* On-Screen Touch Keypad for touchscreens */}
-              <div className="mt-4 w-full">
-                <div className="grid grid-cols-3 gap-2 w-full">
-                  {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
-                    <button
-                      key={digit}
-                      type="button"
-                      onClick={() => handleKeyPress(digit)}
-                      className="flex flex-col items-center justify-center h-12 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] hover:border-[#E87916] hover:bg-[#FFFFFF] dark:hover:bg-[#161B22] active:scale-95 transition-all shadow-xs"
-                    >
-                      <span className="text-lg font-black text-[#172033] dark:text-[#F8FAFC] leading-none tabular-nums">
-                        {digit}
-                      </span>
-                      {keySubLabels[digit] && (
-                        <span className="text-[8px] font-bold text-[#64748B] dark:text-[#94A3B8] tracking-widest mt-0.5">
-                          {keySubLabels[digit]}
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    disabled={mobile.length === 0}
-                    onClick={handleClear}
-                    className="flex items-center justify-center h-12 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-xs font-black text-[#64748B] hover:text-[#DC2626] disabled:opacity-30 active:scale-95 transition-all shadow-xs"
-                  >
-                    CLR
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleKeyPress('0')}
-                    className="flex flex-col items-center justify-center h-12 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] hover:border-[#E87916] hover:bg-[#FFFFFF] dark:hover:bg-[#161B22] active:scale-95 transition-all shadow-xs"
-                  >
-                    <span className="text-lg font-black text-[#172033] dark:text-[#F8FAFC] leading-none tabular-nums">
-                      0
-                    </span>
-                    <span className="text-[8px] font-bold text-[#64748B] dark:text-[#94A3B8] tracking-widest mt-0.5">
-                      +
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={mobile.length === 0}
-                    onClick={handleDelete}
-                    className="flex items-center justify-center h-12 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] hover:text-[#E87916] disabled:opacity-30 active:scale-95 transition-all shadow-xs"
-                  >
-                    <Delete className="h-5 w-5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            /* ======================================================== */
-            /* STEP 2: HIGH-VISIBILITY LUXURY PIN PAD                   */
-            /* ======================================================== */
-            <div className="w-full flex flex-col items-center animate-in fade-in duration-200">
-              {/* Recognized Operator Banner */}
-              <div className="mb-3 flex items-center justify-between w-full rounded-2xl bg-[#FFEBD6]/45 dark:bg-[#E87916]/10 border border-[#E87916]/25 px-3.5 py-2 shadow-xs">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="relative">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF7E0F] to-[#E86D00] text-xs font-black text-white shrink-0 shadow-md">
-                      {operatorInitial}
-                    </div>
-                    <img
-                      src="/brand/panda_chef_clean.png"
-                      alt="Panda Chef"
-                      className="absolute -bottom-1 -right-1 h-4 w-4 object-contain drop-shadow-xs"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <p className="font-black text-[#172033] dark:text-[#F8FAFC] truncate text-xs sm:text-sm">
-                        {operatorLabel || 'Staff Operator'}
-                      </p>
-                      <span className="rounded-full bg-[#EDF9F0] dark:bg-emerald-950/30 border border-[#CBEAD4] dark:border-emerald-900/40 text-[#087A50] dark:text-emerald-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider">
-                        Active
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] font-mono leading-tight font-bold tabular-nums">
-                      +91 {mobile.slice(0, 5)} {mobile.slice(5)}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleBackToMobile}
-                  className="flex items-center gap-1 rounded-xl bg-white dark:bg-[#161B22] px-2.5 py-1 text-xs font-extrabold text-[#E87916] border border-[#E87916]/30 hover:bg-[#FFEBD6]/50 transition-all shadow-xs shrink-0 active:scale-95"
-                >
-                  <ArrowRightLeft className="h-3 w-3" />
-                  <span>Switch</span>
-                </button>
-              </div>
-
-              {/* Title */}
-              <h2 className="text-sm sm:text-base font-black tracking-tight text-[#172033] dark:text-[#F8FAFC]">
-                Enter 4-Digit Staff PIN
-              </h2>
-
-              {/* 
-                4 LUXURY HIGH-VISIBILITY PIN VAULT BOXES 
-                Large, unmistakable, jewel-like digit indicators
-              */}
-              <div
-                className={`my-3 flex items-center justify-center gap-3 sm:gap-3.5 ${
-                  isShaking ? 'animate-shake' : ''
-                }`}
-              >
-                {[0, 1, 2, 3].map((idx) => {
-                  const isFilled = pin.length > idx;
-                  const isCurrent = pin.length === idx;
-                  const isErrorState = Boolean(errorMsg && !pin.length);
-                  return (
-                    <div
-                      key={`pin-vault-${idx}`}
-                      className={`flex h-13 w-12 sm:h-14 sm:w-13 items-center justify-center rounded-2xl border-2 transition-all duration-200 transform ${
-                        isErrorState
-                          ? 'border-[#DC2626] bg-[#FEF2F2] dark:bg-red-950/40 ring-4 ring-[#DC2626]/20'
-                          : isFilled
-                          ? 'scale-105 border-[#E87916] bg-gradient-to-br from-[#FF7E0F] to-[#E86D00] text-white shadow-lg shadow-[#E87916]/35 ring-4 ring-[#E87916]/20'
-                          : isCurrent
-                          ? 'border-[#E87916] bg-[#FFFFFF] dark:bg-[#161B22] ring-4 ring-[#E87916]/15 shadow-sm'
-                          : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B]'
-                      }`}
-                    >
-                      {isFilled ? (
-                        <div className="h-3.5 w-3.5 rounded-full bg-white shadow-xs animate-in zoom-in-75 duration-150" />
-                      ) : (
-                        <div
-                          className={`h-2 w-2 rounded-full ${
-                            isErrorState
-                              ? 'bg-[#DC2626]'
-                              : isCurrent
-                              ? 'bg-[#E87916] animate-pulse'
-                              : 'bg-[#E8E5DF] dark:bg-[#26323E]'
-                          }`}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Status Message / Error Alert */}
-              <div className="min-h-[28px] mb-2.5 text-center flex items-center justify-center">
-                {isVerifying ? (
-                  <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-[#E87916]">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Authenticating credentials...</span>
-                  </div>
-                ) : errorMsg ? (
-                  <div className="mx-auto max-w-sm rounded-xl border border-[#FECACA] dark:border-red-900/60 bg-[#FEF2F2] dark:bg-red-950/50 px-3 py-1.5 text-center text-xs font-bold text-[#DC2626] dark:text-red-400 shadow-xs flex items-center justify-center gap-1.5 animate-in fade-in zoom-in-95 duration-150">
-                    <AlertCircle className="h-4 w-4 shrink-0 text-[#DC2626] dark:text-red-400" />
-                    <span className="leading-tight">{errorMsg}</span>
-                  </div>
-                ) : (
-                  <p className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
-                    Enter 4-digit PIN for staff authentication
-                  </p>
-                )}
-              </div>
-
-              {/* 
-                ULTRA-TACTILE 3x4 LUXURY KEYPAD
-                Crisp contrast, comfortable touch targets, responsive haptic feel
-              */}
-              <div className="grid grid-cols-3 gap-2 sm:gap-2.5 w-full">
-                {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
-                  <button
-                    key={digit}
-                    type="button"
-                    disabled={isVerifying}
-                    onClick={() => handleKeyPress(digit)}
-                    className="flex flex-col items-center justify-center h-13 sm:h-14 w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] shadow-xs hover:border-[#E87916] hover:bg-[#FFEBD6]/35 hover:text-[#E87916] hover:shadow-md hover:shadow-[#E87916]/10 active:scale-95 active:bg-[#E87916] active:text-white disabled:opacity-40 transition-all select-none group"
-                  >
-                    <span className="text-xl sm:text-2xl font-black text-[#172033] dark:text-[#F8FAFC] group-hover:text-[#E87916] group-active:text-white leading-none tabular-nums">
-                      {digit}
-                    </span>
-                    {keySubLabels[digit] && (
-                      <span className="text-[9px] font-extrabold text-[#64748B] dark:text-[#94A3B8] tracking-widest mt-0.5 group-active:text-white/80">
-                        {keySubLabels[digit]}
-                      </span>
-                    )}
-                  </button>
-                ))}
-
-                {/* Bottom Row: Clear, 0, Backspace */}
-                <button
-                  type="button"
-                  disabled={isVerifying || pin.length === 0}
-                  onClick={handleClear}
-                  className="flex flex-col items-center justify-center h-13 sm:h-14 w-full rounded-2xl border border-[#FECACA] dark:border-red-900/40 bg-[#FEF2F2] dark:bg-red-950/20 text-xs font-black text-[#DC2626] dark:text-red-400 hover:bg-red-100/70 hover:border-red-300 active:scale-95 disabled:opacity-30 transition-all select-none shadow-xs"
-                  title="Clear PIN"
-                >
-                  <span>CLR</span>
-                  <span className="text-[8px] font-bold text-[#DC2626]/70 dark:text-red-400/70 tracking-tight">Reset</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isVerifying}
-                  onClick={() => handleKeyPress('0')}
-                  className="flex flex-col items-center justify-center h-13 sm:h-14 w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] shadow-xs hover:border-[#E87916] hover:bg-[#FFEBD6]/35 hover:text-[#E87916] hover:shadow-md hover:shadow-[#E87916]/10 active:scale-95 active:bg-[#E87916] active:text-white disabled:opacity-40 transition-all select-none group"
-                >
-                  <span className="text-xl sm:text-2xl font-black text-[#172033] dark:text-[#F8FAFC] group-hover:text-[#E87916] group-active:text-white leading-none tabular-nums">
-                    0
-                  </span>
-                  <span className="text-[9px] font-extrabold text-[#64748B] dark:text-[#94A3B8] tracking-widest mt-0.5 group-active:text-white/80">
-                    +
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isVerifying || pin.length === 0}
-                  onClick={handleDelete}
-                  className="flex flex-col items-center justify-center h-13 sm:h-14 w-full rounded-2xl border border-[#E87916]/25 dark:border-[#E87916]/30 bg-[#FFEBD6]/50 dark:bg-[#E87916]/15 text-[#E87916] hover:bg-[#FFEBD6] hover:border-[#E87916]/50 active:scale-95 disabled:opacity-30 transition-all select-none shadow-xs"
-                  title="Backspace"
-                >
-                  <Delete className="h-5 w-5 stroke-[2.2]" />
-                  <span className="text-[8px] font-bold text-[#64748B] dark:text-[#94A3B8] tracking-tight">Del</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </main>
-
-      {/* 
-        ========================================================================
-        FOOTER ACTIONS & BRAND SECURITY TAG
-        ========================================================================
-      */}
-      <footer className="relative z-10 w-full max-w-md flex flex-col items-center gap-1.5 py-2">
-        {step === 'pin' && (
-          <div className="flex items-center justify-center gap-3 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => {
-                if (onForgotPin) {
-                  onForgotPin(mobile);
-                } else {
-                  setAuthMode('forgot_pin');
-                }
-              }}
-              className="flex items-center gap-1 text-[#E87916] hover:underline transition-colors"
-            >
-              <KeyRound className="h-3.5 w-3.5" />
-              <span>Forgot PIN? (SMS OTP)</span>
-            </button>
-            <span className="text-[#E8E5DF] dark:text-[#26323E]">•</span>
-            <button
-              type="button"
-              onClick={() => setShowHelpModal(true)}
-              className="text-[#64748B] dark:text-[#94A3B8] hover:text-[#E87916] transition-colors"
-            >
-              Master PIN: 1234
-            </button>
+        </>
+      }
+    >
+      {/* SEGMENTED AUTH MODE SWITCHER */}
+      {showSwitchToOtp && (
+        <div className="flex items-center rounded-2xl bg-[#F1EFEA] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] p-1 mb-4 w-full">
+          <div className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-extrabold bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-sm">
+            <LayoutGrid className="h-3.5 w-3.5" />
+            <span>Quick Staff PIN</span>
           </div>
-        )}
-
-        {isOverlay && (
           <button
             type="button"
             onClick={() => {
-              logout();
               setAuthMode('otp');
               if (onSwitchToOtp) onSwitchToOtp();
             }}
-            className="flex items-center gap-1.5 text-[11px] font-black text-[#64748B] hover:text-[#DC2626] transition-colors"
+            className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors"
           >
-            <LogOut className="h-3 w-3" />
-            <span>Switch Account / Sign Out</span>
+            <Smartphone className="h-3.5 w-3.5" />
+            <span>Mobile OTP</span>
           </button>
-        )}
-
-        <div className="flex items-center gap-2 text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8]">
-          <ShieldCheck className="h-3.5 w-3.5 text-[#16A34A]" />
-          <span>Menza POS • Order • Dine • Delight • SHA-256 Vault</span>
         </div>
-      </footer>
+      )}
 
-      {/* 
-        ========================================================================
-        HELP MODAL
-        ========================================================================
-      */}
+      {/* ======================================================== */}
+      {/* STEP 1: OPERATOR MOBILE NUMBER IDENTIFICATION            */}
+      {/* ======================================================== */}
+      {step === 'mobile' ? (
+        <div className="w-full flex flex-col items-center animate-in fade-in duration-200">
+          {/* Quick Staff Switch Chips */}
+          {recentStaff.length > 0 && (
+            <div className="mb-3.5 w-full">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                  Recent Operators
+                </span>
+                <span className="text-[10px] text-[#E87916] font-bold">1-Tap Switch</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {recentStaff.map((staff) => (
+                  <button
+                    key={staff.mobile}
+                    type="button"
+                    onClick={() => handleSelectRecentStaff(staff)}
+                    className="flex items-center gap-2 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] p-2 hover:border-[#E87916] hover:bg-[#FFF9F2] dark:hover:bg-[#E87916]/10 transition-all text-left group active:scale-98 shadow-xs"
+                  >
+                    <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF7E0F] to-[#E86D00] text-xs font-black text-white shrink-0 shadow-xs">
+                      {staff.name ? staff.name.charAt(0).toUpperCase() : 'S'}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC] truncate">
+                        {staff.name || 'Staff'}
+                      </p>
+                      <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] font-mono leading-none tabular-nums">
+                        •••• {staff.mobile.slice(-4)}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="mb-3 w-full flex items-start gap-2.5 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] dark:border-red-900/40 dark:bg-red-950/20 p-2.5 text-xs text-[#DC2626] dark:text-red-400">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#DC2626]" />
+              <span className="font-bold">{errorMsg}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleContinueToPin} className="w-full space-y-2.5">
+            <div className="flex items-center rounded-2xl border-2 border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-3.5 py-2.5 shadow-xs focus-within:border-[#E87916] focus-within:ring-2 focus-within:ring-[#E87916]/20 transition-all">
+              <div className="flex items-center gap-1.5 pr-2.5 border-r border-[#E8E5DF] dark:border-[#26323E] select-none text-xs font-black text-[#172033] dark:text-[#F8FAFC]">
+                <span className="text-sm leading-none">🇮🇳</span>
+                <span>+91</span>
+                <ChevronDown className="h-3 w-3 text-[#64748B]" />
+              </div>
+              <input
+                ref={mobileInputRef}
+                type="tel"
+                autoFocus
+                inputMode="numeric"
+                value={mobile}
+                onChange={handleMobileChange}
+                placeholder="Enter 10-digit mobile"
+                maxLength={10}
+                className="w-full bg-transparent pl-3 text-base font-black tracking-wider text-[#172033] dark:text-[#F8FAFC] outline-none placeholder:text-[#94A3B8] tabular-nums"
+              />
+              {mobile.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    hasInitializedRef.current = true;
+                    setMobile('');
+                    mobileInputRef.current?.focus();
+                  }}
+                  className="text-xs font-bold text-[#64748B] hover:text-[#DC2626] px-1"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={mobile.length !== 10}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] py-2.5 text-sm font-black text-white shadow-md shadow-[#E87916]/25 disabled:opacity-40 disabled:cursor-not-allowed transition-all active:scale-[0.99]"
+            >
+              <span>Continue to PIN</span>
+              <ArrowRight className="h-4 w-4 stroke-[2.5]" />
+            </button>
+          </form>
+
+          {/* Sculpted 3x4 Touch Keypad for Mobile Input */}
+          <div className="mt-3.5 w-full grid grid-cols-3 gap-2">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+              <button
+                key={digit}
+                type="button"
+                onClick={() => handleKeyPress(digit)}
+                className="flex flex-col items-center justify-center h-12 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] hover:border-[#E87916] hover:bg-[#FFF9F2] dark:hover:bg-[#161B22] active:scale-95 transition-all shadow-xs"
+              >
+                <span className="text-lg font-black text-[#172033] dark:text-[#F8FAFC] leading-none tabular-nums">
+                  {digit}
+                </span>
+                {keySubLabels[digit] && (
+                  <span className="text-[8px] font-bold text-[#64748B] dark:text-[#94A3B8] tracking-widest mt-0.5">
+                    {keySubLabels[digit]}
+                  </span>
+                )}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={mobile.length === 0}
+              onClick={handleClear}
+              className="flex items-center justify-center gap-1 h-12 rounded-2xl border border-[#FECACA] dark:border-red-900/40 bg-[#FEF2F2] dark:bg-red-950/20 text-xs font-black text-[#DC2626] disabled:opacity-40 active:scale-95 transition-all shadow-xs"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              onClick={() => handleKeyPress('0')}
+              className="flex flex-col items-center justify-center h-12 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] hover:border-[#E87916] hover:bg-[#FFF9F2] dark:hover:bg-[#161B22] active:scale-95 transition-all shadow-xs"
+            >
+              <span className="text-lg font-black text-[#172033] dark:text-[#F8FAFC] leading-none tabular-nums">
+                0
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={mobile.length === 0}
+              onClick={handleDelete}
+              className="flex items-center justify-center h-12 rounded-2xl border border-[#E87916]/25 bg-[#FFEBD6]/60 dark:bg-[#E87916]/15 text-[#E87916] disabled:opacity-40 active:scale-95 transition-all shadow-xs"
+              title="Backspace"
+            >
+              <Delete className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* ======================================================== */
+        /* STEP 2: HIGH-VISIBILITY SCULPTED PIN PAD                 */
+        /* ======================================================== */
+        <div className="w-full flex flex-col items-center animate-in fade-in duration-200">
+          {/* Active Operator Strip */}
+          <div className="mb-4 flex items-center justify-between w-full rounded-2xl bg-[#FFF9F2] dark:bg-[#11151B] border border-[#E87916]/25 px-3.5 py-2.5 shadow-2xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF7E0F] to-[#E86D00] text-white shrink-0 shadow-xs">
+                <User className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className="font-extrabold text-[#172033] dark:text-[#F8FAFC] truncate text-xs sm:text-sm">
+                    {operatorLabel || 'Staff Operator'}
+                  </p>
+                  <span className="rounded-full bg-[#EDF9F0] dark:bg-emerald-950/30 border border-[#CBEAD4] dark:border-emerald-900/40 text-[#087A50] dark:text-emerald-400 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider shrink-0">
+                    Active
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] font-mono leading-tight font-semibold tabular-nums">
+                  +91 {mobile.slice(0, 5)} {mobile.slice(5)}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleBackToMobile}
+              className="flex items-center gap-1 rounded-xl bg-white dark:bg-[#161B22] px-2.5 py-1.5 text-xs font-extrabold text-[#E87916] border border-[#E87916]/35 hover:bg-[#FFEBD6]/40 transition-all shadow-2xs shrink-0 active:scale-95"
+            >
+              <ArrowRightLeft className="h-3 w-3" />
+              <span>Switch</span>
+            </button>
+          </div>
+
+          {/* Title & Optional Single-Digit Backspace */}
+          <div className="flex items-center justify-center gap-2">
+            <h2 className="text-sm font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
+              Enter 4-Digit Staff PIN
+            </h2>
+            {pin.length > 0 && !isVerifying && (
+              <button
+                type="button"
+                onClick={handleDelete}
+                className="rounded-lg p-1 text-[#64748B] hover:bg-[#FFEBD6] hover:text-[#E87916] transition-colors"
+                title="Backspace 1 digit"
+              >
+                <Delete className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* 4 High-Contrast Sculpted PIN Digit Boxes */}
+          <div
+            className={`my-3 flex items-center justify-center gap-3 ${
+              isShaking ? 'animate-shake' : ''
+            }`}
+          >
+            {[0, 1, 2, 3].map((idx) => {
+              const isFilled = pin.length > idx;
+              const isCurrent = pin.length === idx;
+              const isErrorState = Boolean(errorMsg && !pin.length);
+              return (
+                <div
+                  key={`pin-vault-${idx}`}
+                  className={`flex h-13 w-13 sm:h-14 sm:w-14 items-center justify-center rounded-2xl border-2 transition-all duration-150 ${
+                    isErrorState
+                      ? 'border-[#DC2626] bg-[#FEF2F2] dark:bg-red-950/40 ring-2 ring-[#DC2626]/20'
+                      : isCurrent
+                      ? 'border-[#E87916] bg-white dark:bg-[#11151B] ring-2 ring-[#E87916]/25 shadow-sm'
+                      : isFilled
+                      ? 'border-[#E87916]/60 bg-white dark:bg-[#11151B] shadow-xs'
+                      : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B]'
+                  }`}
+                >
+                  {isFilled ? (
+                    <div className="h-3 w-3 rounded-full bg-[#172033] dark:bg-white animate-in zoom-in-75 duration-150" />
+                  ) : isErrorState ? (
+                    <div className="h-2 w-2 rounded-full bg-[#DC2626]" />
+                  ) : isCurrent ? (
+                    <div className="h-2 w-2 rounded-full bg-[#E87916] animate-pulse" />
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Status Message / Error Alert */}
+          {(isVerifying || errorMsg) && (
+            <div className="mb-2.5 text-center flex items-center justify-center w-full">
+              {isVerifying ? (
+                <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-[#E87916]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Authenticating credentials...</span>
+                </div>
+              ) : errorMsg ? (
+                <div className="w-full rounded-xl border border-[#FECACA] dark:border-red-900/60 bg-[#FEF2F2] dark:bg-red-950/50 px-3 py-1.5 text-center text-xs font-bold text-[#DC2626] dark:text-red-400 shadow-2xs flex items-center justify-center gap-1.5 animate-in fade-in zoom-in-95 duration-150">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-[#DC2626] dark:text-red-400" />
+                  <span className="leading-tight">{errorMsg}</span>
+                </div>
+              ) : null}
+            </div>
+          )}
+
+          {/* Sculpted 3x4 Touch Keypad matching Reference Design */}
+          <div className="grid grid-cols-3 gap-2.5 w-full mt-1">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+              <button
+                key={digit}
+                type="button"
+                disabled={isVerifying}
+                onClick={() => handleKeyPress(digit)}
+                className="flex flex-col items-center justify-center h-13 sm:h-14 w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] shadow-xs hover:border-[#E87916] hover:bg-[#FFF9F2] dark:hover:bg-[#1D242E] active:scale-95 active:bg-[#E87916] active:text-white disabled:opacity-40 transition-all select-none group"
+              >
+                <span className="text-lg sm:text-xl font-black text-[#172033] dark:text-[#F8FAFC] group-hover:text-[#E87916] group-active:text-white leading-none tabular-nums">
+                  {digit}
+                </span>
+                {keySubLabels[digit] && (
+                  <span className="text-[8.5px] font-extrabold text-[#64748B] dark:text-[#94A3B8] tracking-widest mt-0.5 group-active:text-white/80">
+                    {keySubLabels[digit]}
+                  </span>
+                )}
+              </button>
+            ))}
+
+            {/* Bottom Row: Clear, 0, Login */}
+            <button
+              type="button"
+              disabled={isVerifying || pin.length === 0}
+              onClick={handleClear}
+              className="flex flex-col items-center justify-center gap-0.5 h-13 sm:h-14 w-full rounded-2xl border border-[#FECACA] dark:border-red-900/40 bg-[#FEF2F2] dark:bg-red-950/20 text-xs font-extrabold text-[#DC2626] dark:text-red-400 hover:bg-red-100/70 active:scale-95 disabled:opacity-45 transition-all select-none shadow-xs"
+              title="Clear PIN"
+            >
+              <Delete className="h-4 w-4 stroke-[2.2]" />
+              <span>Clear</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isVerifying}
+              onClick={() => handleKeyPress('0')}
+              className="flex flex-col items-center justify-center h-13 sm:h-14 w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] shadow-xs hover:border-[#E87916] hover:bg-[#FFF9F2] dark:hover:bg-[#1D242E] active:scale-95 active:bg-[#E87916] active:text-white disabled:opacity-40 transition-all select-none group"
+            >
+              <span className="text-lg sm:text-xl font-black text-[#172033] dark:text-[#F8FAFC] group-hover:text-[#E87916] group-active:text-white leading-none tabular-nums">
+                0
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isVerifying}
+              onClick={() => {
+                if (pin.length === 4) {
+                  handleVerifyPin(pin);
+                } else {
+                  triggerShake();
+                  setErrorMsg('Please enter all 4 digits of your staff PIN.');
+                }
+              }}
+              className="flex flex-col items-center justify-center gap-0.5 h-13 sm:h-14 w-full rounded-2xl border border-[#E87916]/30 dark:border-[#E87916]/35 bg-[#FFEBD6] dark:bg-[#E87916]/15 text-xs font-extrabold text-[#E87916] hover:bg-[#E87916] hover:text-white active:scale-95 disabled:opacity-45 transition-all select-none shadow-xs"
+              title="Verify & Login"
+            >
+              {isVerifying ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <LogIn className="h-4 w-4 stroke-[2.2]" />
+              )}
+              <span>Login</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* HELP MODAL */}
       {showHelpModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
           <div className="w-full max-w-sm rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] p-6 shadow-2xl space-y-4">
@@ -872,6 +780,6 @@ export const PinLockView: React.FC<PinLockViewProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </PosLoginShell>
   );
 };

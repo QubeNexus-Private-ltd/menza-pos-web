@@ -118,17 +118,21 @@ class ApiCacheManager {
   private routeTtl: Array<{ pattern: string; ttlMs: number }> = [
     { pattern: '/CategoryMaster', ttlMs: 30000 },
     { pattern: '/ItemMaster', ttlMs: 30000 },
-    { pattern: '/RestaurantConfiguration', ttlMs: 60000 },
+    { pattern: '/RestaurantConfig', ttlMs: 60000 },
     { pattern: '/RestaurantTable', ttlMs: 15000 },
     { pattern: '/Reports', ttlMs: 15000 },
     { pattern: '/Order/TodayRevenue', ttlMs: 10000 },
     { pattern: '/Wallet', ttlMs: 15000 },
-    { pattern: '/Subscription/ActivePlan', ttlMs: 60000 },
-    { pattern: '/Subscription/Configuration', ttlMs: 120000 },
-    { pattern: '/Subscription/RestaurantSubscription', ttlMs: 60000 },
   ];
 
   private getTtl(url: string): number {
+    if (
+      url.includes('/OperatingStatus') ||
+      url.includes('/OperatingHistory') ||
+      url.includes('/AuditLogs')
+    ) {
+      return 0;
+    }
     const match = this.routeTtl.find((r) => url.includes(r.pattern));
     return match ? match.ttlMs : 0;
   }
@@ -171,20 +175,32 @@ class ApiCacheManager {
   invalidate(urlPattern?: string): void {
     if (!urlPattern) {
       this.cache.clear();
+      this.inFlight.clear();
       return;
     }
+    const target = urlPattern.toLowerCase();
+    const segments = target.split('/').filter(Boolean);
+    const primary = segments.length > 0 ? segments[0] : target;
     for (const key of Array.from(this.cache.keys())) {
-      if (
-        key.includes(urlPattern) ||
-        urlPattern.includes('ItemMaster') ||
-        urlPattern.includes('CategoryMaster') ||
-        urlPattern.includes('Order') ||
-        urlPattern.includes('Table') ||
-        urlPattern.includes('Subscription')
-      ) {
+      const lowerKey = key.toLowerCase();
+      if (lowerKey.includes(target) || (primary && lowerKey.includes(primary))) {
         this.cache.delete(key);
       }
     }
+    for (const key of Array.from(this.inFlight.keys())) {
+      const lowerKey = key.toLowerCase();
+      if (lowerKey.includes(target) || (primary && lowerKey.includes(primary))) {
+        this.inFlight.delete(key);
+      }
+    }
+  }
+
+  /** Invalidates order, report, wallet, and table caches together after order mutations */
+  invalidateOrderRelatedCaches(): void {
+    this.invalidate('/Order');
+    this.invalidate('/Reports');
+    this.invalidate('/Wallet');
+    this.invalidate('/RestaurantTable');
   }
 }
 
@@ -206,44 +222,68 @@ const rawRequest = apiClient.request.bind(apiClient);
   const method = (config?.method || 'get').toUpperCase();
 
   if (method === 'GET') {
+    const isNoCache =
+      config?.skipCache === true ||
+      config?.headers?.['Cache-Control'] === 'no-cache' ||
+      config?.headers?.['cache-control'] === 'no-cache';
+
     const activeRestId = (globalThis as any).__MENZA_ACTIVE_REST_ID__ || '';
     const cacheKey = `GET::${config.url}::${JSON.stringify(config.params || {})}::${activeRestId}`;
 
-    // 1. Check TTL cache
-    const cached = apiCacheManager.get(cacheKey);
-    if (cached) {
-      return {
-        data: cached.data,
-        status: cached.status,
-        statusText: cached.statusText,
-        headers: cached.headers,
-        config,
-      };
-    }
+    if (!isNoCache) {
+      // 1. Check TTL cache
+      const cached = apiCacheManager.get(cacheKey);
+      if (cached) {
+        return {
+          data: cached.data,
+          status: cached.status,
+          statusText: cached.statusText,
+          headers: cached.headers,
+          config,
+        };
+      }
 
-    // 2. Check in-flight duplicate (deduplication)
-    const inFlight = apiCacheManager.getInFlight(cacheKey);
-    if (inFlight) {
-      return inFlight;
+      // 2. Check in-flight duplicate (deduplication)
+      const inFlight = apiCacheManager.getInFlight(cacheKey);
+      if (inFlight) {
+        return inFlight;
+      }
     }
 
     // 3. Dispatch and cache
     const promise = rawRequest(config)
       .then((res: any) => {
-        apiCacheManager.set(cacheKey, config.url || '', res);
+        if (!isNoCache) {
+          apiCacheManager.set(cacheKey, config.url || '', res);
+        }
         return res;
       })
       .finally(() => {
         apiCacheManager.deleteInFlight(cacheKey);
       });
 
-    apiCacheManager.setInFlight(cacheKey, promise);
+    if (!isNoCache) {
+      apiCacheManager.setInFlight(cacheKey, promise);
+    }
     return promise;
   }
 
-  // Invalidate on mutations
+  // Invalidate on mutations (both before and after request completion so concurrent GETs cannot repopulate stale data)
   if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
-    apiCacheManager.invalidate(config?.url || '');
+    const reqUrl = config?.url || '';
+    const isOrderMutation = reqUrl.toLowerCase().includes('/order');
+    const clearCaches = () => {
+      if (isOrderMutation) {
+        apiCacheManager.invalidateOrderRelatedCaches();
+      } else {
+        apiCacheManager.invalidate(reqUrl);
+      }
+    };
+    clearCaches();
+    return rawRequest(config).then((res: any) => {
+      clearCaches();
+      return res;
+    });
   }
 
   return rawRequest(config);
@@ -273,13 +313,22 @@ apiClient.interceptors.request.use(
     const token = (globalThis as any).__MENZA_AUTH_TOKEN__ || storeState.token;
     const activeRestId = (globalThis as any).__MENZA_ACTIVE_REST_ID__ || storeState.activeRestaurant?.restaurantId;
 
-    const isAuthRoute = config.url?.includes('/Auth/');
+    const anonymousAuthRoutes = [
+      '/Auth/Login',
+      '/Auth/GenerateOtp',
+      '/Auth/VerifyOtp',
+      '/Auth/RefreshToken',
+      '/Auth/StaffPinLogin',
+      '/Auth/ResetPinWithOtp',
+      '/Auth/Ping',
+    ];
+    const isAnonymousAuthRoute = anonymousAuthRoutes.some((route) => config.url?.includes(route));
 
-    if (token && !isAuthRoute) {
+    if (token && !isAnonymousAuthRoute) {
       config.headers.Authorization = `Bearer ${token}`;
     }
 
-    if (activeRestId && !isAuthRoute && typeof activeRestId === 'number' && !isNaN(activeRestId)) {
+    if (activeRestId && !isAnonymousAuthRoute && typeof activeRestId === 'number' && !isNaN(activeRestId)) {
       config.headers['X-Active-Restaurant-Id'] = activeRestId.toString();
       config.headers['X-Restaurant-Id'] = activeRestId.toString();
     }
@@ -288,6 +337,20 @@ apiClient.interceptors.request.use(
     const clientMobile = storeState.user?.mobile || (config.data?.mobile ? String(config.data.mobile).trim() : '');
     if (clientMobile && clientMobile.length >= 10) {
       config.headers['X-Client-Mobile'] = clientMobile;
+    }
+
+    // Identify caller application as Menza POS client
+    config.headers['X-Menza-Client'] = 'Menza-POS-App';
+
+    // When config.data is FormData, remove Content-Type so React Native's XHR/fetch can automatically set multipart boundary
+    if (config.data && typeof config.data === 'object' && typeof (config.data as any).append === 'function') {
+      delete config.headers['Content-Type'];
+      delete config.headers['content-type'];
+    }
+
+    // AI Vision OCR scans require a longer processing window (up to 90s)
+    if (config.url && config.url.includes('/Inventory/invoices/scan')) {
+      config.timeout = 90000;
     }
 
     // Attach request metadata for logging & correlation
@@ -416,6 +479,9 @@ apiClient.interceptors.response.use(
     const isAuthRoute =
       url.includes('/Auth/Login') ||
       url.includes('/Auth/GenerateOtp') ||
+      url.includes('/Auth/StaffPinLogin') ||
+      url.includes('/Auth/ResetPinWithOtp') ||
+      url.includes('/Auth/SetStaffPin') ||
       url.includes('/Auth/Refresh');
 
     if (status === 429) {
@@ -485,6 +551,9 @@ apiClient.interceptors.response.use(
     const isAuthEndpoint =
       requestUrl.includes('/Auth/Login') ||
       requestUrl.includes('/Auth/GenerateOtp') ||
+      requestUrl.includes('/Auth/StaffPinLogin') ||
+      requestUrl.includes('/Auth/ResetPinWithOtp') ||
+      requestUrl.includes('/Auth/SetStaffPin') ||
       requestUrl.includes('/Auth/Refresh');
 
     if (status === 401 && !originalRequest._retry && !isAuthEndpoint) {

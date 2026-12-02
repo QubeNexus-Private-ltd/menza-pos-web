@@ -38,6 +38,11 @@ import {
   Minimize2,
   Wifi,
   BellRing,
+  Lock,
+  ShieldAlert,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronRight,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 
@@ -93,7 +98,7 @@ interface AppShellProps {
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, activeRestaurant, restaurants, setActiveRestaurant, logout } = useAuthStore();
+  const { user, activeRestaurant, restaurants, setActiveRestaurant, logout, lockToPinScreen, activeStaffName } = useAuthStore();
   const { theme, toggleTheme, isDark } = useWebTheme();
   const {
     subscription,
@@ -102,6 +107,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     daysRemaining,
     isInGracePeriod,
     openRenewalModal,
+    isFeatureAllowed,
   } = useSubscriptionStore();
   const {
     unreadCount,
@@ -115,6 +121,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   } = useNotificationStore();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarOutletOpen, setSidebarOutletOpen] = useState(false);
   const [outletMenuOpen, setOutletMenuOpen] = useState(false);
   const [outletSearch, setOutletSearch] = useState('');
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
@@ -128,6 +136,29 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [isLiveConnected, setIsLiveConnected] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
+  const getBreadcrumbLabel = () => {
+    if (pathname === '/dashboard') return isSuperAdmin ? 'Platform Overview' : 'Overview';
+    if (pathname === '/pos') return 'POS Terminal';
+    if (pathname === '/orders') return 'Orders & History';
+    if (pathname === '/kitchen') return 'Kitchen & KDS';
+    if (pathname === '/reservations') return 'Reservations';
+    if (pathname === '/tables') return 'Floor Tables';
+    if (pathname === '/menu') return 'Menu Catalog';
+    if (pathname === '/inventory') return 'AI Inventory';
+    if (pathname === '/wallet') return 'Prepaid Wallet';
+    if (pathname === '/reports') return 'Analytics';
+    if (pathname === '/staff') return 'Staff & Roles';
+    if (pathname?.startsWith('/settings')) return 'Settings';
+    if (pathname === '/sales/earnings') return 'My Earnings';
+    if (pathname === '/sales/restaurants') return 'My Stores';
+    if (pathname === '/superadmin/directory') return 'Outlets';
+    if (pathname === '/superadmin/onboard' || pathname === '/sales/onboard') return 'Onboard Store';
+    if (pathname === '/superadmin/sales') return 'Sales Partners';
+    if (pathname === '/superadmin/plans') return 'Plans & Pricing';
+    if (pathname === '/superadmin/blocked-devices') return 'Anti-Fraud';
+    return 'Dashboard';
+  };
+
   const getPageSubtitle = () => {
     if (pathname === '/menu') return isSuperAdmin ? 'Platform Menu Catalog Management' : isSalesPerson ? 'Partner Store Menu Management' : 'Menu Catalog • Live Items';
     if (isSuperAdmin) return 'SuperAdmin Platform Governance';
@@ -138,6 +169,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     if (pathname === '/sales/restaurants') return 'Acquired Stores Directory';
     if (pathname === '/sales/onboard' || pathname === '/superadmin/onboard') return isSalesPerson ? 'Onboard Store • Partner Attribution' : 'Onboard Store • Platform Directory';
     if (pathname === '/superadmin/sales') return 'Sales Partner & Commission Governance';
+    if (pathname === '/superadmin/blocked-devices') return 'Anti-Fraud & Device Governance';
     if (pathname === '/orders') return 'Orders Hub • Live Stream';
     if (pathname === '/kitchen') return 'Kitchen Display • Live KDS';
     if (pathname === '/tables') return 'Floor Tables • Dining Grid';
@@ -238,6 +270,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     return () => clearTimeout(timer);
   }, [latestIncomingOrder, dismissBanner]);
 
+  // Reset header telemetry immediately upon restaurant switch
+  useEffect(() => {
+    setTodaySales({ revenue: 0, orderCount: 0 });
+    setOperatingStatus(null);
+    setWalletBalance(null);
+  }, [currentRestId]);
+
   // Fetch telemetry & initialize SignalR connection
   useEffect(() => {
     if (!currentRestId || isSuperAdmin || isSalesPerson) return;
@@ -316,10 +355,42 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       }
     };
 
+    let isMounted = true;
+    let refreshTimer: NodeJS.Timeout | null = null;
+
+    // Fast debounced refresh for frequent live order and payment events
+    const refreshSalesAndWallet = async () => {
+      if (!isMounted) return;
+      try {
+        const [rev, wal] = await Promise.allSettled([
+          orderDs.getTodayRevenue(currentRestId),
+          walletDs.getWallet(currentRestId),
+        ]);
+        if (!isMounted) return;
+        if (rev.status === 'fulfilled' && rev.value) {
+          setTodaySales({
+            revenue: Number(rev.value.todayRevenue || 0),
+            orderCount: Number(rev.value.todayOrdersCount || 0),
+          });
+        }
+        if (wal.status === 'fulfilled' && wal.value) {
+          setWalletBalance(Number(wal.value.balance || 0));
+        }
+      } catch (err) {
+        console.warn('Failed to refresh sales/wallet', err);
+      }
+    };
+
+    const debouncedRefresh = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        refreshSalesAndWallet();
+      }, 2500);
+    };
+
     loadData();
 
     // Start SignalR
-    let isMounted = true;
     startPosSignalRConnection(currentRestId)
       .then(() => {
         if (isMounted) setIsLiveConnected(true);
@@ -330,17 +401,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
     const unsubCreated = onPosOrderCreated((order) => {
       handleOrderStatusChanged({ ...order, _signalType: 'CREATED' });
-      loadData();
+      debouncedRefresh();
     });
 
     const unsubStatus = onPosOrderStatusChanged((event) => {
       handleOrderStatusChanged({ ...event, _signalType: 'STATUS_CHANGED' });
-      loadData();
+      debouncedRefresh();
     });
 
     const unsubSettled = onPosOrderSettled((order) => {
       handleOrderStatusChanged({ ...order, _signalType: 'SETTLED' });
-      loadData();
+      debouncedRefresh();
     });
 
     const unsubOp = onStoreOperatingStatusChanged((status) => {
@@ -356,23 +427,24 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     });
 
     const unsubWallet = onWalletBalanceChanged((_data) => {
-      loadData();
+      debouncedRefresh();
     });
 
     const unsubPayment = onPaymentVerified((_data) => {
-      loadData();
+      debouncedRefresh();
     });
 
     const unsubWalletEvents = WalletEvents.subscribe(() => {
-      loadData();
+      debouncedRefresh();
     });
 
     const unsubReconnected = onSignalRReconnected(() => {
-      loadData();
+      refreshSalesAndWallet();
     });
 
     return () => {
       isMounted = false;
+      if (refreshTimer) clearTimeout(refreshTimer);
       unsubCreated();
       unsubStatus();
       unsubSettled();
@@ -386,6 +458,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     };
   }, [currentRestId, isSuperAdmin, handleOrderStatusChanged, processIncomingOrders]);
 
+  const isInventoryAllowed = isFeatureAllowed('inventory');
+  const isAdvanceBookingAllowed = isSuperAdmin || isFeatureAllowed('advanceReservation');
+  // Reservations section is currently disabled; keep hidden from the sidebar menu for now.
+  const isReservationsMenuVisible: boolean = false;
+
   const navItems = isSuperAdmin
     ? [
         { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -394,6 +471,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         { href: '/superadmin/sales', label: 'Sales Partners', icon: Users },
         { href: '/superadmin/onboard', label: 'Onboard Store', icon: Store },
         { href: '/superadmin/plans', label: 'Plans & Pricing', icon: Crown },
+        { href: '/superadmin/blocked-devices', label: 'Anti-Fraud', icon: ShieldAlert },
         { href: '/settings', label: 'Settings', icon: Settings },
       ]
     : isSalesPerson
@@ -408,9 +486,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         { href: '/pos', label: 'POS Terminal', icon: ShoppingBag, highlight: true },
         { href: '/orders', label: 'Orders & History', icon: Receipt },
         { href: '/kitchen', label: 'Kitchen & KDS', icon: ChefHat },
-        { href: '/reservations', label: 'Reservations', icon: CalendarDays },
+        ...(isReservationsMenuVisible && isAdvanceBookingAllowed ? [{ href: '/reservations', label: 'Reservations', icon: CalendarDays }] : []),
         { href: '/tables', label: 'Floor Tables', icon: Table },
         { href: '/menu', label: 'Menu Catalog', icon: UtensilsCrossed },
+        { href: '/inventory', label: 'AI Inventory', icon: Sparkles },
         { href: '/wallet', label: 'Prepaid Wallet', icon: Wallet },
         { href: '/reports', label: 'Analytics', icon: BarChart3 },
         { href: '/staff', label: 'Staff & Roles', icon: Users },
@@ -430,6 +509,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       ];
 
   const handleSelectRestaurant = (rest: RestaurantDetail) => {
+    usePosCatalogStore.getState().invalidateCatalog();
     setActiveRestaurant(rest);
     setOutletMenuOpen(false);
   };
@@ -440,7 +520,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#FAF7F2] dark:bg-[#111418] text-[#1E2930] dark:text-[#F3F4F6]">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F8F7F4] dark:bg-[#0E1217] text-[#172033] dark:text-[#F8FAFC]">
       {/* 1. Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
@@ -449,52 +529,146 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         />
       )}
 
-      {/* 2. Desktop & Tablet Sidebar */}
+      {/* 2. Desktop & Tablet Sidebar (Premium Dark Forest Green #063D30) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`relative fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[#042D23] bg-[#063D30] text-white transition-all duration-200 ease-in-out lg:static lg:translate-x-0 overflow-hidden ${
+          sidebarCollapsed ? 'w-64 lg:w-[76px]' : 'w-64'
+        } ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
+        {/* Subtle bottom emerald & warm-amber silk wave accent (matches design) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-56 opacity-70"
+          style={{
+            background:
+              'radial-gradient(120% 80% at 85% 95%, rgba(232,121,22,0.22) 0%, rgba(8,122,80,0.28) 45%, transparent 75%), radial-gradient(90% 60% at 10% 85%, rgba(16,185,129,0.20) 0%, transparent 70%)',
+          }}
+        />
+
         {/* Brand Header */}
-        <div className="flex h-16 items-center justify-between px-5 border-b border-[#E7E1DA] dark:border-[#2B3540]">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#DE8626] to-[#B7791F] text-white shadow-md shadow-[#DE8626]/20">
-              <span className="font-extrabold text-lg tracking-wider">M</span>
+        <div
+          className={`relative z-10 flex h-16 items-center shrink-0 ${
+            sidebarCollapsed ? 'justify-between px-4 lg:justify-center lg:px-2' : 'justify-between px-4'
+          }`}
+        >
+          <div className={`flex items-center gap-3 min-w-0 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF8C1A] to-[#E86D00] text-white shadow-md shadow-black/25">
+              <span className="font-extrabold text-lg tracking-wide">M</span>
             </div>
-            <div>
-              <span className="font-bold text-base tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">Menza</span>
-              <span className="block text-[10px] font-semibold tracking-wider text-[#DE8626] uppercase">Restaurant Suite</span>
+            <div className="min-w-0">
+              <span className="font-bold text-lg tracking-tight text-white block leading-none">
+                Menza
+              </span>
+              <span className="block text-[10px] font-bold tracking-[0.12em] text-[#F59E0B] uppercase mt-1">
+                Restaurant Suite
+              </span>
             </div>
           </div>
+
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expand sidebar"
+              className="hidden lg:flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF8C1A] to-[#E86D00] text-white transition-transform hover:scale-105"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          )}
+
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              title="Collapse sidebar"
+              className="hidden lg:flex h-8 w-8 items-center justify-center rounded-lg text-white/50 hover:bg-white/10 hover:text-white transition-colors"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          )}
+
           <button
+            type="button"
             onClick={() => setSidebarOpen(false)}
-            className="rounded-lg p-1 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5 lg:hidden"
+            className="rounded-lg p-1.5 text-white/70 hover:bg-white/10 hover:text-white lg:hidden"
+            aria-label="Close sidebar"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Current Active Outlet Summary Card */}
-        {!isSuperAdmin && !isSalesPerson && activeRestaurant && (
-          <div className="px-4 py-3 border-b border-[#E7E1DA]/60 dark:border-[#2B3540]/60 bg-[#FAF7F2]/60 dark:bg-[#151A20]/60">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[11px] font-medium text-[#667085] dark:text-[#94A3B8]">Active Outlet</span>
-              <span className="flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live Sync
+        {/* Active Outlet Selector & Live Sync Summary Card */}
+        {!isSuperAdmin && !isSalesPerson && activeRestaurant && !sidebarCollapsed && (
+          <div className="relative z-10 px-3.5 pt-2 pb-3 shrink-0 space-y-1.5">
+            <div className="flex items-center justify-between px-0.5">
+              <span className="text-[11px] font-medium text-white/65">
+                Active Outlet
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isLiveConnected ? 'bg-[#22C55E]' : 'bg-[#F59E0B] animate-pulse'
+                  }`}
+                />
+                {isLiveConnected ? 'Live Sync' : 'Syncing'}
               </span>
             </div>
-            <p className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] truncate">
-              {activeRestaurant.restaurantName}
-            </p>
-            <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] truncate">
-              {activeRestaurant.address || 'Central Terminal'}
-            </p>
+
+            <button
+              type="button"
+              onClick={() => restaurants.length > 1 && setSidebarOutletOpen((prev) => !prev)}
+              className={`w-full text-left rounded-xl border border-white/12 bg-black/20 px-3 py-2.5 flex items-center gap-2.5 transition-colors ${
+                restaurants.length > 1 ? 'hover:bg-black/30 cursor-pointer' : 'cursor-default'
+              }`}
+            >
+              <Store className="h-4 w-4 text-white/75 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-white truncate">
+                  {activeRestaurant.restaurantName}
+                </p>
+                <p className="text-[11px] text-white/60 truncate mt-0.5">
+                  {activeRestaurant.address || activeRestaurant.city || 'Central Terminal'}
+                </p>
+              </div>
+              {restaurants.length > 1 && (
+                <ChevronDown
+                  className={`h-4 w-4 text-white/60 shrink-0 transition-transform ${
+                    sidebarOutletOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              )}
+            </button>
+
+            {sidebarOutletOpen && restaurants.length > 1 && (
+              <div className="mt-1 max-h-44 overflow-y-auto rounded-xl border border-white/15 bg-[#042D23] p-1 space-y-0.5">
+                {restaurants.map((r: RestaurantDetail) => {
+                  const isSelected = r.restaurantId === activeRestaurant.restaurantId;
+                  return (
+                    <button
+                      key={r.restaurantId}
+                      type="button"
+                      onClick={() => {
+                        handleSelectRestaurant(r);
+                        setSidebarOutletOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                        isSelected
+                          ? 'bg-[#E87916] text-white font-semibold'
+                          : 'text-white/80 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      <span className="truncate">{r.restaurantName}</span>
+                      {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Navigation Links */}
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        {/* Navigation Links (Exact menu order, labels & routes preserved) */}
+        <nav className="relative z-10 flex-1 space-y-1 overflow-y-auto px-3 py-2">
           {navItems.map((item) => {
             const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
             const Icon = item.icon;
@@ -504,22 +678,37 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 key={item.href}
                 href={item.href}
                 onClick={() => setSidebarOpen(false)}
-                className={`group flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all ${
+                title={sidebarCollapsed ? item.label : undefined}
+                className={`group flex w-full items-center rounded-xl text-[13.5px] transition-all ${
+                  sidebarCollapsed ? 'lg:justify-center lg:px-0 lg:py-2.5 gap-3 px-3.5 py-2.5' : 'gap-3 px-3.5 py-2.5'
+                } ${
                   isActive
-                    ? 'bg-[#DE8626] text-white shadow-sm shadow-[#DE8626]/30 font-semibold'
+                    ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white font-semibold shadow-md shadow-black/25'
                     : item.highlight
-                    ? 'text-[#DE8626] bg-[#DE8626]/10 hover:bg-[#DE8626]/20 font-semibold'
-                    : 'text-[#667085] dark:text-[#94A3B8] hover:bg-black/5 dark:hover:bg-white/5 hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                    ? 'text-white/90 hover:bg-white/[0.08] font-medium'
+                    : 'text-white/80 hover:bg-white/[0.08] hover:text-white font-medium'
                 }`}
               >
                 <Icon
-                  className={`h-5 w-5 transition-transform group-hover:scale-105 ${
-                    isActive ? 'text-white' : item.highlight ? 'text-[#DE8626]' : 'text-current'
+                  className={`h-[18px] w-[18px] shrink-0 transition-colors ${
+                    isActive ? 'text-white' : 'text-white/80 group-hover:text-white'
                   }`}
                 />
-                <span>{item.label}</span>
-                {item.highlight && !isActive && (
-                  <span className="ml-auto rounded-full bg-[#DE8626] px-2 py-0.5 text-[10px] font-bold text-white uppercase">
+                <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
+                {item.href === '/inventory' && !isInventoryAllowed && !sidebarCollapsed && (
+                  <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-white/10 border border-white/15 px-1.5 py-0.5 text-[9px] font-bold text-[#F59E0B]">
+                    <Lock className="w-2.5 h-2.5" />
+                    PRO
+                  </span>
+                )}
+                {item.highlight && !sidebarCollapsed && (
+                  <span
+                    className={`ml-auto rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide shadow-2xs ${
+                      isActive
+                        ? 'bg-white text-[#E87916]'
+                        : 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white'
+                    }`}
+                  >
                     Sale
                   </span>
                 )}
@@ -528,47 +717,61 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           })}
         </nav>
 
-        {/* Sidebar Footer User Card */}
-        <div className="border-t border-[#E7E1DA] dark:border-[#2B3540] p-3 space-y-1.5">
-          <div className="flex items-center gap-3 rounded-xl p-2 bg-[#FAF7F2] dark:bg-[#151A20]">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/10 text-xs font-bold text-[#DE8626]">
-              {user?.name ? user.name.slice(0, 2).toUpperCase() : 'ME'}
+        {/* Sidebar Footer User Card & Qubenexus Company Attribution */}
+        <div className="relative z-10 border-t border-white/10 px-3.5 py-3 space-y-2 shrink-0">
+          <div
+            className={`flex items-center ${
+              sidebarCollapsed ? 'lg:justify-center' : 'justify-between gap-2.5'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#C65D18] border border-white/15 text-xs font-bold text-white shadow-xs">
+                {(activeStaffName || user?.name) ? (activeStaffName || user?.name || '').slice(0, 2).toUpperCase() : 'QU'}
+              </div>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white truncate">
+                    {activeStaffName || user?.name || user?.mobile || 'Qubenexus'}
+                  </p>
+                  <p className="text-[10px] text-white/65 uppercase tracking-wider truncate">
+                    {roleName}
+                  </p>
+                </div>
+              )}
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] truncate">
-                {user?.name || user?.mobile || 'Admin'}
-              </p>
-              <p className="text-[10px] text-[#667085] dark:text-[#94A3B8] uppercase tracking-wide">
-                {roleName}
-              </p>
-            </div>
-            <button
-              onClick={handleLogout}
-              title="Sign Out"
-              className="rounded-lg p-1.5 text-[#667085] hover:bg-red-500/10 hover:text-red-600 transition-colors"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+            {!sidebarCollapsed && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Sign Out"
+                className="rounded-lg p-1.5 text-white/65 hover:bg-red-500/20 hover:text-red-300 transition-colors"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center justify-center gap-2.5 px-2 text-[10px] text-[#667085] dark:text-[#94A3B8]">
-            <a href="/terms" target="_blank" rel="noopener noreferrer" className="hover:text-[#DE8626] transition-colors">
-              Terms
-            </a>
-            <span>•</span>
-            <a href="/privacy" target="_blank" rel="noopener noreferrer" className="hover:text-[#DE8626] transition-colors">
-              Privacy
-            </a>
-            <span>•</span>
-            <span>Menza Suite</span>
-          </div>
+          {!sidebarCollapsed && (
+            <div className="flex items-center justify-between px-0.5 text-[10px] text-white/50">
+              <span className="font-medium text-white/60">Qubenexus</span>
+              <div className="flex items-center gap-1.5">
+                <a href="/terms" target="_blank" rel="noopener noreferrer" className="hover:text-[#F59E0B] transition-colors">
+                  Terms
+                </a>
+                <span>•</span>
+                <a href="/privacy" target="_blank" rel="noopener noreferrer" className="hover:text-[#F59E0B] transition-colors">
+                  Privacy
+                </a>
+              </div>
+            </div>
+          )}
         </div>
       </aside>
 
       {/* 3. Main Workspace Area */}
       <div className="flex flex-1 flex-col overflow-hidden">
-        {/* Top Streamlined Unified Header (Identical to Menza POS Terminal) */}
-        <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] px-3 sm:px-4 lg:px-6 transition-colors shadow-xs shrink-0 overflow-x-clip gap-2">
+        {/* Top Clean Sticky Enterprise Header */}
+        <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-[#E8E5DF] dark:border-[#26323E] bg-white/95 dark:bg-[#161B22]/95 glass-topbar px-4 sm:px-6 transition-colors shrink-0 gap-3">
           {/* LEFT: Mobile Toggle + Outlet Logo + Outlet Name & Dropdown + Status Pill & Subtitle */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             {/* Mobile Sidebar Hamburger Trigger */}
@@ -621,11 +824,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 </div>
               </div>
             ) : (
-              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 {/* Store Logo Thumbnail */}
                 <div
                   onClick={() => restaurants.length > 1 && setOutletMenuOpen(!outletMenuOpen)}
-                  className={`h-9 w-9 sm:h-10 sm:w-10 relative rounded-xl overflow-hidden border border-[#E7E1DA] dark:border-[#2B3540] bg-amber-500/5 shrink-0 shadow-xs flex items-center justify-center ${
+                  className={`h-9 w-9 relative rounded-xl overflow-hidden border border-[#E7E1DA] dark:border-[#2B3540] bg-amber-500/5 shrink-0 shadow-2xs flex items-center justify-center ${
                     restaurants.length > 1 ? 'cursor-pointer hover:border-[#DE8626] transition-colors' : ''
                   }`}
                   title={restaurants.length > 1 ? 'Switch Outlet' : (activeRestaurant?.restaurantName || 'Outlet Logo')}
@@ -740,7 +943,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                     <button
                       type="button"
                       onClick={() => setOperatingModalOpen(true)}
-                      className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold transition-all cursor-pointer ${
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold tracking-wide transition-all cursor-pointer shrink-0 shadow-2xs ${
                         operatingStatus?.status === 'OPEN' || (!operatingStatus?.status && operatingStatus?.isOpen) || (!operatingStatus && activeRestaurant?.isActive !== false)
                           ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20'
                           : operatingStatus?.status === 'PAUSED'
@@ -767,9 +970,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                       </span>
                     </button>
 
-                    <span className="text-[#8C7A6B] hidden sm:inline">•</span>
-                    <span className="text-[11px] font-medium text-[#667085] dark:text-[#94A3B8] hidden sm:inline truncate max-w-[130px] md:max-w-[220px]">
-                      {getPageSubtitle()}
+                    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate max-w-[200px] md:max-w-[260px]">
+                      <span>•</span>
+                      <span>{getPageSubtitle()}</span>
                     </span>
                   </div>
                 </div>
@@ -777,72 +980,36 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             )}
           </div>
 
-          {/* RIGHT: Online Wifi Pill + Telemetry + Subscription + Wallet + Printer + Bell + Fullscreen + Theme + New Sale + Profile */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Online Wifi Status Indicator */}
+          {/* RIGHT: Clean SaaS Telemetry & Header Utilities */}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Live Sync Status Indicator */}
             <div
-              className="hidden md:flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold"
+              className={`hidden lg:flex h-9 items-center gap-1.5 px-3 rounded-xl border text-xs font-semibold ${
+                isLiveConnected
+                  ? 'bg-[#EBF9EE] border-[#CBEAD4] text-[#087A50] dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-400'
+                  : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309] dark:bg-amber-500/10 dark:border-amber-500/25 dark:text-amber-300'
+              }`}
               title={isLiveConnected ? 'Connected to Menza Live Real-Time Gateway' : 'Connecting to Live Gateway...'}
             >
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-              </span>
               <Wifi className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Online</span>
+              <span className="hidden 2xl:inline">{isLiveConnected ? 'Live Sync' : 'Connecting'}</span>
             </div>
 
             {/* Today's Sales Telemetry Pill */}
             {!isSuperAdmin && !isSalesPerson && (
               <div
-                title={`Today's Revenue: ₹${todaySales.revenue.toLocaleString('en-IN')} across ${todaySales.orderCount} orders`}
-                className="hidden 2xl:inline-flex h-[36px] items-center gap-2 rounded-xl border border-[#E7E0D6] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3 text-xs shadow-xs"
+                title={`Today's Sales: ₹${todaySales.revenue.toLocaleString('en-IN')} across ${todaySales.orderCount} orders`}
+                className="hidden xl:inline-flex h-9 items-center gap-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F5F7F6] dark:bg-[#11151B] px-3 text-xs"
               >
-                <TrendingUp className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span className="text-[#667085] dark:text-[#94A3B8]">Today:</span>
-                <strong className="font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                <BarChart3 className="h-3.5 w-3.5 text-[#087A50] dark:text-emerald-400 shrink-0" />
+                <span className="text-[#64748B] dark:text-[#94A3B8] font-medium">Today:</span>
+                <strong className="font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   ₹{todaySales.revenue.toLocaleString('en-IN')}
                 </strong>
-                <span className="rounded-full bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-[#667085]">
-                  {todaySales.orderCount}
-                </span>
               </div>
             )}
 
-            {/* Subscription & Licensing Pill */}
-            {!isSuperAdmin && !isSalesPerson && currentRestId > 0 && (
-              <button
-                type="button"
-                onClick={() => openRenewalModal(undefined, 'renew')}
-                title="Subscription Details & Licensing • Click to View Details, Renew or Explore Plans"
-                className={`group hidden lg:inline-flex h-[36px] items-center gap-2 rounded-xl border pl-2.5 pr-1.5 text-xs font-extrabold transition-all cursor-pointer shadow-xs active:scale-[0.98] ${
-                  isExpired || lifecycleState === 'EXPIRED'
-                    ? 'border-red-500/40 bg-red-500/10 text-red-600 ring-1 ring-red-500/30 animate-pulse'
-                    : isInGracePeriod || (daysRemaining > 0 && daysRemaining <= 3)
-                    ? 'border-amber-400 bg-[#FFF7EE] dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 ring-1 ring-amber-400/30'
-                    : 'border-[#E7E0D6] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] text-[#1C1917] dark:text-[#F3F4F6] hover:border-[#DE8626] hover:shadow-sm'
-                }`}
-              >
-                <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-[#DE8626]">
-                  <Crown className="h-3 w-3" />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="truncate max-w-[85px] sm:max-w-[110px] font-extrabold">
-                    {subscription?.planName || 'Subscription'}
-                  </span>
-                  {daysRemaining > 0 && (
-                    <span className="text-[11px] font-semibold text-[#667085] dark:text-[#94A3B8]">
-                      ({daysRemaining}d)
-                    </span>
-                  )}
-                </div>
-                <span className="rounded-lg bg-amber-500/15 group-hover:bg-[#DE8626] group-hover:text-white px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#DE8626] transition-colors tracking-tight">
-                  Details
-                </span>
-              </button>
-            )}
-
-            {/* Prepaid Platform Fee Wallet Pill (Identical UX to F:\Menza) */}
+            {/* Prepaid Platform Fee Wallet Pill (Unified h-9 styling) */}
             {!isSuperAdmin && !isSalesPerson && currentRestId > 0 && (
               <WalletBalanceWidget
                 restaurantId={currentRestId}
@@ -856,22 +1023,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               <button
                 type="button"
                 onClick={() => setNotifDrawerOpen(!notifDrawerOpen)}
-                className={`relative flex items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-xl border transition-all ${
+                className={`relative flex items-center justify-center h-9 w-9 rounded-xl transition-colors ${
                   unreadCount > 0
-                    ? 'border-[#DE8626] bg-amber-500/10 text-[#DE8626]'
-                    : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#78716C] hover:border-[#DE8626] hover:text-[#DE8626]'
+                    ? 'text-[#E87916] bg-[#FFF5EB] dark:bg-orange-500/10'
+                    : 'text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5 dark:hover:bg-white/5'
                 }`}
                 title={`Order Notifications, ${unreadCount} unread`}
               >
                 {unreadCount > 0 ? (
-                  <BellRing className="h-4 w-4 animate-bounce text-[#DE8626]" />
+                  <BellRing className="h-[18px] w-[18px] text-[#E87916]" />
                 ) : (
-                  <Bell className="h-4 w-4" />
+                  <Bell className="h-[18px] w-[18px]" />
                 )}
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-[#DE8626] text-[9px] font-black text-white shadow-xs">
-                    {unreadCount > 99 ? '99+' : unreadCount}
-                  </span>
+                  <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#DC2626] ring-2 ring-white dark:ring-[#161B22]" />
                 )}
               </button>
 
@@ -999,11 +1164,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               <button
                 type="button"
                 onClick={() => router.push('/settings/printer')}
-                className="relative flex items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#78716C] hover:border-[#DE8626] hover:text-[#DE8626] transition-colors shadow-xs"
-                title="Thermal Printer Options & Paper Width"
+                className="relative flex items-center justify-center h-9 w-9 rounded-xl text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                title="Thermal Printer Settings & Status"
               >
-                <Printer className="h-4 w-4" />
-                <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#151A20]" />
+                <Printer className="h-[18px] w-[18px]" />
               </button>
             )}
 
@@ -1011,10 +1175,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             <button
               type="button"
               onClick={toggleTheme}
-              className="flex items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#78716C] hover:border-[#DE8626] hover:text-[#DE8626] transition-colors shadow-xs"
+              className="flex items-center justify-center h-9 w-9 rounded-xl text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
               title={`Switch to ${isDark ? 'Light' : 'Dark'} Mode`}
             >
-              {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
+              {isDark ? <Sun className="h-[18px] w-[18px] text-[#F59E0B]" /> : <Moon className="h-[18px] w-[18px]" />}
             </button>
 
             {/* Fullscreen Kiosk Mode Toggle */}
@@ -1022,20 +1186,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               type="button"
               onClick={toggleFullscreen}
               title={isFullscreen ? 'Exit Fullscreen' : 'Enter Kiosk Fullscreen Mode'}
-              className="hidden sm:flex items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#78716C] hover:border-[#DE8626] hover:text-[#DE8626] transition-colors shadow-xs"
+              className="hidden md:flex items-center justify-center h-9 w-9 rounded-xl text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
             >
-              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              {isFullscreen ? <Minimize2 className="h-[18px] w-[18px]" /> : <Maximize2 className="h-[18px] w-[18px]" />}
             </button>
 
-            {/* Quick POS Terminal Button (when not on POS page) */}
-            {!isSuperAdmin && !isSalesPerson && pathname !== '/pos' && (
+            {/* Quick Staff Lock Terminal Button */}
+            {!isSuperAdmin && !isSalesPerson && (
               <button
                 type="button"
-                onClick={() => router.push('/pos')}
-                className="hidden xl:inline-flex h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#DE8626] to-[#CB741B] px-3 text-xs font-black text-white shadow-md shadow-[#DE8626]/20 hover:from-[#C4721C] hover:to-[#B66415] transition-all hover:scale-[1.02] active:scale-[0.98]"
+                onClick={lockToPinScreen}
+                title="Lock Terminal • Fast Multi-Staff PIN Switch"
+                className="hidden xl:flex items-center justify-center h-9 w-9 rounded-xl text-[#64748B] hover:text-[#DC2626] hover:bg-red-500/5 transition-colors"
               >
-                <ShoppingBag className="h-3.5 w-3.5 stroke-[2.5]" />
-                <span>POS Terminal</span>
+                <Lock className="h-4 w-4" />
               </button>
             )}
 
@@ -1044,10 +1208,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               <button
                 type="button"
                 onClick={() => setProfileMenuOpen(!profileMenuOpen)}
-                className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-amber-500/10 text-xs font-black text-[#DE8626] hover:border-[#DE8626] transition-all shadow-xs"
+                className="flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-1 hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
                 title="User Profile & Quick Actions"
               >
-                {user?.name ? user.name.slice(0, 2).toUpperCase() : 'ME'}
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#F97316] to-[#C65D18] text-xs font-bold text-white shadow-2xs">
+                  {(activeStaffName || user?.name) ? (activeStaffName || user?.name || '').slice(0, 2).toUpperCase() : 'QU'}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" />
               </button>
 
               {profileMenuOpen && (
@@ -1060,6 +1227,19 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                       {roleName}
                     </p>
                   </div>
+                  {!isSuperAdmin && !isSalesPerson && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        lockToPinScreen();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-amber-500/10 hover:text-[#DE8626] transition-colors"
+                    >
+                      <Lock className="h-3.5 w-3.5 text-[#DE8626]" />
+                      <span>Lock Terminal (PIN)</span>
+                    </button>
+                  )}
                   {!isSuperAdmin && !isSalesPerson && currentRestId > 0 && (
                     <button
                       type="button"
@@ -1319,7 +1499,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </main>
 
         {/* 4. Mobile Bottom Navigation Bar (< 1024px) */}
-        <nav className="fixed bottom-0 inset-x-0 z-40 flex h-16 items-center justify-around border-t border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF]/95 dark:bg-[#1B2127]/95 backdrop-blur-md px-2 lg:hidden shadow-lg">
+        <nav className="fixed bottom-0 inset-x-0 z-40 flex h-16 items-center justify-around border-t border-[#E8E2D9] dark:border-[#26323E] bg-[#FFFFFF]/95 dark:bg-[#161B22]/95 backdrop-blur-md px-2 lg:hidden shadow-lg">
           {mobileNavItems.map((item) => {
             const isActive = pathname === item.href;
             const Icon = item.icon;

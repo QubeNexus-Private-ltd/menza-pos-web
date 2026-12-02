@@ -8,6 +8,7 @@ import {
 import { SubscriptionService } from '@/services/subscriptionService';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { WalletEvents } from '@shared/core/utils/walletEvents';
+import { SubscriptionEvents } from '@shared/core/utils/subscriptionEvents';
 
 interface SubscriptionStoreState {
   subscription: UserSubscriptionStatus | null;
@@ -70,7 +71,10 @@ interface SubscriptionStoreState {
     razorpaySignature?: string
   ) => Promise<{ success: boolean; isPaid: boolean; message?: string }>;
   canTakeOrders: () => boolean;
+  isZeroCommission: () => boolean;
   hasEntitlement: (configKey: string) => boolean;
+  isAppAllowed: (appKey: string) => boolean;
+  isFeatureAllowed: (featureKey: string) => boolean;
   reset: () => void;
 }
 
@@ -191,7 +195,10 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
   fetchPlans: async () => {
     try {
       set({ isPlansLoading: true });
-      const rawPlans = await SubscriptionService.getPlans();
+      const authRestId = useAuthStore.getState().activeRestaurant?.restaurantId;
+      const fallbackRestId = useAuthStore.getState().restaurants?.[0]?.restaurantId;
+      const targetRestId = authRestId || fallbackRestId || 0;
+      const rawPlans = await SubscriptionService.getPlans(targetRestId > 0 ? targetRestId : undefined);
       const activePlans = Array.isArray(rawPlans) ? rawPlans.filter((p) => p.isActive) : [];
       set({ plans: activePlans, isPlansLoading: false });
       return activePlans;
@@ -316,19 +323,151 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
     return true;
   },
 
+  isZeroCommission: (): boolean => {
+    const { subscription } = get();
+    if (!subscription) return false;
+    const pct = subscription.effectiveCommissionPercentage ?? 0;
+    const flat = subscription.effectiveFlatCommissionPerOrder ?? 0;
+    return pct <= 0 && flat <= 0;
+  },
+
   hasEntitlement: (configKey: string): boolean => {
     const { subscription, lifecycleState, isExpired, isNoSubscription, hasLoaded } = get();
+    const k = configKey.toLowerCase();
     if (!hasLoaded) {
+      if (k === 'isinventory' || k === 'isinventoryenabled' || k === 'inventory' || k === 'aiinventory' || k === 'stockmanagement') {
+        return false;
+      }
       return true;
     }
     if (isNoSubscription || !subscription || lifecycleState === 'NONE' || lifecycleState === 'EXPIRED' || isExpired) {
       return false;
     }
     const entitlements = subscription.entitlements || [];
+    if (k === 'isinventory' || k === 'isinventoryenabled' || k === 'inventory' || k === 'aiinventory' || k === 'stockmanagement') {
+      const match = entitlements.find((e: any) => {
+        const ek = (e.configKey || e.ConfigKey || '').toLowerCase();
+        return ek === 'isinventoryenabled' || ek === 'isinventory';
+      });
+      if (match) return Boolean(match.isAllowed ?? (match as any).IsAllowed);
+      return Boolean(subscription.isInventory || subscription.isInventoryEnabled);
+    }
+    if (k === 'iskdsenabled' || k === 'iskdsappenabled' || k === 'iscaptainmenzaappenabled') {
+      const match = entitlements.find((e: any) => {
+        const ek = (e.configKey || e.ConfigKey || '').toLowerCase();
+        return ek === 'iskdsenabled' || ek === 'iskdsappenabled' || ek === 'iscaptainmenzaappenabled';
+      });
+      if (match) return Boolean(match.isAllowed ?? (match as any).IsAllowed);
+      return Boolean(subscription.isKdsEnabled ?? subscription.allowKds ?? subscription.isKdsAppEnabled);
+    }
     const item = entitlements.find(
-      (e: any) => (e.configKey || e.ConfigKey || '').toLowerCase() === configKey.toLowerCase()
+      (e: any) => (e.configKey || e.ConfigKey || '').toLowerCase() === k
     );
     return item ? Boolean(item.isAllowed ?? (item as any).IsAllowed) : true;
+  },
+
+  isAppAllowed: (appKey: string): boolean => {
+    const { subscription, lifecycleState, isExpired, isNoSubscription, hasLoaded } = get();
+    if (!hasLoaded) return true;
+    if (isNoSubscription || !subscription || lifecycleState === 'NONE' || lifecycleState === 'EXPIRED' || isExpired) {
+      return false;
+    }
+    const apps = subscription.applications;
+    const k = appKey.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (apps && typeof apps === 'object') {
+      for (const [key, val] of Object.entries(apps)) {
+        if (key.toLowerCase().replace(/[^a-z0-9]/g, '') === k) {
+          return Boolean(val);
+        }
+      }
+    }
+    if (k === 'webpos' || k === 'posweb') {
+      return subscription.isPosWebEnabled ?? true;
+    }
+    return true;
+  },
+
+  isFeatureAllowed: (featureKey: string): boolean => {
+    const { subscription, lifecycleState, isExpired, isNoSubscription, hasLoaded } = get();
+    const k = featureKey.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!hasLoaded) {
+      if (
+        k === 'inventory' ||
+        k === 'aiinventory' ||
+        k === 'stockmanagement' ||
+        k === 'isinventory' ||
+        k === 'isinventoryenabled' ||
+        k === 'advancereservation' ||
+        k === 'advancebooking' ||
+        k === 'reservation' ||
+        k === 'isreservationenabled' ||
+        k === 'isadvancebookingenabled' ||
+        k === 'istablebookingenabled'
+      ) {
+        return false;
+      }
+      return true;
+    }
+    if (isNoSubscription || !subscription || lifecycleState === 'NONE' || lifecycleState === 'EXPIRED' || isExpired) {
+      return false;
+    }
+    const feats = subscription.features;
+    if (feats && typeof feats === 'object') {
+      for (const [key, val] of Object.entries(feats)) {
+        if (key.toLowerCase().replace(/[^a-z0-9]/g, '') === k) {
+          return Boolean(val);
+        }
+      }
+    }
+    if (k === 'posbilling' || k === 'posterminal') {
+      return subscription.isPosTerminalEnabled ?? subscription.allowCounterOrdering ?? true;
+    }
+    if (k === 'tableconfiguration') {
+      return subscription.isTableConfigurationEnabled ?? true;
+    }
+    if (
+      k === 'advancereservation' ||
+      k === 'advancebooking' ||
+      k === 'reservation' ||
+      k === 'isreservationenabled' ||
+      k === 'isadvancebookingenabled' ||
+      k === 'istablebookingenabled'
+    ) {
+      if (subscription.isReservationEnabled === true) return true;
+      if (subscription.isReservationEnabled === false) {
+        const ent = subscription.entitlements?.find((e: any) => {
+          const ek = (e.configKey || e.ConfigKey || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          return ek.includes('reservation') || ek.includes('advancebooking') || ek.includes('tablebooking');
+        });
+        return ent ? Boolean(ent.isAllowed ?? (ent as any).IsAllowed) : false;
+      }
+      const ent = subscription.entitlements?.find((e: any) => {
+        const ek = (e.configKey || e.ConfigKey || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        return ek.includes('reservation') || ek.includes('advancebooking') || ek.includes('tablebooking');
+      });
+      return ent ? Boolean(ent.isAllowed ?? (ent as any).IsAllowed) : false;
+    }
+    if (k === 'kitchenrouting' || k === 'kds' || k === 'iskdsenabled' || k === 'iskdsappenabled') {
+      return Boolean(
+        subscription.isKdsEnabled ||
+        subscription.allowKds ||
+        subscription.isKdsAppEnabled ||
+        get().hasEntitlement('IsKdsEnabled')
+      );
+    }
+    if (k === 'reports') {
+      return subscription.isReportsEnabled ?? true;
+    }
+    if (k === 'inventory' || k === 'aiinventory' || k === 'stockmanagement' || k === 'isinventory' || k === 'isinventoryenabled') {
+      if (subscription.isInventory !== undefined && subscription.isInventory) return true;
+      if (subscription.isInventoryEnabled !== undefined && subscription.isInventoryEnabled) return true;
+      const ent = subscription.entitlements?.find((e: any) => {
+        const ek = (e.configKey || e.ConfigKey || '').toLowerCase();
+        return ek === 'isinventoryenabled' || ek === 'isinventory';
+      });
+      return ent ? Boolean(ent.isAllowed ?? (ent as any).IsAllowed) : false;
+    }
+    return get().hasEntitlement(featureKey);
   },
 
   reset: () => {
@@ -352,3 +491,9 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
     });
   },
 }));
+
+if (typeof window !== 'undefined') {
+  SubscriptionEvents.subscribeExpired(() => {
+    useSubscriptionStore.getState().setExpired(true);
+  });
+}

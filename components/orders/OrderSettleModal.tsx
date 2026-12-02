@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useState, useEffect } from 'react';
 import {
@@ -22,6 +22,7 @@ import { OrderMaster } from '@shared/domain/models/Order';
 import { OrderRemoteDataSource } from '@shared/data/datasources/OrderRemoteDataSource';
 import { WebPrinterService } from '@/services/webPrinterService';
 import { WebWhatsAppService } from '@/services/whatsAppService';
+import { WhatsAppShareModal } from './WhatsAppShareModal';
 import { usePrinterStore } from '@shared/presentation/state/usePrinterStore';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePosCatalogStore } from '@/stores/usePosCatalogStore';
@@ -226,6 +227,8 @@ export function OrderSettleModal({
     };
   };
 
+  const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
+
   const handlePrintReceipt = () => {
     WebPrinterService.printReceipt(buildReceiptData(), paperWidth).catch((err) =>
       console.warn('Print receipt error:', err)
@@ -233,87 +236,63 @@ export function OrderSettleModal({
   };
 
   const handleShareWhatsApp = () => {
-    let phone = order.mobileNumber;
-    if (!phone) {
-      const entered = window.prompt('Enter customer 10-digit WhatsApp phone:');
-      if (!entered) return;
-      phone = entered.replace(/[^0-9]/g, '').slice(-10);
-    }
-    if (!phone || phone.length < 10) {
-      alert('Please enter a valid 10-digit mobile number');
-      return;
-    }
-
-    const url = WebWhatsAppService.getWhatsAppReceiptUrl(phone, {
-      restaurantName: activeRestaurant?.restaurantName || 'Menza Restaurant',
-      orderId: order.id,
-      customerName: order.customerName,
-      items: (order.items || []).map((it) => ({
-        itemName: it.itemName,
-        quantity: it.quantity,
-        price: it.unitPrice,
-      })),
-      grandTotal: payableAmount,
-      paymentMode,
-    });
-
-    window.open(url, '_blank');
+    setShowWhatsAppModal(true);
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="w-full max-w-lg rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-6 shadow-2xl max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
+      <div className="w-full max-w-lg rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-2xl max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
         {!settledSuccess ? (
           <div className="space-y-4">
             {/* Header */}
             <div className="flex items-center justify-between">
               <div>
                 <div className="flex items-center gap-2">
-                  <Receipt className="h-5 w-5 text-[#DE8626]" />
-                  <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <Receipt className="h-5 w-5 text-[#E87916]" />
+                  <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                     Settle Bill • Order #{order.id}
                   </h3>
                 </div>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-0.5">
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                   {order.tableName || order.orderTypeName || 'Counter'} • {order.customerName || 'Walk-in Guest'}
                 </p>
               </div>
               <button
                 onClick={onClose}
-                className="rounded-xl p-1.5 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5"
+                className="rounded-xl p-1.5 text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             {errorMsg && (
-              <div className="rounded-2xl border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-600 font-semibold">
+              <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#DC2626] font-semibold">
                 {errorMsg}
               </div>
             )}
 
             {/* Total Payable Display & Discount */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="rounded-2xl bg-amber-500/10 p-4 flex flex-col justify-center">
-                <span className="text-[11px] font-bold uppercase text-[#DE8626]">
+              <div className="rounded-2xl border border-[#E87916]/25 bg-[#FFEBD6]/60 dark:bg-[#E87916]/15 p-4 flex flex-col justify-center">
+                <span className="text-[11px] font-bold uppercase text-[#E87916]">
                   Payable Total
                 </span>
-                <span className="text-3xl font-extrabold text-[#DE8626]">
+                <span className="text-3xl font-extrabold text-[#E87916] tabular-nums">
                   ₹{payableAmount}
                 </span>
                 {discountAmount > 0 && (
-                  <span className="text-[10px] text-emerald-600 font-bold mt-0.5">
+                  <span className="text-[10px] text-[#087A50] font-bold mt-0.5 tabular-nums">
                     Discount Applied: ₹{discountAmount}
                   </span>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">
+                <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
                   Discount (₹ Optional)
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#667085]">₹</span>
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#64748B]">₹</span>
                   <input
                     type="number"
                     min="0"
@@ -321,7 +300,7 @@ export function OrderSettleModal({
                     value={discountInput}
                     onChange={(e) => setDiscountInput(e.target.value)}
                     placeholder="0"
-                    className="w-full rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] pl-8 pr-3 py-3 text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] pl-8 pr-3 py-3 text-sm font-bold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916] tabular-nums"
                   />
                 </div>
               </div>
@@ -329,7 +308,7 @@ export function OrderSettleModal({
 
             {/* Payment Method Selector */}
             <div>
-              <label className="block text-xs font-semibold text-[#667085] uppercase mb-2">
+              <label className="block text-xs font-semibold text-[#64748B] uppercase mb-2">
                 Payment Method
               </label>
               <div className="grid grid-cols-5 gap-2">
@@ -343,8 +322,8 @@ export function OrderSettleModal({
                     }}
                     className={`rounded-xl border py-2.5 text-xs font-bold transition-all ${
                       paymentMode === mode
-                        ? 'border-[#DE8626] bg-[#DE8626] text-white shadow-md'
-                        : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#1E2930] dark:text-[#F3F4F6]'
+                        ? 'border-transparent bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-md shadow-[#E87916]/20'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]/40'
                     }`}
                   >
                     {mode === 'SPLIT' ? 'SPLIT ⚡' : mode}
@@ -355,17 +334,17 @@ export function OrderSettleModal({
 
             {/* SPLIT Payment Configuration */}
             {paymentMode === 'SPLIT' && (
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 space-y-3">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-[#DE8626] uppercase flex items-center gap-1.5">
+                  <span className="text-xs font-extrabold text-[#E87916] uppercase flex items-center gap-1.5">
                     <Split className="h-4 w-4" />
                     <span>Split Settlement</span>
                   </span>
                   <span
-                    className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                    className={`text-xs font-bold px-2.5 py-0.5 rounded-full tabular-nums ${
                       isSplitBalanced
-                        ? 'bg-emerald-500/10 text-emerald-600'
-                        : 'bg-red-500/10 text-red-600'
+                        ? 'bg-[#EDF9F0] text-[#087A50]'
+                        : 'bg-[#FEF2F2] text-[#DC2626]'
                     }`}
                   >
                     {isSplitBalanced
@@ -376,7 +355,7 @@ export function OrderSettleModal({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#667085] mb-1">
+                    <label className="block text-[11px] font-semibold text-[#64748B] mb-1">
                       Cash Portion (₹)
                     </label>
                     <input
@@ -388,12 +367,12 @@ export function OrderSettleModal({
                         const c = parseFloat(val) || 0;
                         setSplitDigital(String(Math.max(0, payableAmount - c)));
                       }}
-                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                      className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-2 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916] tabular-nums"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#667085] mb-1">
+                    <label className="block text-[11px] font-semibold text-[#64748B] mb-1">
                       Digital Portion ({splitDigitalMode}) (₹)
                     </label>
                     <input
@@ -405,7 +384,7 @@ export function OrderSettleModal({
                         const d = parseFloat(val) || 0;
                         setSplitCash(String(Math.max(0, payableAmount - d)));
                       }}
-                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                      className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-2 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916] tabular-nums"
                     />
                   </div>
                 </div>
@@ -416,8 +395,8 @@ export function OrderSettleModal({
                     onClick={() => setSplitDigitalMode('UPI')}
                     className={`flex-1 rounded-xl py-1.5 text-[11px] font-bold border ${
                       splitDigitalMode === 'UPI'
-                        ? 'border-[#DE8626] bg-[#DE8626]/10 text-[#DE8626]'
-                        : 'border-[#E7E1DA] text-[#667085]'
+                        ? 'border-[#E87916] bg-[#FFEBD6] text-[#E87916]'
+                        : 'border-[#E8E5DF] text-[#64748B]'
                     }`}
                   >
                     Digital via UPI
@@ -427,8 +406,8 @@ export function OrderSettleModal({
                     onClick={() => setSplitDigitalMode('CARD')}
                     className={`flex-1 rounded-xl py-1.5 text-[11px] font-bold border ${
                       splitDigitalMode === 'CARD'
-                        ? 'border-[#DE8626] bg-[#DE8626]/10 text-[#DE8626]'
-                        : 'border-[#E7E1DA] text-[#667085]'
+                        ? 'border-[#E87916] bg-[#FFEBD6] text-[#E87916]'
+                        : 'border-[#E8E5DF] text-[#64748B]'
                     }`}
                   >
                     Digital via Card
@@ -439,21 +418,21 @@ export function OrderSettleModal({
 
             {/* Dynamic UPI QR Code Display (When UPI or Split UPI selected) */}
             {(paymentMode === 'UPI' || (paymentMode === 'SPLIT' && splitDigitalMode === 'UPI')) && (
-              <div className="rounded-2xl border border-dashed border-[#DE8626]/60 bg-amber-500/5 p-4 flex items-center justify-between gap-4">
+              <div className="rounded-2xl border border-dashed border-[#E87916]/50 bg-[#FFEBD6]/35 dark:bg-[#E87916]/10 p-4 flex items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#DE8626]">
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#E87916]">
                     <QrCode className="h-4 w-4" />
                     <span>Scan Counter UPI QR</span>
                   </div>
-                  <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                  <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] tabular-nums">
                     Pay exact ₹{upiPayable} via PhonePe, GPay, or Paytm
                   </p>
-                  <p className="text-[10px] font-mono text-[#667085] opacity-80 truncate max-w-[200px]">
+                  <p className="text-[10px] font-mono text-[#64748B] opacity-80 truncate max-w-[200px]">
                     UPI ID: {upiId}
                   </p>
                 </div>
 
-                <div className="bg-white p-2 rounded-xl shadow-sm border shrink-0">
+                <div className="bg-white p-2 rounded-xl shadow-sm border border-[#E8E5DF] shrink-0">
                   <img
                     src={upiQrImageUrl}
                     alt="UPI QR Code"
@@ -466,17 +445,17 @@ export function OrderSettleModal({
 
             {/* Cash Tendered & Change Return */}
             {paymentMode === 'CASH' && (
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-3.5 space-y-2">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-semibold text-[#667085] dark:text-[#94A3B8]">
+                  <label className="block text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
                     Cash Tendered by Customer
                   </label>
                   {tenderedInput !== '' && !isNaN(parseFloat(tenderedInput)) && (
                     <span
-                      className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                      className={`text-xs font-bold px-2.5 py-0.5 rounded-full tabular-nums ${
                         parseFloat(tenderedInput) >= payableAmount
-                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-red-500/10 text-red-600 dark:text-red-400'
+                          ? 'bg-[#EDF9F0] text-[#087A50] dark:text-emerald-400'
+                          : 'bg-[#FEF2F2] text-[#DC2626] dark:text-red-400'
                       }`}
                     >
                       {parseFloat(tenderedInput) >= payableAmount
@@ -487,22 +466,22 @@ export function OrderSettleModal({
                 </div>
 
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-xs text-[#DE8626]">₹</span>
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-xs text-[#E87916]">₹</span>
                   <input
                     type="number"
                     value={tenderedInput}
                     onChange={(e) => setTenderedInput(e.target.value)}
                     placeholder={String(payableAmount)}
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] pl-8 pr-3 py-2 text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] pl-8 pr-3 py-2 text-sm font-bold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916] tabular-nums"
                   />
                 </div>
 
                 {/* Quick Cash Preset Chips */}
-                <div className="flex flex-wrap gap-1.5 pt-1">
+                <div className="flex flex-wrap gap-1.5 pt-1 tabular-nums">
                   <button
                     type="button"
                     onClick={() => setTenderedInput(payableAmount.toFixed(0))}
-                    className="rounded-lg border border-[#DE8626] bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-[#DE8626] hover:bg-amber-500/20"
+                    className="rounded-lg border border-[#E87916]/30 bg-[#FFEBD6] dark:bg-[#E87916]/15 px-2.5 py-1 text-xs font-bold text-[#E87916] hover:opacity-90"
                   >
                     Exact (₹{payableAmount})
                   </button>
@@ -520,7 +499,7 @@ export function OrderSettleModal({
                         key={`settle-chip-${val}`}
                         type="button"
                         onClick={() => setTenderedInput(val.toString())}
-                        className="rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-2.5 py-1 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:border-[#DE8626]"
+                        className="rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-2.5 py-1 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]"
                       >
                         ₹{val}
                       </button>
@@ -530,23 +509,23 @@ export function OrderSettleModal({
             )}
 
             {/* B2B Corporate Invoice Accordion */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-3">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-3">
               <button
                 type="button"
                 onClick={() => setShowB2bFields(!showB2bFields)}
-                className="flex items-center justify-between w-full text-xs font-bold text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]"
+                className="flex items-center justify-between w-full text-xs font-bold text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC]"
               >
                 <div className="flex items-center gap-1.5">
-                  <Building2 className="h-3.5 w-3.5 text-[#DE8626]" />
+                  <Building2 className="h-3.5 w-3.5 text-[#E87916]" />
                   <span>B2B Corporate Invoice (Customer GSTIN)</span>
                 </div>
                 {showB2bFields ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
               </button>
 
               {showB2bFields && (
-                <div className="grid grid-cols-2 gap-2.5 pt-3 mt-2 border-t border-[#E7E1DA] dark:border-[#2B3540]">
+                <div className="grid grid-cols-2 gap-2.5 pt-3 mt-2 border-t border-[#E8E5DF] dark:border-[#26323E]">
                   <div>
-                    <label className="block text-[10px] font-semibold text-[#667085] uppercase mb-1">
+                    <label className="block text-[10px] font-semibold text-[#64748B] uppercase mb-1">
                       Company Name
                     </label>
                     <input
@@ -554,12 +533,12 @@ export function OrderSettleModal({
                       value={companyName}
                       onChange={(e) => setCompanyName(e.target.value)}
                       placeholder="e.g. Acme Infotech Pvt Ltd"
-                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-1.5 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                      className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-1.5 text-xs text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-semibold text-[#667085] uppercase mb-1">
+                    <label className="block text-[10px] font-semibold text-[#64748B] uppercase mb-1">
                       Customer GSTIN (15 Digits)
                     </label>
                     <input
@@ -568,7 +547,7 @@ export function OrderSettleModal({
                       value={customerGstin}
                       onChange={(e) => setCustomerGstin(e.target.value.toUpperCase())}
                       placeholder="e.g. 29ABCDE1234F1Z5"
-                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-1.5 text-xs font-mono text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                      className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-1.5 text-xs font-mono text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                     />
                   </div>
                 </div>
@@ -580,7 +559,7 @@ export function OrderSettleModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] py-3 text-xs font-semibold text-[#667085]"
+                className="flex-1 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] py-3 text-xs font-semibold text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5"
               >
                 Cancel
               </button>
@@ -588,7 +567,7 @@ export function OrderSettleModal({
                 type="button"
                 disabled={isSettling}
                 onClick={handleSettle}
-                className="flex-2 flex items-center justify-center gap-2 rounded-2xl bg-[#DE8626] py-3 text-xs font-bold text-white shadow-md shadow-[#DE8626]/20 hover:bg-[#C4721C] disabled:opacity-50 transition-all"
+                className="flex-2 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#087A50] to-[#063D30] py-3 text-xs font-bold text-white shadow-md hover:opacity-95 disabled:opacity-50 transition-opacity"
               >
                 <span>{isSettling ? 'Settling Bill...' : `Confirm & Collect ₹${payableAmount}`}</span>
                 <ArrowRight className="h-4 w-4" />
@@ -598,18 +577,18 @@ export function OrderSettleModal({
         ) : (
           /* Settlement Complete Screen */
           <div className="flex flex-col items-center text-center space-y-4 py-4">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EDF9F0] text-[#087A50]">
               <CheckCircle2 className="h-8 w-8" />
             </div>
             <div>
-              <h3 className="text-xl font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+              <h3 className="text-xl font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                 Bill Settled Successfully!
               </h3>
-              <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1 tabular-nums">
                 Order #{order.id} • {paymentMode} • Total ₹{payableAmount}
               </p>
               {order.tableId && (
-                <span className="inline-block mt-2 rounded-full bg-emerald-500/10 px-3 py-1 text-[11px] font-bold text-emerald-600">
+                <span className="inline-block mt-2 rounded-full bg-[#EDF9F0] border border-[#CBEAD4] px-3 py-1 text-[11px] font-bold text-[#087A50]">
                   {order.tableName || `Table ${order.tableId}`} is now Available
                 </span>
               )}
@@ -618,21 +597,21 @@ export function OrderSettleModal({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full pt-4">
               <button
                 onClick={handlePrintReceipt}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#DE8626] bg-amber-500/10 py-2.5 text-xs font-bold text-[#DE8626] hover:bg-amber-500/20 transition-colors"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E87916]/30 bg-[#FFEBD6] dark:bg-[#E87916]/15 py-2.5 text-xs font-bold text-[#E87916] hover:opacity-90 transition-opacity"
               >
                 <Printer className="h-4 w-4" />
                 <span>Print Receipt</span>
               </button>
               <button
                 onClick={handleShareWhatsApp}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 py-2.5 text-xs font-bold text-emerald-600 hover:bg-emerald-500/20 transition-colors"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#CBEAD4] bg-[#EDF9F0] py-2.5 text-xs font-bold text-[#087A50] hover:opacity-90 transition-opacity"
               >
                 <MessageCircle className="h-4 w-4" />
                 <span>WhatsApp</span>
               </button>
               <button
                 onClick={onClose}
-                className="flex items-center justify-center rounded-xl bg-[#DE8626] py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#C4721C] transition-colors"
+                className="flex items-center justify-center rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] py-2.5 text-xs font-bold text-white shadow-md hover:opacity-95 transition-opacity"
               >
                 <span>Done</span>
               </button>
@@ -640,6 +619,14 @@ export function OrderSettleModal({
           </div>
         )}
       </div>
+
+      {showWhatsAppModal && (
+        <WhatsAppShareModal
+          isOpen={showWhatsAppModal}
+          onClose={() => setShowWhatsAppModal(false)}
+          order={order}
+        />
+      )}
     </div>
   );
 }

@@ -23,9 +23,16 @@ import {
   Search,
   Check,
   Bell,
+  Tag,
+  Maximize2,
+  Minimize2,
+  LayoutGrid,
+  Columns,
+  CheckSquare,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
+import { FeatureGate } from '@/components/subscription/FeatureGate';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePrinterStore } from '@shared/presentation/state/usePrinterStore';
 import { WebKitchenService, KitchenStationDTO, CreateKitchenStationModel } from '@/services/kitchenService';
@@ -50,12 +57,73 @@ import {
 const orderDataSource = new OrderRemoteDataSource();
 
 type KdsStageFilter = 'ACTIVE_KITCHEN' | 'NEW' | 'PREPARING' | 'READY' | 'SERVED';
+type KdsDensity = 'comfortable' | 'compact' | 'focus';
+
+/** High-Fidelity Kitchen Order Ticket Skeleton for fluid loading transitions */
+const KdsTicketSkeleton: React.FC = () => {
+  return (
+    <div className="rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] overflow-hidden flex flex-col justify-between bg-white dark:bg-[#1B2127] shadow-xs animate-pulse">
+      {/* Header Skeleton */}
+      <div className="px-4 py-3.5 border-b border-[#E7E1DA]/70 dark:border-[#2B3540]/70 bg-[#FAF7F2] dark:bg-[#151A20]">
+        {/* Row 1: Destination Badge & SLA Timer Pill */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="h-6 w-32 rounded-lg bg-black/10 dark:bg-white/10" />
+          <div className="flex items-center gap-1.5">
+            <div className="h-5 w-14 rounded-full bg-black/10 dark:bg-white/10" />
+            <div className="h-5 w-16 rounded-full bg-black/10 dark:bg-white/10" />
+          </div>
+        </div>
+
+        {/* Row 2: Token Pill & Station Badges */}
+        <div className="mt-2.5 pt-2 border-t border-black/5 dark:border-white/5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="h-6 w-18 rounded-lg bg-[#DE8626]/20" />
+            <div className="h-4 w-16 rounded bg-black/10 dark:bg-white/10" />
+          </div>
+          <div className="flex items-center gap-1">
+            <div className="h-4 w-11 rounded-md bg-black/10 dark:bg-white/10" />
+            <div className="h-4 w-9 rounded-md bg-black/10 dark:bg-white/10" />
+          </div>
+        </div>
+      </div>
+
+      {/* Items List Skeleton */}
+      <div className="p-4 space-y-3.5 flex-1 divide-y divide-[#E7E1DA]/40 dark:divide-[#2B3540]/40">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="pt-3 first:pt-0 flex items-start gap-2.5">
+            <div className="h-5 w-5 rounded-lg bg-black/10 dark:bg-white/10 shrink-0" />
+            <div className="h-5 w-6 rounded bg-[#DE8626]/20 shrink-0" />
+            <div className="flex-1 space-y-2">
+              <div
+                className="h-4 rounded bg-black/10 dark:bg-white/10"
+                style={{ width: i === 1 ? '78%' : i === 2 ? '90%' : '65%' }}
+              />
+              {i === 2 && (
+                <div className="h-3.5 w-1/2 rounded-md bg-amber-500/15" />
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Footer Skeleton */}
+      <div className="p-3.5 border-t border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2]/80 dark:bg-[#151A20]/80 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="h-4 w-28 rounded bg-black/10 dark:bg-white/10" />
+          <div className="h-6 w-20 rounded-xl bg-black/10 dark:bg-white/10" />
+        </div>
+        <div className="h-11 w-full rounded-2xl bg-black/10 dark:bg-white/10" />
+      </div>
+    </div>
+  );
+};
 
 export default function KitchenKdsPage() {
   const { activeRestaurant, restaurants } = useAuthStore();
   const { paperWidth } = usePrinterStore();
   const currentRestId =
     activeRestaurant?.restaurantId || (restaurants.length > 0 ? restaurants[0].restaurantId : 0);
+
 
   const [stations, setStations] = useState<KitchenStationDTO[]>([]);
   const [allOpenOrders, setAllOpenOrders] = useState<OrderMaster[]>([]);
@@ -69,6 +137,54 @@ export default function KitchenKdsPage() {
   const [manageStationsOpen, setManageStationsOpen] = useState(false);
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [density, setDensity] = useState<KdsDensity>('comfortable');
+
+  // Clean slate and show skeleton immediately upon restaurant switch
+  useEffect(() => {
+    setStations([]);
+    setAllOpenOrders([]);
+    setCheckedItems({});
+    setSelectedStationCode('ALL');
+    setLoading(true);
+  }, [currentRestId]);
+
+
+  // Load saved density preference
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('menza_kds_density') as KdsDensity;
+      if (saved && ['comfortable', 'compact', 'focus'].includes(saved)) {
+        setDensity(saved);
+      }
+    } catch {}
+  }, []);
+
+  const changeDensity = (newDensity: KdsDensity) => {
+    setDensity(newDensity);
+    try {
+      localStorage.setItem('menza_kds_density', newDensity);
+    } catch {}
+  };
+
+  // Fullscreen listener
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    try {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {}
+  }, []);
 
   // Update elapsed timer every 30 seconds
   useEffect(() => {
@@ -158,7 +274,8 @@ export default function KitchenKdsPage() {
       const unsub4 = onPosOrderSettled(() => loadData());
       const unsub5 = onSignalRReconnected(() => loadData());
 
-      const interval = setInterval(loadData, 20000);
+      // 60-second safety heartbeat in case background WebSocket paused on tablet
+      const interval = setInterval(loadData, 60000);
       return () => {
         clearInterval(interval);
         unsub1();
@@ -227,6 +344,16 @@ export default function KitchenKdsPage() {
     if (st === 'READY') return 'READY';
     if (st === 'PREPARING' || st === 'COOKING') return 'PREPARING';
     return 'NEW';
+  }, []);
+
+  // Format token cleanly (e.g. TK-01, TK-12, or #14)
+  const formatTokenNumber = useCallback((order: OrderMaster): string => {
+    const raw = order.pickupToken || order.tokenNumber || String(order.id);
+    const rawStr = String(raw).trim();
+    if (/^TK-/i.test(rawStr)) return rawStr.toUpperCase();
+    const num = parseInt(rawStr, 10);
+    if (!isNaN(num) && num > 0) return `TK-${String(num).padStart(2, '0')}`;
+    return rawStr.toUpperCase();
   }, []);
 
   // Orders currently in kitchen preparation (excluding already served/delivered unless SERVED filter is selected)
@@ -326,13 +453,14 @@ export default function KitchenKdsPage() {
           (order.orderNumber || '').toLowerCase().includes(q) ||
           (order.tableName || '').toLowerCase().includes(q) ||
           (order.customerName || '').toLowerCase().includes(q) ||
+          formatTokenNumber(order).toLowerCase().includes(q) ||
           items.some((it) => (it.itemName || '').toLowerCase().includes(q));
         if (!matchOrder) return false;
       }
 
       return true;
     });
-  }, [allOpenOrders, stageFilter, selectedStationCode, searchQuery, getOrderStage, getItemStationCode]);
+  }, [allOpenOrders, stageFilter, selectedStationCode, searchQuery, getOrderStage, getItemStationCode, formatTokenNumber]);
 
   const getNextStatus = (order: OrderMaster) => {
     const recommended = getNextRecommendedStatus(order.status, order.orderTypeName, order.tableId);
@@ -389,6 +517,12 @@ export default function KitchenKdsPage() {
         return;
       }
 
+      if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+
       if (e.key.toLowerCase() === 'r') {
         e.preventDefault();
         loadData();
@@ -398,7 +532,7 @@ export default function KitchenKdsPage() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [filteredOrders, handleBumpOrder, loadData]);
+  }, [filteredOrders, handleBumpOrder, loadData, toggleFullscreen]);
 
   const handleCreateStation = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -477,737 +611,968 @@ export default function KitchenKdsPage() {
     setCheckedItems((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  // Responsive Grid Class based on density preference
+  const gridLayoutClass = useMemo(() => {
+    switch (density) {
+      case 'focus':
+        return 'grid grid-cols-1 md:grid-cols-2 gap-5';
+      case 'compact':
+        return 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5';
+      case 'comfortable':
+      default:
+        return 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4';
+    }
+  }, [density]);
+
   return (
     <AuthGuard>
       <AppShell>
-        <div className="p-4 sm:p-6 lg:p-8 space-y-5 max-w-7xl mx-auto">
-          {/* 1. Header */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-start sm:items-center gap-3 min-w-0">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/10 text-[#DE8626] border border-amber-500/20">
-                <ChefHat className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
-                    Kitchen Display System (KDS)
-                  </h1>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 text-xs font-bold text-[#DE8626] whitespace-nowrap">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#DE8626] animate-pulse" />
-                    {stageCounts.activeKitchen} Active • {stations.length || availableStations.length - 1} Stations
-                  </span>
+        <FeatureGate feature="kitchenRouting" title="Kitchen Display System (KDS)" planSuggestion="Enterprise or KDS Add-On">
+          <div className="p-4 sm:p-6 space-y-4 max-w-[1600px] mx-auto min-h-screen">
+            {/* 1. Header Toolbar */}
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 bg-white dark:bg-[#161B22] rounded-2xl p-4 sm:p-5 border border-[#E8E5DF] dark:border-[#26323E] shadow-card">
+              <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFF3E6] text-[#E87916] border border-[#FAD7B4]">
+                  <ChefHat className="h-6 w-6" />
                 </div>
-                <p className="mt-0.5 text-xs sm:text-sm text-[#667085] dark:text-[#94A3B8]">
-                  Live KOT preparation queue, station-wise dish routing, and bump-bar workflow
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setSoundEnabled((prev) => !prev);
-                  if (!soundEnabled) playKitchenChime();
-                }}
-                className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
-                  soundEnabled
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                    : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] text-[#667085]'
-                }`}
-                title={soundEnabled ? 'Kitchen Chime Active (Click to Mute)' : 'Kitchen Chime Muted (Click to Unmute)'}
-              >
-                {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-                <span>{soundEnabled ? 'Chime ON' : 'Muted'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setManageStationsOpen((prev) => !prev)}
-                className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
-                  manageStationsOpen
-                    ? 'border-[#DE8626] bg-amber-500/10 text-[#DE8626]'
-                    : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                <Settings2 className="h-4 w-4 text-[#DE8626]" />
-                <span>Stations ({stations.length})</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={loadData}
-                disabled={loading}
-                className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                <span>Refresh</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setStationModalOpen(true)}
-                className="flex items-center gap-1.5 rounded-xl bg-[#DE8626] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#C4721C] transition-colors"
-              >
-                <Plus className="h-4 w-4" />
-                <span>New Station</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 2. Live Kitchen Stage Summary Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <button
-              type="button"
-              onClick={() => setStageFilter('ACTIVE_KITCHEN')}
-              className={`text-left rounded-2xl border p-3.5 transition-all ${
-                stageFilter === 'ACTIVE_KITCHEN'
-                  ? 'border-[#DE8626] bg-amber-500/[0.06] ring-1 ring-[#DE8626]/30 shadow-sm'
-                  : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] hover:border-[#DE8626]/50'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#667085] dark:text-[#94A3B8]">
-                  Active Kitchen Queue
-                </span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-500/15 text-[#DE8626]">
-                  <ChefHat className="h-3.5 w-3.5" />
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-xl sm:text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6]">
-                  {stageCounts.activeKitchen}
-                </span>
-                <span className="text-xs text-[#667085]">tickets on line</span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStageFilter('NEW')}
-              className={`text-left rounded-2xl border p-3.5 transition-all ${
-                stageFilter === 'NEW'
-                  ? 'border-rose-500 bg-rose-500/[0.06] ring-1 ring-rose-500/30 shadow-sm'
-                  : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] hover:border-rose-500/40'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#667085] dark:text-[#94A3B8]">
-                  New / Placed
-                </span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
-                  <Bell className="h-3.5 w-3.5" />
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-xl sm:text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6]">
-                  {stageCounts.newCount}
-                </span>
-                <span className="text-xs text-rose-600 dark:text-rose-400 font-semibold">
-                  awaiting fire
-                </span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStageFilter('PREPARING')}
-              className={`text-left rounded-2xl border p-3.5 transition-all ${
-                stageFilter === 'PREPARING'
-                  ? 'border-amber-500 bg-amber-500/[0.06] ring-1 ring-amber-500/30 shadow-sm'
-                  : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] hover:border-amber-500/40'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#667085] dark:text-[#94A3B8]">
-                  Cooking Now
-                </span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600">
-                  <Flame className="h-3.5 w-3.5" />
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-xl sm:text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6]">
-                  {stageCounts.preparingCount}
-                </span>
-                <span className="text-xs text-amber-600 font-semibold">in preparation</span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStageFilter('READY')}
-              className={`text-left rounded-2xl border p-3.5 transition-all ${
-                stageFilter === 'READY'
-                  ? 'border-emerald-500 bg-emerald-500/[0.06] ring-1 ring-emerald-500/30 shadow-sm'
-                  : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] hover:border-emerald-500/40'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#667085] dark:text-[#94A3B8]">
-                  Ready on Pass
-                </span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-xl sm:text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6]">
-                  {stageCounts.readyCount}
-                </span>
-                <span className="text-xs text-emerald-600 font-semibold">ready for pickup</span>
-              </div>
-            </button>
-          </div>
-
-          {/* 3. Collapsible Station Management Drawer */}
-          {manageStationsOpen && (
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-4 shadow-sm space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1E2930] dark:text-[#F3F4F6]">
-                    Configured Kitchen Stations ({stations.length})
-                  </h3>
-                  <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
-                    Toggle station availability or remove unused stations
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
+                      Kitchen Display System
+                    </h1>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFEBD6] px-2.5 py-0.5 text-xs font-bold text-[#E87916] whitespace-nowrap">
+                      <span className="h-2 w-2 rounded-full bg-[#E87916] animate-pulse" />
+                      {stageCounts.activeKitchen} Active Tickets
+                    </span>
+                    <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#F8F7F4] dark:bg-white/5 border border-[#E8E5DF] dark:border-white/10 px-2.5 py-0.5 text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                      {stations.length || availableStations.length - 1} Stations
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs sm:text-sm text-[#64748B] dark:text-[#94A3B8] truncate">
+                    Real-time KOT preparation queue, station routing & bump-bar line control
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  {stations.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={handleInitDefaults}
-                      className="flex items-center gap-1.5 rounded-xl border border-[#DE8626] bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-[#DE8626] hover:bg-amber-500/20"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>Initialize Default Stations</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setStationModalOpen(true)}
-                    className="flex items-center gap-1 rounded-xl bg-[#DE8626] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#C4721C]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Add Station</span>
-                  </button>
-                </div>
               </div>
 
-              {stations.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#E7E1DA] dark:border-[#2B3540] p-6 text-center text-xs text-[#667085]">
-                  No custom stations configured yet. Click <strong>Initialize Default Stations</strong> to create Main Kitchen, Tandoor &amp; Grill, Bakery, Bar, and Pantry.
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                  {stations.map((st) => (
-                    <div
-                      key={st.id}
-                      className={`rounded-xl border p-2.5 transition-all ${
-                        st.isActive
-                          ? 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20]'
-                          : 'border-gray-200 dark:border-gray-800 bg-gray-100/60 dark:bg-gray-900/40 opacity-60'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: st.colorHex || '#DE8626' }}
-                          />
-                          <span className="text-[10px] font-mono font-bold uppercase text-[#667085]">
-                            {st.stationCode}
-                          </span>
-                        </span>
-                        <div className="flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleStatus(st)}
-                            title={st.isActive ? 'Pause Station' : 'Activate Station'}
-                            className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/5"
-                          >
-                            <Power
-                              className={`h-3 w-3 ${
-                                st.isActive ? 'text-emerald-500' : 'text-gray-400'
-                              }`}
-                            />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteStation(st.id)}
-                            title="Delete Station"
-                            className="p-1 rounded text-[#667085] hover:text-red-500 hover:bg-red-500/10"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </div>
-                      <h4 className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] truncate">
-                        {st.stationName}
-                      </h4>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 4. Unified Station Filter Tabs + Search & Stage Bar */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#E7E1DA] dark:border-[#2B3540] pb-3">
-            {/* Station Filter Pills */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
-              {availableStations.map((st) => {
-                const isSelected = selectedStationCode.toUpperCase() === st.code.toUpperCase();
-                return (
+              {/* Controls & Quick Actions */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {/* Density Switcher */}
+                <div className="hidden sm:flex items-center rounded-full border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-1">
                   <button
-                    key={st.code}
                     type="button"
-                    onClick={() => setSelectedStationCode(st.code)}
-                    className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold whitespace-nowrap transition-all shrink-0 ${
-                      isSelected
-                        ? 'bg-[#1E2930] dark:bg-[#F3F4F6] text-white dark:text-[#1E2930] shadow-sm'
-                        : 'border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] text-[#667085] hover:bg-black/5 dark:hover:bg-white/5'
+                    onClick={() => changeDensity('focus')}
+                    title="Focus View (2 Columns - Large display / Tablet)"
+                    className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                      density === 'focus'
+                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
+                        : 'text-[#64748B] hover:text-[#172033]'
                     }`}
                   >
-                    <span
-                      className="h-2 w-2 rounded-full shrink-0"
-                      style={{ backgroundColor: st.color }}
-                    />
-                    <span>{st.name}</span>
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
-                        isSelected
-                          ? 'bg-white/20 dark:bg-black/20 text-white dark:text-[#1E2930]'
-                          : 'bg-black/5 dark:bg-white/5 text-[#667085]'
-                      }`}
-                    >
-                      {st.count}
-                    </span>
+                    Large
                   </button>
-                );
-              })}
-            </div>
-
-            {/* Search + Served Toggle */}
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1 sm:w-64">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#667085]" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search Order #, Table, Dish..."
-                  className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] pl-8 pr-7 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] placeholder-[#667085] outline-none focus:border-[#DE8626]"
-                />
-                {searchQuery && (
                   <button
                     type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667085]"
+                    onClick={() => changeDensity('comfortable')}
+                    title="Comfortable View (3 Columns - Recommended)"
+                    className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                      density === 'comfortable'
+                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
+                        : 'text-[#64748B] hover:text-[#172033]'
+                    }`}
                   >
-                    <X className="h-3.5 w-3.5" />
+                    Standard
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => changeDensity('compact')}
+                    title="Compact View (4 Columns - Dense high volume)"
+                    className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                      density === 'compact'
+                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
+                        : 'text-[#64748B] hover:text-[#172033]'
+                    }`}
+                  >
+                    Compact
+                  </button>
+                </div>
+
+                {/* Sound Chime Toggle & Test */}
+                <div className="flex items-center rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSoundEnabled((prev) => !prev);
+                      if (!soundEnabled) playKitchenChime();
+                    }}
+                    className={`flex h-9 items-center gap-1.5 px-3 text-xs font-bold transition-all ${
+                      soundEnabled
+                        ? 'bg-[#EBF9EE] text-[#087A50] dark:bg-emerald-500/15 dark:text-emerald-400'
+                        : 'text-[#64748B] hover:bg-black/5'
+                    }`}
+                    title={soundEnabled ? 'Kitchen Chime Active (Click to Mute)' : 'Kitchen Chime Muted (Click to Unmute)'}
+                  >
+                    {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                    <span>{soundEnabled ? 'Chime ON' : 'Muted'}</span>
+                  </button>
+                  {soundEnabled && (
+                    <button
+                      type="button"
+                      onClick={playKitchenChime}
+                      title="Test Audio Chime"
+                      className="h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold text-[#64748B] hover:text-[#E87916] hover:bg-black/5"
+                    >
+                      Test
+                    </button>
+                  )}
+                </div>
+
+                {/* Fullscreen Button */}
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  title={isFullscreen ? 'Exit Fullscreen (Press F)' : 'Enter Fullscreen (Press F)'}
+                  className="flex h-9 items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] transition-colors"
+                >
+                  {isFullscreen ? <Minimize2 className="h-4 w-4 text-[#E87916]" /> : <Maximize2 className="h-4 w-4 text-[#E87916]" />}
+                  <span className="hidden sm:inline">{isFullscreen ? 'Exit' : 'Full'}</span>
+                </button>
+
+                {/* Stations Drawer */}
+                <button
+                  type="button"
+                  onClick={() => setManageStationsOpen((prev) => !prev)}
+                  className={`flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-all ${
+                    manageStationsOpen
+                      ? 'border-[#E87916] bg-[#FFF5EB] text-[#E87916]'
+                      : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]'
+                  }`}
+                >
+                  <Settings2 className="h-4 w-4 text-[#E87916]" />
+                  <span>Stations ({stations.length})</span>
+                </button>
+
+                {/* Refresh */}
+                <button
+                  type="button"
+                  onClick={loadData}
+                  disabled={loading}
+                  title="Refresh Queue (Press R)"
+                  className="flex h-9 items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                  <span className="hidden sm:inline">Refresh</span>
+                </button>
+
+                {/* Add Station */}
+                <button
+                  type="button"
+                  onClick={() => setStationModalOpen(true)}
+                  className="flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D46200] px-3.5 text-xs font-bold text-white shadow-xs transition-all"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>New Station</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 2. Live Kitchen Stage Summary Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {loading && allOpenOrders.length === 0 ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-4 animate-pulse space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="h-3 w-28 rounded bg-black/10 dark:bg-white/10" />
+                      <div className="h-8 w-8 rounded-xl bg-black/10 dark:bg-white/10" />
+                    </div>
+                    <div className="mt-2 flex items-baseline gap-2">
+                      <div className="h-8 w-14 rounded-lg bg-black/10 dark:bg-white/10" />
+                      <div className="h-3 w-16 rounded bg-black/10 dark:bg-white/10" />
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setStageFilter('ACTIVE_KITCHEN')}
+                    className={`text-left rounded-2xl border p-4 shadow-card transition-all ${
+                      stageFilter === 'ACTIVE_KITCHEN'
+                        ? 'border-[#E87916] bg-[#FFFBF7] dark:bg-orange-950/20'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] hover:border-[#E87916]/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+                        Active Kitchen Queue
+                      </span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFF3E6] text-[#E87916]">
+                        <ChefHat className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <div className="mt-2 flex items-baseline gap-2">
+                      <span className="text-2xl sm:text-3xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                        {stageCounts.activeKitchen}
+                      </span>
+                      <span className="text-xs font-semibold text-[#64748B]">tickets in prep</span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStageFilter('NEW')}
+                    className={`text-left rounded-2xl border p-4 shadow-card transition-all ${
+                      stageFilter === 'NEW'
+                        ? 'border-[#DC2626] bg-[#FEF2F2] dark:bg-red-950/25'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] hover:border-[#DC2626]/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+                        New / Placed
+                      </span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FEF2F2] text-[#DC2626]">
+                        <Bell className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <div className="mt-2 flex items-baseline gap-2">
+                      <span className="text-2xl sm:text-3xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                        {stageCounts.newCount}
+                      </span>
+                      <span className="text-xs text-[#DC2626] font-bold">
+                        awaiting fire
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStageFilter('PREPARING')}
+                    className={`text-left rounded-2xl border p-4 shadow-card transition-all ${
+                      stageFilter === 'PREPARING'
+                        ? 'border-[#F59E0B] bg-[#FFFBEB] dark:bg-amber-950/25'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] hover:border-[#F59E0B]/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+                        Cooking Now
+                      </span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFF3E6] text-[#E87916]">
+                        <Flame className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <div className="mt-2 flex items-baseline gap-2">
+                      <span className="text-2xl sm:text-3xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                        {stageCounts.preparingCount}
+                      </span>
+                      <span className="text-xs text-[#D97706] font-bold">on ranges/grills</span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStageFilter('READY')}
+                    className={`text-left rounded-2xl border p-4 shadow-card transition-all ${
+                      stageFilter === 'READY'
+                        ? 'border-[#16A34A] bg-[#EDF9F0] dark:bg-emerald-950/30'
+                        : 'border-[#CBEAD4] dark:border-emerald-500/30 bg-[#EDF9F0]/60 dark:bg-[#161B22] hover:border-[#16A34A]/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#087A50] dark:text-emerald-400">
+                        Ready on Pass
+                      </span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#16A34A]/15 text-[#16A34A]">
+                        <CheckCircle2 className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <div className="mt-2 flex items-baseline gap-2">
+                      <span className="text-2xl sm:text-3xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                        {stageCounts.readyCount}
+                      </span>
+                      <span className="text-xs text-[#087A50] dark:text-emerald-400 font-bold">ready for pickup</span>
+                    </div>
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* 3. Collapsible Station Management Drawer */}
+            {manageStationsOpen && (
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#172033] dark:text-[#F8FAFC]">
+                      Configured Kitchen Stations ({stations.length})
+                    </h3>
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                      Configure station codes, color routing accents, and manage active line stations
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {stations.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={handleInitDefaults}
+                        className="flex items-center gap-1.5 rounded-xl border border-[#E87916]/30 bg-[#FFEBD6] dark:bg-[#E87916]/15 px-3 py-1.5 text-xs font-bold text-[#E87916] hover:opacity-90 transition-opacity"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>Initialize Default Stations</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setStationModalOpen(true)}
+                      className="flex items-center gap-1 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:opacity-95 transition-opacity"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Station</span>
+                    </button>
+                  </div>
+                </div>
+
+                {stations.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-6 text-center text-xs text-[#64748B]">
+                    No custom stations configured yet. Click <strong>Initialize Default Stations</strong> to create Main Kitchen, Tandoor &amp; Grill, Bakery, Bar, and Pantry.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                    {stations.map((st) => (
+                      <div
+                        key={st.id}
+                        className={`rounded-2xl border p-3 transition-all ${
+                          st.isActive
+                            ? 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B]'
+                            : 'border-[#E8E5DF]/60 dark:border-[#26323E]/60 bg-[#F8F7F4]/50 dark:bg-[#11151B]/40 opacity-60'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full"
+                              style={{ backgroundColor: st.colorHex || '#E87916' }}
+                            />
+                            <span className="text-[10px] font-mono font-black uppercase text-[#64748B]">
+                              {st.stationCode}
+                            </span>
+                          </span>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleStatus(st)}
+                              title={st.isActive ? 'Pause Station' : 'Activate Station'}
+                              className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/5"
+                            >
+                              <Power
+                                className={`h-3 w-3 ${
+                                  st.isActive ? 'text-[#087A50]' : 'text-[#94A3B8]'
+                                }`}
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteStation(st.id)}
+                              title="Delete Station"
+                              className="p-1 rounded text-[#64748B] hover:text-[#DC2626] hover:bg-[#FEF2F2]"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <h4 className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC] truncate">
+                          {st.stationName}
+                        </h4>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 4. Unified Station Filter Tabs + Search & Stage Bar */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white dark:bg-[#161B22] rounded-2xl p-3 sm:p-4 border border-[#E8E5DF] dark:border-[#26323E] shadow-card">
+              {/* Station Filter Pills */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0 scrollbar-none">
+                {loading && stations.length === 0 ? (
+                  Array.from({ length: 4 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="h-8 w-24 rounded-full bg-black/10 dark:bg-white/10 shrink-0 animate-pulse"
+                    />
+                  ))
+                ) : (
+                  availableStations.map((st) => {
+                    const isSelected = selectedStationCode.toUpperCase() === st.code.toUpperCase();
+                    return (
+                      <button
+                        key={st.code}
+                        type="button"
+                        onClick={() => setSelectedStationCode(st.code)}
+                        className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-all shrink-0 ${
+                          isSelected
+                            ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
+                            : 'border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] hover:border-[#E87916] hover:text-[#172033]'
+                        }`}
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full shrink-0"
+                          style={{ backgroundColor: isSelected ? '#FFFFFF' : st.color }}
+                        />
+                        <span>{st.name}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                            isSelected
+                              ? 'bg-white/25 text-white'
+                              : 'bg-black/5 dark:bg-white/5 text-[#64748B]'
+                          }`}
+                        >
+                          {st.count}
+                        </span>
+                      </button>
+                    );
+                  })
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  setStageFilter((prev) => (prev === 'SERVED' ? 'ACTIVE_KITCHEN' : 'SERVED'))
-                }
-                className={`rounded-xl border px-3 py-2 text-xs font-bold whitespace-nowrap transition-colors ${
-                  stageFilter === 'SERVED'
-                    ? 'border-emerald-600 bg-emerald-600 text-white'
-                    : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] text-[#667085] hover:bg-black/5'
-                }`}
-              >
-                Served ({stageCounts.servedCount})
-              </button>
-            </div>
-          </div>
+              {/* Search + Served Toggle */}
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="relative flex-1 sm:w-64">
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#E87916]" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search Token, Order #, Table, Dish..."
+                    className="h-9 w-full rounded-full border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] pl-9 pr-7 text-xs text-[#172033] dark:text-[#F8FAFC] placeholder-[#64748B] outline-none focus:border-[#E87916]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#172033]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
 
-          {/* 5. Compact KDS Bump Bar & SLA Legend Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white/80 dark:bg-[#1B2127]/80 px-4 py-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5 text-[#667085] dark:text-[#94A3B8]">
-              <Keyboard className="h-4 w-4 text-[#DE8626] mr-0.5" />
-              <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">Shortcuts:</span>
-              <kbd className="rounded border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                1-9
-              </kbd>
-              <span>Bump Ticket</span>
-              <span className="mx-1 opacity-40">•</span>
-              <kbd className="rounded border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                Space
-              </kbd>
-              <span>Bump Oldest</span>
-              <span className="mx-1 opacity-40">•</span>
-              <kbd className="rounded border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                P
-              </kbd>
-              <span>Print KOT</span>
-              <span className="mx-1 opacity-40">•</span>
-              <kbd className="rounded border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                R
-              </kbd>
-              <span>Refresh</span>
-            </div>
-
-            <div className="flex items-center gap-3 text-[11px] font-semibold text-[#667085] dark:text-[#94A3B8]">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" /> &lt;10m On-Time
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-amber-500" /> 10–20m Warning
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-rose-500" /> &gt;20m Delayed
-              </span>
-            </div>
-          </div>
-
-          {/* 6. Live Kitchen Order Tickets Grid */}
-          {filteredOrders.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-12 text-center">
-              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/10 text-[#DE8626]">
-                <ChefHat className="h-6 w-6" />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStageFilter((prev) => (prev === 'SERVED' ? 'ACTIVE_KITCHEN' : 'SERVED'))
+                  }
+                  className={`h-9 rounded-full border px-3.5 text-xs font-bold whitespace-nowrap transition-colors ${
+                    stageFilter === 'SERVED'
+                      ? 'border-[#087A50] bg-gradient-to-r from-[#087A50] to-[#063D30] text-white'
+                      : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] hover:border-[#E87916]'
+                  }`}
+                >
+                  Served History ({stageCounts.servedCount})
+                </button>
               </div>
-              <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                {selectedStationCode === 'ALL'
-                  ? 'Kitchen queue is all clear!'
-                  : 'No tickets queued for this station'}
-              </h3>
-              <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1 max-w-md mx-auto">
-                {selectedStationCode === 'ALL'
-                  ? 'No active orders are waiting in this stage. New POS or QR orders will appear here automatically with a chime.'
-                  : `No active tickets have dishes routed to ${selectedStationCode}. Switch station tabs above to view other queues.`}
-              </p>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-stretch">
-              {filteredOrders.map((order, orderIdx) => {
-                const items = Array.isArray(order.items) ? order.items : [];
-                const parsedCreated = order.createdAt ? parseUtcDate(order.createdAt) : new Date();
-                const timeFormatted = order.createdAt ? formatToIstTime(order.createdAt) : '';
-                const elapsedMins = Math.max(
-                  0,
-                  Math.floor((nowTick - parsedCreated.getTime()) / 60000)
-                );
 
-                const stage = getOrderStage(order.status);
-                const isPreparing = stage === 'PREPARING';
-                const isReady = stage === 'READY';
-                const isServed = stage === 'SERVED';
+            {/* 5. Bump Bar Shortcuts & SLA Legend Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white/90 dark:bg-[#161B22]/90 px-4 py-2.5 text-xs shadow-xs backdrop-blur-sm">
+              <div className="flex flex-wrap items-center gap-1.5 text-[#64748B] dark:text-[#94A3B8]">
+                <Keyboard className="h-4 w-4 text-[#E87916] mr-0.5" />
+                <span className="font-extrabold text-[#172033] dark:text-[#F8FAFC]">Shortcuts:</span>
+                <kbd className="rounded-md border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-1.5 py-0.5 font-mono text-[10px] font-black text-[#172033] dark:text-[#F8FAFC]">
+                  Space
+                </kbd>
+                <span>Bump Next</span>
+                <span className="mx-1 opacity-30">•</span>
+                <kbd className="rounded-md border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-1.5 py-0.5 font-mono text-[10px] font-black text-[#172033] dark:text-[#F8FAFC]">
+                  P
+                </kbd>
+                <span>Print KOT</span>
+                <span className="mx-1 opacity-30">•</span>
+                <kbd className="rounded-md border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-1.5 py-0.5 font-mono text-[10px] font-black text-[#172033] dark:text-[#F8FAFC]">
+                  F
+                </kbd>
+                <span>Fullscreen</span>
+                <span className="mx-1 opacity-30">•</span>
+                <kbd className="rounded-md border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-1.5 py-0.5 font-mono text-[10px] font-black text-[#172033] dark:text-[#F8FAFC]">
+                  R
+                </kbd>
+                <span>Refresh</span>
+              </div>
 
-                const isOverdue = !isReady && !isServed && elapsedMins >= 20;
-                const isWarning = !isReady && !isServed && elapsedMins >= 10 && elapsedMins < 20;
-                const nextStatus = getNextStatus(order);
-                const totalQty = items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
+              <div className="flex items-center gap-3 text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#16A34A]" /> &lt;10m Fresh
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> 10–20m Warning
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#DC2626] animate-pulse" /> &gt;20m Delayed
+                </span>
+              </div>
+            </div>
 
-                return (
-                  <div
-                    key={order.id}
-                    className={`rounded-3xl border overflow-hidden flex flex-col justify-between transition-all shadow-sm hover:shadow-md bg-white dark:bg-[#1B2127] ${
-                      isOverdue
-                        ? 'border-rose-500/80 ring-1 ring-rose-500/25'
-                        : isReady
-                        ? 'border-emerald-500/70 ring-1 ring-emerald-500/20'
-                        : isPreparing
-                        ? 'border-amber-500/70'
-                        : 'border-[#E7E1DA] dark:border-[#2B3540]'
-                    }`}
-                  >
-                    {/* Ticket Header */}
+            {/* 6. Live Kitchen Order Tickets Grid */}
+            {loading && allOpenOrders.length === 0 ? (
+              <div className={gridLayoutClass}>
+                {Array.from({ length: density === 'compact' ? 8 : 6 }).map((_, idx) => (
+                  <KdsTicketSkeleton key={idx} />
+                ))}
+              </div>
+            ) : filteredOrders.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-12 text-center shadow-card">
+                <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916] border border-[#E87916]/20">
+                  <ChefHat className="h-7 w-7" />
+                </div>
+                <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
+                  {selectedStationCode === 'ALL'
+                    ? 'Kitchen queue is all clear!'
+                    : `No tickets queued for ${selectedStationCode}`}
+                </h3>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1.5 max-w-md mx-auto leading-relaxed">
+                  {selectedStationCode === 'ALL'
+                    ? 'No orders are waiting in this preparation stage. New POS counter or QR dine-in tickets will arrive automatically with an audio chime.'
+                    : `No active tickets contain dishes routed to station ${selectedStationCode}. Switch station tabs above or check All Stations.`}
+                </p>
+              </div>
+            ) : (
+              <div className={gridLayoutClass}>
+                {filteredOrders.map((order, orderIdx) => {
+                  const items = Array.isArray(order.items) ? order.items : [];
+                  const parsedCreated = order.createdAt ? parseUtcDate(order.createdAt) : new Date();
+                  const timeFormatted = order.createdAt ? formatToIstTime(order.createdAt) : '';
+                  const elapsedMins = Math.max(
+                    0,
+                    Math.floor((nowTick - parsedCreated.getTime()) / 60000)
+                  );
+
+                  const stage = getOrderStage(order.status);
+                  const isPreparing = stage === 'PREPARING';
+                  const isReady = stage === 'READY';
+                  const isServed = stage === 'SERVED';
+
+                  const isOverdue = !isReady && !isServed && elapsedMins >= 20;
+                  const isWarning = !isReady && !isServed && elapsedMins >= 10 && elapsedMins < 20;
+                  const nextStatus = getNextStatus(order);
+                  const totalQty = items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
+
+                  // Distinct Token formatting
+                  const tokenDisplay = formatTokenNumber(order);
+
+                  // Fulfillment Mode Detection
+                  const isDineIn =
+                    Boolean(order.tableId) ||
+                    (order.orderTypeName &&
+                      ['DINE-IN', 'DINE_IN', 'TABLE'].includes(order.orderTypeName.toUpperCase()));
+                  const isTakeaway =
+                    order.orderTypeName &&
+                    ['TAKEAWAY', 'SELF_PICKUP', 'PICKUP', 'COUNTER'].includes(
+                      order.orderTypeName.toUpperCase()
+                    );
+                  const isDelivery =
+                    order.orderTypeName &&
+                    ['DELIVERY', 'ONLINE'].includes(order.orderTypeName.toUpperCase());
+
+                  // Station Breakdown for this ticket (Zero overlap with token!)
+                  const orderStations = (() => {
+                    const map = new Map<string, { code: string; name: string; color: string }>();
+                    items.forEach((it) => {
+                      const code = getItemStationCode(it);
+                      const name = it.stationName || (code === 'MAIN' ? 'Main Kitchen' : code);
+                      const color = it.stationBadgeColor || '#DE8626';
+                      if (!map.has(code)) {
+                        map.set(code, { code, name, color });
+                      }
+                    });
+                    return Array.from(map.values());
+                  })();
+
+                  // Items checked tally
+                  const checkedCount = items.filter((_, idx) =>
+                    Boolean(checkedItems[`${order.id}_${idx}`])
+                  ).length;
+                  const isAllChecked = items.length > 0 && checkedCount === items.length;
+
+                  return (
                     <div
-                      className={`px-4 py-3 border-b flex items-start justify-between gap-2 ${
+                      key={order.id}
+                      className={`rounded-2xl border overflow-hidden flex flex-col justify-between transition-all shadow-card hover:shadow-card-hover bg-white dark:bg-[#161B22] ${
                         isOverdue
-                          ? 'bg-rose-500/10 border-rose-500/20'
+                          ? 'border-[#DC2626]/70 ring-2 ring-[#DC2626]/20'
                           : isReady
-                          ? 'bg-emerald-500/10 border-emerald-500/20'
+                          ? 'border-[#CBEAD4] ring-1 ring-[#087A50]/25 dark:border-emerald-700/60'
                           : isPreparing
-                          ? 'bg-amber-500/10 border-amber-500/20'
-                          : 'bg-[#FAF7F2] dark:bg-[#151A20] border-[#E7E1DA] dark:border-[#2B3540]'
+                          ? 'border-[#E87916]/60 ring-1 ring-[#E87916]/20'
+                          : 'border-[#E8E5DF] dark:border-[#26323E]'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {orderIdx < 9 && (
-                            <span className="rounded-md bg-[#1E2930] dark:bg-[#F3F4F6] px-1.5 py-0.5 font-mono text-[10px] font-black text-white dark:text-[#1E2930]">
-                              Key {orderIdx + 1}
-                            </span>
-                          )}
-                          <span className="rounded-md bg-[#DE8626]/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#DE8626]">
-                            {order.tableName || order.orderTypeName || 'Counter'}
-                          </span>
-                        </div>
-                        <div className="mt-1 flex items-baseline gap-2">
-                          <h3 className="text-base font-black text-[#1E2930] dark:text-[#F3F4F6]">
-                            Order #{order.id}
-                          </h3>
-                          {order.pickupToken && String(order.pickupToken) !== String(order.id) && (
-                            <span className="text-[11px] font-bold text-[#667085]">
-                              Token #{order.pickupToken}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                              isOverdue
-                                ? 'bg-rose-600 text-white'
-                                : isWarning
-                                ? 'bg-amber-500 text-white'
-                                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                            }`}
-                          >
-                            {isOverdue ? (
-                              <AlertTriangle className="h-3 w-3" />
-                            ) : (
-                              <Clock className="h-3 w-3" />
-                            )}
-                            <span>{elapsedMins < 1 ? 'Just now' : `${elapsedMins}m`}</span>
-                          </span>
-                        </div>
-                        <div className="mt-1 flex items-center justify-end gap-1.5">
-                          <span className="text-[10px] text-[#667085] dark:text-[#94A3B8]">
-                            {timeFormatted}
-                          </span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${
-                              isReady
-                                ? 'bg-emerald-600 text-white'
-                                : isPreparing
-                                ? 'bg-amber-500 text-white'
-                                : isServed
-                                ? 'bg-gray-500 text-white'
-                                : 'bg-[#1E2930] dark:bg-[#F3F4F6] text-white dark:text-[#1E2930]'
-                            }`}
-                          >
-                            {order.status}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Items List */}
-                    <div className="p-4 space-y-2.5 flex-1 divide-y divide-[#E7E1DA]/60 dark:divide-[#2B3540]/60 max-h-72 overflow-y-auto">
-                      {items.length === 0 ? (
-                        <div className="py-4 text-center text-xs text-[#667085] italic">
-                          Order #{order.id} • Standard Kitchen Preparation
-                        </div>
-                      ) : (
-                        items.map((it, idx) => {
-                          const itemStation = getItemStationCode(it);
-                          const matchesCurrentStation =
-                            selectedStationCode === 'ALL' ||
-                            itemStation === selectedStationCode.toUpperCase() ||
-                            (it.stationName || '').trim().toUpperCase() ===
-                              selectedStationCode.toUpperCase();
-                          const isChecked = Boolean(checkedItems[`${order.id}_${idx}`]);
-
-                          return (
-                            <div
-                              key={idx}
-                              onClick={() => toggleItemChecked(order.id, idx)}
-                              className={`pt-2.5 first:pt-0 flex items-start justify-between gap-2 cursor-pointer select-none transition-opacity ${
-                                !matchesCurrentStation ? 'opacity-40' : ''
+                      {/* TICKET HEADER: Two Un-crowded, High-Contrast Rows */}
+                      <div
+                        className={`px-4 py-3.5 border-b transition-colors ${
+                          isOverdue
+                            ? 'bg-[#FEF2F2] dark:bg-rose-950/30 border-[#FECACA] dark:border-rose-900/40'
+                            : isReady
+                            ? 'bg-[#EDF9F0] dark:bg-emerald-950/30 border-[#CBEAD4] dark:border-emerald-900/40'
+                            : isPreparing
+                            ? 'bg-[#FFEBD6]/60 dark:bg-[#E87916]/15 border-[#E87916]/20'
+                            : 'bg-[#F8F7F4] dark:bg-[#11151B] border-[#E8E5DF] dark:border-[#26323E]'
+                        }`}
+                      >
+                        {/* Row 1: Service Destination Badge and SLA Status Pill */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wider ${
+                                isDineIn
+                                  ? 'bg-[#FFEBD6] text-[#E87916] border border-[#E87916]/30 dark:bg-[#E87916]/20'
+                                  : isTakeaway
+                                  ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30'
+                                  : isDelivery
+                                  ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30'
+                                  : 'bg-[#F8F7F4] text-[#172033] dark:bg-white/10 dark:text-[#F8FAFC] border border-[#E8E5DF] dark:border-[#26323E]'
                               }`}
                             >
-                              <div className="flex items-start gap-2.5 min-w-0">
+                              <UtensilsCrossed className="h-3 w-3 shrink-0" />
+                              <span className="truncate max-w-[140px]">
+                                {order.tableName || order.orderTypeName || 'Counter'}
+                              </span>
+                            </span>
+                          </div>
+
+                          {/* SLA Elapsed Timer Pill + Order Status */}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black tabular-nums ${
+                                isOverdue
+                                  ? 'bg-[#DC2626] text-white animate-pulse shadow-xs shadow-rose-600/30'
+                                  : isWarning
+                                  ? 'bg-[#F59E0B] text-white'
+                                  : 'bg-[#EDF9F0] text-[#087A50] dark:bg-emerald-950/50 dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-800/40'
+                              }`}
+                            >
+                              {isOverdue ? (
+                                <AlertTriangle className="h-3 w-3" />
+                              ) : (
+                                <Clock className="h-3 w-3" />
+                              )}
+                              <span>{elapsedMins < 1 ? 'Just now' : `${elapsedMins}m`}</span>
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${
+                                isReady
+                                  ? 'bg-[#087A50] text-white'
+                                  : isPreparing
+                                  ? 'bg-[#E87916] text-white'
+                                  : isServed
+                                  ? 'bg-[#64748B] text-white'
+                                  : 'bg-[#172033] dark:bg-[#F8FAFC] text-white dark:text-[#172033]'
+                              }`}
+                            >
+                              {order.status}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Row 2: Distinct High-Contrast Token Badge, Order ID, and Dedicated Station Badges */}
+                        <div className="mt-2.5 pt-2 border-t border-black/5 dark:border-white/5 flex items-center justify-between gap-2">
+                          {/* Token Badge & Order Number */}
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="inline-flex items-center gap-1 rounded-lg bg-[#FFEBD6] dark:bg-[#E87916]/25 border border-[#E87916]/30 px-2 py-0.5 shadow-2xs">
+                              <Tag className="h-3 w-3 text-[#E87916]" />
+                              <span className="font-mono font-black text-xs text-[#E87916] tracking-tight tabular-nums">
+                                {tokenDisplay}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] truncate tabular-nums">
+                              Order #{order.id}
+                            </span>
+                            <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] hidden sm:inline tabular-nums">
+                              • {timeFormatted}
+                            </span>
+                          </div>
+
+                          {/* Routed Stations - Clean, Dedicated Badges with zero overlap */}
+                          <div className="flex items-center gap-1 flex-wrap justify-end">
+                            {orderStations.map((st) => (
+                              <span
+                                key={st.code}
+                                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide border shadow-2xs"
+                                style={{
+                                  backgroundColor: `${st.color}15`,
+                                  borderColor: `${st.color}35`,
+                                  color: st.color,
+                                }}
+                                title={`Routed to: ${st.name}`}
+                              >
                                 <span
-                                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[10px] font-bold transition-colors ${
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{ backgroundColor: st.color }}
+                                />
+                                {st.code}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* TICKET BODY: Items List with Inline Station Tags */}
+                      <div className="p-4 space-y-2.5 flex-1 divide-y divide-[#E8E5DF] dark:divide-[#26323E] max-h-80 overflow-y-auto">
+                        {items.length === 0 ? (
+                          <div className="py-6 text-center text-xs text-[#64748B] italic">
+                            Order #{order.id} • Standard Kitchen Preparation
+                          </div>
+                        ) : (
+                          items.map((it, idx) => {
+                            const itemStation = getItemStationCode(it);
+                            const matchesCurrentStation =
+                              selectedStationCode === 'ALL' ||
+                              itemStation === selectedStationCode.toUpperCase() ||
+                              (it.stationName || '').trim().toUpperCase() ===
+                                selectedStationCode.toUpperCase();
+                            const isChecked = Boolean(checkedItems[`${order.id}_${idx}`]);
+
+                            return (
+                              <div
+                                key={idx}
+                                onClick={() => toggleItemChecked(order.id, idx)}
+                                className={`pt-2.5 first:pt-0 flex items-start gap-2.5 cursor-pointer select-none transition-opacity ${
+                                  !matchesCurrentStation ? 'opacity-35' : ''
+                                }`}
+                              >
+                                {/* Tactile Checkbox */}
+                                <span
+                                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-lg border text-[10px] font-bold transition-all ${
                                     isChecked
-                                      ? 'border-emerald-600 bg-emerald-600 text-white'
-                                      : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-transparent'
+                                      ? 'border-[#087A50] bg-[#087A50] text-white shadow-xs'
+                                      : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-transparent hover:border-[#E87916]'
                                   }`}
                                 >
-                                  <Check className="h-3 w-3" />
+                                  <Check className="h-3 w-3 stroke-[3]" />
                                 </span>
-                                <span className="font-black text-[#DE8626] text-xs sm:text-sm min-w-[24px]">
+
+                                {/* Big Multiplier */}
+                                <span className="font-black text-[#E87916] text-sm min-w-[28px] pt-0.5 tabular-nums">
                                   {it.quantity}×
                                 </span>
-                                <div className="min-w-0">
-                                  <p
-                                    className={`text-xs sm:text-sm font-bold leading-snug ${
-                                      isChecked
-                                        ? 'line-through text-[#667085]'
-                                        : 'text-[#1E2930] dark:text-[#F3F4F6]'
-                                    }`}
-                                  >
-                                    {it.itemName}
-                                  </p>
-                                  {it.cookingInstruction && (
-                                    <p className="mt-0.5 rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                                      Note: {it.cookingInstruction}
+
+                                {/* Item Name, Inline Station Badge & Note */}
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <p
+                                      className={`text-xs sm:text-sm font-bold leading-snug ${
+                                        isChecked
+                                          ? 'line-through text-[#94A3B8]'
+                                          : 'text-[#172033] dark:text-[#F8FAFC]'
+                                      }`}
+                                    >
+                                      {it.itemName}
                                     </p>
+                                    {(it.stationName || itemStation) && (
+                                      <span
+                                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider"
+                                        style={{
+                                          backgroundColor: `${it.stationBadgeColor || '#E87916'}18`,
+                                          color: it.stationBadgeColor || '#E87916',
+                                        }}
+                                      >
+                                        <span
+                                          className="h-1 w-1 rounded-full"
+                                          style={{ backgroundColor: it.stationBadgeColor || '#E87916' }}
+                                        />
+                                        {it.stationName || itemStation}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {/* Custom Cooking Instruction / Chef Note */}
+                                  {it.cookingInstruction && (
+                                    <div className="mt-1 flex items-start gap-1 rounded-lg bg-[#FFEBD6]/60 dark:bg-[#E87916]/15 border border-[#E87916]/25 px-2 py-1 text-[11px] font-bold text-[#9A3412] dark:text-amber-200">
+                                      <Sparkles className="h-3 w-3 shrink-0 text-[#E87916] mt-0.5" />
+                                      <span>Note: {it.cookingInstruction}</span>
+                                    </div>
                                   )}
                                 </div>
                               </div>
-
-                              {(it.stationName || itemStation) && (
-                                <span
-                                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider"
-                                  style={{
-                                    backgroundColor: `${it.stationBadgeColor || '#DE8626'}18`,
-                                    color: it.stationBadgeColor || '#DE8626',
-                                  }}
-                                >
-                                  {it.stationName || itemStation}
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    {/* Footer & Bump Action */}
-                    <div className="p-3.5 border-t border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2]/70 dark:bg-[#151A20]/70 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-[#667085] dark:text-[#94A3B8] font-medium truncate max-w-[150px]">
-                          {order.customerName || 'Walk-in Guest'} • {totalQty} {totalQty === 1 ? 'item' : 'items'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handlePrintKot(order)}
-                          disabled={printingOrderId === order.id}
-                          title="Print KOT Slip (Shortcut: P)"
-                          className="flex items-center gap-1 rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-2.5 py-1 text-[11px] font-bold text-[#1E2930] dark:text-[#F3F4F6] hover:border-[#DE8626] hover:text-[#DE8626] disabled:opacity-50 transition-colors"
-                        >
-                          <Printer className="h-3 w-3 text-[#DE8626]" />
-                          <span>{printingOrderId === order.id ? 'Printing...' : 'Print KOT'}</span>
-                        </button>
+                            );
+                          })
+                        )}
                       </div>
 
-                      {!isServed && (
-                        <button
-                          type="button"
-                          onClick={() => handleBumpOrder(order)}
-                          disabled={updatingOrderId === order.id}
-                          className={`w-full flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-black text-white shadow-sm transition-all disabled:opacity-50 ${
-                            isReady
-                              ? 'bg-emerald-600 hover:bg-emerald-700'
-                              : isPreparing
-                              ? 'bg-amber-600 hover:bg-amber-700'
-                              : 'bg-[#DE8626] hover:bg-[#C4721C]'
-                          }`}
-                        >
-                          <Zap className="h-3.5 w-3.5 fill-current" />
-                          <span>
-                            {updatingOrderId === order.id
-                              ? 'Updating...'
-                              : isReady
-                              ? `MARK ${nextStatus.toUpperCase()} ${orderIdx < 9 ? `[${orderIdx + 1}]` : ''}`
-                              : isPreparing
-                              ? `MARK READY ON PASS ${orderIdx < 9 ? `[${orderIdx + 1}]` : ''}`
-                              : `START COOKING (${nextStatus.toUpperCase()}) ${orderIdx < 9 ? `[${orderIdx + 1}]` : ''}`}
-                          </span>
-                        </button>
-                      )}
+                      {/* TICKET FOOTER: Summary Bar & Large Tactile Bump Button */}
+                      <div className="p-3.5 border-t border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4]/90 dark:bg-[#11151B]/90 space-y-2.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-[#64748B] dark:text-[#94A3B8] font-medium truncate max-w-[130px]">
+                              {order.customerName || 'Walk-in Guest'}
+                            </span>
+                            <span className="text-[#64748B] dark:text-[#94A3B8]">•</span>
+                            <span
+                              className={`text-[11px] font-bold tabular-nums ${
+                                isAllChecked
+                                  ? 'text-[#087A50] dark:text-emerald-400'
+                                  : 'text-[#64748B] dark:text-[#94A3B8]'
+                              }`}
+                            >
+                              {checkedCount > 0
+                                ? `${checkedCount}/${items.length} plated`
+                                : `${totalQty} ${totalQty === 1 ? 'item' : 'items'}`}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handlePrintKot(order)}
+                            disabled={printingOrderId === order.id}
+                            title="Print KOT Slip (Press P)"
+                            className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-2.5 py-1 text-[11px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] hover:text-[#E87916] disabled:opacity-50 transition-colors shadow-2xs"
+                          >
+                            <Printer className="h-3.5 w-3.5 text-[#E87916]" />
+                            <span>{printingOrderId === order.id ? 'Printing...' : 'Print KOT'}</span>
+                          </button>
+                        </div>
+
+                        {/* Large Full-Width Bump Button */}
+                        {!isServed && (
+                          <button
+                            type="button"
+                            onClick={() => handleBumpOrder(order)}
+                            disabled={updatingOrderId === order.id}
+                            className={`w-full flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-bold text-white shadow-xs transition-all disabled:opacity-50 active:scale-[0.98] ${
+                              isReady
+                                ? 'bg-gradient-to-r from-[#087A50] to-[#063D30] hover:brightness-110'
+                                : isPreparing
+                                ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:brightness-105'
+                                : 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:brightness-105'
+                            }`}
+                          >
+                            <Zap className="h-3.5 w-3.5 fill-current" />
+                            <span>
+                              {updatingOrderId === order.id
+                                ? 'Updating...'
+                                : isReady
+                                ? `MARK ${nextStatus.toUpperCase()}`
+                                : isPreparing
+                                ? 'MARK READY ON PASS'
+                                : `START COOKING (${nextStatus.toUpperCase()})`}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Add Station Modal */}
+          {stationModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+              <div className="w-full max-w-md rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-2xl">
+                <div className="flex items-center justify-between mb-4">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FFEBD6] dark:bg-[#E87916]/20 text-[#E87916]">
+                      <ChefHat className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
+                        New Kitchen Station
+                      </h3>
+                      <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                        Route specific category/dishes to this kitchen prep area
+                      </p>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Add Station Modal */}
-        {stationModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="w-full max-w-md rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-6 shadow-2xl">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/10 text-[#DE8626]">
-                    <ChefHat className="h-5 w-5" />
-                  </div>
-                  <h3 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                    New Kitchen Station
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setStationModalOpen(false)}
-                  className="rounded-lg p-1 text-[#667085] hover:bg-black/5"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              <form onSubmit={handleCreateStation} className="space-y-4 text-xs">
-                <div>
-                  <label className="block font-semibold mb-1">
-                    Station Code (e.g. TAN, BAR, CURRY) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={10}
-                    value={stationCode}
-                    onChange={(e) => setStationCode(e.target.value.toUpperCase())}
-                    placeholder="TAN"
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-2.5 font-mono uppercase font-bold outline-none focus:border-[#DE8626]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold mb-1">Station Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={stationName}
-                    onChange={(e) => setStationName(e.target.value)}
-                    placeholder="e.g. Tandoor & Grill Station"
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-2.5 outline-none focus:border-[#DE8626]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold mb-1">Description</label>
-                  <input
-                    type="text"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="e.g. Handles rotis, kebabs, tandoori starters"
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-2.5 outline-none focus:border-[#DE8626]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold mb-1">Color Theme</label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="color"
-                      value={colorHex}
-                      onChange={(e) => setColorHex(e.target.value)}
-                      className="h-10 w-14 rounded-lg cursor-pointer border border-[#E7E1DA]"
-                    />
-                    <span className="text-xs font-mono font-semibold">{colorHex}</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E7E1DA] dark:border-[#2B3540]">
                   <button
                     type="button"
                     onClick={() => setStationModalOpen(false)}
-                    className="rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] px-4 py-2 text-xs font-semibold text-[#667085]"
+                    className="rounded-xl p-1.5 text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5 transition-colors"
                   >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="rounded-xl bg-[#DE8626] px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-[#C4721C] disabled:opacity-50"
-                  >
-                    {isSubmitting ? 'Creating...' : 'Create Station'}
+                    <X className="h-5 w-5" />
                   </button>
                 </div>
-              </form>
+
+                <form onSubmit={handleCreateStation} className="space-y-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] mb-1">
+                      Station Code (e.g. TAN, BAR, CURRY, PAN) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={10}
+                      value={stationCode}
+                      onChange={(e) => setStationCode(e.target.value.toUpperCase())}
+                      placeholder="TAN"
+                      className="w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-3 font-mono uppercase font-black text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] mb-1">
+                      Station Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={stationName}
+                      onChange={(e) => setStationName(e.target.value)}
+                      placeholder="e.g. Tandoor & Grill Station"
+                      className="w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-3 font-bold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] mb-1">
+                      Description (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="e.g. Handles rotis, kebabs, tandoori starters"
+                      className="w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-3 text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] mb-1">
+                      Color Theme Accent
+                    </label>
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="color"
+                        value={colorHex}
+                        onChange={(e) => setColorHex(e.target.value)}
+                        className="h-10 w-16 rounded-xl cursor-pointer border border-[#E8E5DF] dark:border-[#26323E]"
+                      />
+                      <span className="text-xs font-mono font-bold text-[#172033] dark:text-[#F8FAFC]">{colorHex}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E8E5DF] dark:border-[#26323E]">
+                    <button
+                      type="button"
+                      onClick={() => setStationModalOpen(false)}
+                      className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] px-4 py-2 text-xs font-bold text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] px-5 py-2 text-xs font-extrabold text-white shadow-md shadow-[#E87916]/20 hover:opacity-95 disabled:opacity-50 transition-opacity"
+                    >
+                      {isSubmitting ? 'Creating...' : 'Create Station'}
+                    </button>
+                  </div>
+                </form>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </FeatureGate>
       </AppShell>
     </AuthGuard>
   );

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, StyleProp, ViewStyle } from 'react-native';
 import { Wallet, Plus, AlertCircle, ChevronRight } from 'lucide-react-native';
 import { Colors } from '../../core/theme/colors';
 import { Typography } from '../../core/theme/typography';
@@ -20,12 +20,14 @@ interface WalletBalanceWidgetProps {
   restaurantId?: number;
   onPress?: () => void;
   variant?: 'card' | 'compact' | 'pill';
+  style?: StyleProp<ViewStyle>;
 }
 
 export const WalletBalanceWidget: React.FC<WalletBalanceWidgetProps> = ({
   restaurantId,
   onPress,
   variant = 'card',
+  style,
 }) => {
   const { activeRestaurant } = useAuthStore();
   const [wallet, setWallet] = useState<RestaurantWallet | null>(null);
@@ -82,18 +84,20 @@ export const WalletBalanceWidget: React.FC<WalletBalanceWidgetProps> = ({
     return (
       <>
         <TouchableOpacity
-          style={[styles.pillContainer, isLowBalance && styles.pillLowBalance]}
+          style={[styles.pillContainer, isLowBalance && styles.pillLowBalance, style]}
           onPress={handleOpenModal}
           activeOpacity={0.8}
         >
-          <Wallet size={14} color={isLowBalance ? '#FEA619' : Colors.amber} />
+          <Wallet size={14} color="#EA580C" />
           {loading && !wallet ? (
             <SkeletonLoader width={40} height={12} borderRadius={4} />
           ) : (
-            <Text style={styles.pillText}>₹{balance.toLocaleString('en-IN')}</Text>
+            <Text style={styles.pillText} numberOfLines={1}>
+              ₹{balance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </Text>
           )}
           <View style={styles.pillPlus}>
-            <Plus size={10} color="#FFFFFF" strokeWidth={3} />
+            <Plus size={11} color="#FFFFFF" strokeWidth={3} />
           </View>
         </TouchableOpacity>
 
@@ -267,34 +271,35 @@ const styles = StyleSheet.create({
   pillContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E7E0D6',
+    backgroundColor: '#FFF7EE',
+    borderColor: '#FDBA74',
     borderWidth: 1,
     borderRadius: 20,
     height: 34,
-    paddingHorizontal: 9,
+    paddingLeft: 9,
+    paddingRight: 5,
     gap: 5,
-    shadowColor: '#2B1A09',
+    shadowColor: '#EA580C',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
     elevation: 1,
   },
   pillLowBalance: {
-    borderColor: 'rgba(254, 166, 25, 0.5)',
-    backgroundColor: '#FFF7EE',
+    borderColor: '#F97316',
+    backgroundColor: '#FFF3E0',
   },
   pillText: {
-    color: '#1C1917',
+    color: '#1E293B',
     fontSize: 11.5,
     fontWeight: '800',
     letterSpacing: -0.2,
   },
   pillPlus: {
-    backgroundColor: '#DE8626',
-    borderRadius: 8,
-    width: 15,
-    height: 15,
+    backgroundColor: '#F97316',
+    borderRadius: 10,
+    width: 19,
+    height: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },

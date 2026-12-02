@@ -19,6 +19,8 @@ import {
   Globe,
   Sparkles,
   CheckCircle2,
+  QrCode,
+  Bike,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
@@ -156,7 +158,19 @@ export default function SettingsHubPage() {
       href: '/settings/restaurant',
       icon: Store,
       title: 'Restaurant Profile & Taxes',
-      desc: 'Configure outlet name, address, GST rates, service charges, and store hours',
+      desc: 'Manage outlet name, logo/banner media, operational status, and GST tax rates',
+    },
+    {
+      href: '/settings/restaurant?tab=location',
+      icon: Bike,
+      title: 'GPS Location & Home Delivery',
+      desc: 'Pin outlet on interactive map, set Veg/Non-Veg filter, delivery fee, radius & COD rules',
+    },
+    {
+      href: '/tables',
+      icon: QrCode,
+      title: 'Store Profile & Table QR Codes',
+      desc: 'Download permanent Store Profile QR standee or generate table-specific dine-in QR stickers',
     },
     {
       href: '/settings/printer',
@@ -209,15 +223,15 @@ export default function SettingsHubPage() {
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-[#DE8626]">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
                   {isSuperAdmin ? <Crown className="h-5 w-5" /> : <Settings className="h-5 w-5" />}
                 </div>
                 <div>
-                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
+                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                     {isSuperAdmin ? 'SuperAdmin Control Hub' : 'Restaurant Settings'}
                   </h1>
-                  <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                     {isSuperAdmin
                       ? 'Platform master controls, multi-tenant governance, and root administration'
                       : 'Manage outlet profile, billing hardware, bank accounts, and subscription tiers'}
@@ -232,7 +246,7 @@ export default function SettingsHubPage() {
                   logout();
                   router.replace('/login');
                 }}
-                className="flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors"
+                className="flex items-center gap-1.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-xs font-bold text-[#DC2626] hover:bg-red-100 transition-colors"
               >
                 <LogOut className="h-4 w-4" />
                 <span>Sign Out of SuperAdmin</span>
@@ -240,19 +254,19 @@ export default function SettingsHubPage() {
             )}
           </div>
 
-          {/* SUPERADMIN VIEW (Direct parity with F:\Menza renderSettingsHub) */}
+          {/* SUPERADMIN VIEW */}
           {isSuperAdmin ? (
             <div className="space-y-6">
               {/* Master Profile Hero Card */}
-              <div className="relative overflow-hidden rounded-3xl border border-amber-900/30 bg-gradient-to-br from-[#2D2319] via-[#3D2F20] to-[#1F1811] p-6 text-white shadow-xl">
+              <div className="relative overflow-hidden rounded-2xl border border-[#087A50]/40 bg-gradient-to-br from-[#063D30] via-[#075240] to-[#052E24] p-6 text-white shadow-xl">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-4">
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#FEA619]/20 text-[#FEA619] ring-2 ring-[#FEA619]/40 shadow-inner">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#E87916]/20 text-[#FF9F43] ring-2 ring-[#E87916]/40 shadow-inner">
                       <Crown className="h-7 w-7" />
                     </div>
                     <div>
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="rounded-full bg-[#FEA619]/20 border border-[#FEA619]/40 px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#FEA619] tracking-wider">
+                        <span className="rounded-full bg-[#E87916]/20 border border-[#E87916]/40 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-[#FF9F43] tracking-wider">
                           SUPERADMIN MASTER
                         </span>
                         <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-400">
@@ -263,23 +277,23 @@ export default function SettingsHubPage() {
                       <h2 className="text-xl font-black text-white">
                         {user?.name || 'Platform Administrator'}
                       </h2>
-                      <p className="text-xs text-amber-200/70">
+                      <p className="text-xs text-white/70 tabular-nums">
                         {user?.mobile ? `+91 ${user.mobile}` : 'Platform Root Administrator'}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4 sm:border-l sm:border-amber-400/20 sm:pl-6">
+                  <div className="flex items-center gap-4 sm:border-l sm:border-white/15 sm:pl-6 tabular-nums">
                     <div>
-                      <span className="text-[10px] font-bold text-amber-200/60 uppercase">Outlets</span>
+                      <span className="text-[10px] font-bold text-white/60 uppercase">Outlets</span>
                       <p className="text-xl font-extrabold text-white">{totalStores}</p>
                       <span className="text-[10px] text-emerald-400">Active Stores</span>
                     </div>
-                    <div className="h-8 w-px bg-amber-400/20" />
+                    <div className="h-8 w-px bg-white/15" />
                     <div>
-                      <span className="text-[10px] font-bold text-amber-200/60 uppercase">SaaS MRR</span>
+                      <span className="text-[10px] font-bold text-white/60 uppercase">SaaS MRR</span>
                       <p className="text-xl font-extrabold text-white">₹{mrrAmount.toLocaleString('en-IN')}</p>
-                      <span className="text-[10px] text-amber-300">Recurring Rev</span>
+                      <span className="text-[10px] text-[#FF9F43]">Recurring Rev</span>
                     </div>
                   </div>
                 </div>
@@ -287,7 +301,7 @@ export default function SettingsHubPage() {
 
               {/* Platform Master Actions Grid */}
               <div>
-                <h3 className="text-xs font-extrabold tracking-wider text-[#667085] dark:text-[#94A3B8] uppercase mb-3">
+                <h3 className="text-xs font-extrabold tracking-wider text-[#64748B] dark:text-[#94A3B8] uppercase mb-3">
                   Platform Operations & Master Controls
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -297,19 +311,19 @@ export default function SettingsHubPage() {
                       <Link
                         key={item.href}
                         href={item.href}
-                        className="group cursor-pointer flex items-start gap-4 rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-xs hover:border-[#DE8626] hover:shadow-lg transition-all block"
+                        className="group cursor-pointer flex items-start gap-4 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card hover:border-[#E87916] hover:shadow-card-hover transition-all block"
                       >
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-500/10 text-[#DE8626] group-hover:scale-105 transition-transform">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916] group-hover:scale-105 transition-transform">
                           <Icon className="h-6 w-6" />
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between">
-                            <h4 className="text-sm font-extrabold text-[#1E2930] dark:text-[#F3F4F6] group-hover:text-[#DE8626] transition-colors">
+                            <h4 className="text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC] group-hover:text-[#E87916] transition-colors">
                               {item.title}
                             </h4>
-                            <ChevronRight className="h-4 w-4 text-[#667085] group-hover:translate-x-0.5 group-hover:text-[#DE8626] transition-transform" />
+                            <ChevronRight className="h-4 w-4 text-[#64748B] group-hover:translate-x-0.5 group-hover:text-[#E87916] transition-transform" />
                           </div>
-                          <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1 line-clamp-2">
+                          <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1 line-clamp-2">
                             {item.desc}
                           </p>
                           <div className="mt-2.5">
@@ -333,19 +347,19 @@ export default function SettingsHubPage() {
                   <div
                     key={item.href}
                     onClick={() => router.push(item.href)}
-                    className="group cursor-pointer flex items-start gap-4 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-xs hover:border-[#DE8626] hover:shadow-md transition-all"
+                    className="group cursor-pointer flex items-start gap-4 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card hover:border-[#E87916] hover:shadow-card-hover transition-all"
                   >
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-[#DE8626] group-hover:scale-105 transition-transform">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916] group-hover:scale-105 transition-transform">
                       <Icon className="h-5 w-5" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6] group-hover:text-[#DE8626] transition-colors">
+                        <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC] group-hover:text-[#E87916] transition-colors">
                           {item.title}
                         </h3>
-                        <ChevronRight className="h-4 w-4 text-[#667085] group-hover:translate-x-0.5 transition-transform" />
+                        <ChevronRight className="h-4 w-4 text-[#64748B] group-hover:translate-x-0.5 group-hover:text-[#E87916] transition-transform" />
                       </div>
-                      <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1 line-clamp-2">
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1 line-clamp-2">
                         {item.desc}
                       </p>
                     </div>

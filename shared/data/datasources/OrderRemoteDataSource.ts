@@ -31,157 +31,6 @@ export class OrderRemoteDataSource {
     };
   }
 
-  /** Heuristic station detection matching backend and KDS */
-  private detectStation(name: string, category?: string): string {
-    const s = `${name} ${category || ''}`.toLowerCase();
-    if (
-      s.includes('grill') ||
-      s.includes('tandoor') ||
-      s.includes('tikka') ||
-      s.includes('kebab') ||
-      s.includes('kabab') ||
-      s.includes('naan') ||
-      s.includes('roti') ||
-      s.includes('paratha') ||
-      s.includes('kulcha') ||
-      s.includes('bread') ||
-      s.includes('pizza') ||
-      s.includes('burger') ||
-      s.includes('sandwich') ||
-      s.includes('toast') ||
-      s.includes('bbq') ||
-      s.includes('barbeque') ||
-      s.includes('steak') ||
-      s.includes('sizzler') ||
-      s.includes('shawarma')
-    ) {
-      return 'GRILL';
-    }
-    if (
-      s.includes('curry') ||
-      s.includes('gravy') ||
-      s.includes('makhani') ||
-      s.includes('korma') ||
-      s.includes('masala') ||
-      s.includes('paneer') ||
-      s.includes('dal') ||
-      s.includes('daal') ||
-      s.includes('biryani') ||
-      s.includes('rice') ||
-      s.includes('pulao') ||
-      s.includes('jeera rice') ||
-      s.includes('kofta') ||
-      s.includes('handi') ||
-      s.includes('kadai') ||
-      s.includes('kadhai') ||
-      s.includes('butter chicken')
-    ) {
-      return 'CURRY';
-    }
-    if (
-      s.includes('chinese') ||
-      s.includes('wok') ||
-      s.includes('noodle') ||
-      s.includes('noodles') ||
-      s.includes('chowmein') ||
-      s.includes('manchurian') ||
-      s.includes('fried rice') ||
-      s.includes('schezwan') ||
-      s.includes('chilli') ||
-      s.includes('momos') ||
-      s.includes('dim sum') ||
-      s.includes('dimsum') ||
-      s.includes('soup') ||
-      s.includes('spring roll') ||
-      s.includes('hakka') ||
-      s.includes('ramen')
-    ) {
-      return 'CHINESE';
-    }
-    if (
-      s.includes('beverage') ||
-      s.includes('bar') ||
-      s.includes('drink') ||
-      s.includes('coffee') ||
-      s.includes('tea') ||
-      s.includes('chai') ||
-      s.includes('mojito') ||
-      s.includes('shake') ||
-      s.includes('smoothie') ||
-      s.includes('mocktail') ||
-      s.includes('cocktail') ||
-      s.includes('juice') ||
-      s.includes('soda') ||
-      s.includes('cold drink') ||
-      s.includes('lassi') ||
-      s.includes('water') ||
-      s.includes('beer') ||
-      s.includes('wine')
-    ) {
-      return 'BAR';
-    }
-    if (
-      s.includes('dessert') ||
-      s.includes('sweet') ||
-      s.includes('ice cream') ||
-      s.includes('icecream') ||
-      s.includes('cake') ||
-      s.includes('pastry') ||
-      s.includes('brownie') ||
-      s.includes('halwa') ||
-      s.includes('gulab jamun') ||
-      s.includes('jamun') ||
-      s.includes('rasgulla') ||
-      s.includes('kulfi') ||
-      s.includes('pudding') ||
-      s.includes('sundae') ||
-      s.includes('waffle')
-    ) {
-      return 'DESSERT';
-    }
-    if (
-      s.includes('starter') ||
-      s.includes('appetizer') ||
-      s.includes('snack') ||
-      s.includes('pakoda') ||
-      s.includes('pakora') ||
-      s.includes('samosa') ||
-      s.includes('cutlet') ||
-      s.includes('finger') ||
-      s.includes('fries') ||
-      s.includes('crispy') ||
-      s.includes('chaat') ||
-      s.includes('nachos') ||
-      s.includes('wings') ||
-      s.includes('papad') ||
-      s.includes('salad') ||
-      s.includes('roll')
-    ) {
-      return 'STARTERS';
-    }
-    return 'MAIN';
-  }
-
-  private resolveStationMeta(stationCode: string): { name: string; color: string; icon: string } {
-    switch (stationCode.toUpperCase()) {
-      case 'GRILL':
-        return { name: 'Grill & Tandoor', color: '#EF4444', icon: 'flame' };
-      case 'CURRY':
-        return { name: 'Main Curry & Gravy', color: '#F59E0B', icon: 'soup' };
-      case 'CHINESE':
-        return { name: 'Chinese & Wok', color: '#8B5CF6', icon: 'sparkles' };
-      case 'BAR':
-        return { name: 'Beverages & Bar', color: '#06B6D4', icon: 'coffee' };
-      case 'DESSERT':
-        return { name: 'Desserts & Bakery', color: '#EC4899', icon: 'cake' };
-      case 'STARTERS':
-        return { name: 'Starters & Snacks', color: '#10B981', icon: 'zap' };
-      case 'MAIN':
-      default:
-        return { name: 'Main Kitchen', color: '#DE8626', icon: 'utensils' };
-    }
-  }
-
   /** Helper to robustly extract order items from various backend payload structures */
   private parseOrderItems(rawList: any): OrderItem[] {
     const list = Array.isArray(rawList)
@@ -274,30 +123,16 @@ export class OrderRemoteDataSource {
       const resolvedUnitPrice = unitPrice > 0 ? unitPrice : (totalPrice > 0 && quantity > 0 ? Number((totalPrice / quantity).toFixed(2)) : 0);
       const resolvedTotalPrice = totalPrice > 0 ? totalPrice : Number((quantity * resolvedUnitPrice).toFixed(2));
 
-      // Station parsing and heuristic routing
+      // Station parsing: only use real assigned station from backend data
       const rawStationCode = it.stationCode ?? it.StationCode ?? it.station ?? it.Station;
       const rawStationName = it.stationName ?? it.StationName;
       const rawStationBadge = it.stationBadgeColor ?? it.StationBadgeColor;
       const rawStationIcon = it.stationIcon ?? it.StationIcon;
-      const categoryName = it.categoryName ?? it.CategoryName ?? it.category ?? it.Category ?? '';
 
-      const detected = this.detectStation(name, String(categoryName));
-      const isGeneric =
-        !rawStationCode ||
-        String(rawStationCode).toUpperCase() === 'MAIN' ||
-        String(rawStationName || '').toLowerCase() === 'main kitchen';
-
-      const stationCode =
-        isGeneric && detected !== 'MAIN'
-          ? detected
-          : rawStationCode
-          ? String(rawStationCode).toUpperCase()
-          : detected;
-
-      const defaultMeta = this.resolveStationMeta(stationCode);
-      const stationName = rawStationName && !isGeneric ? String(rawStationName).trim() : defaultMeta.name;
-      const stationBadgeColor = rawStationBadge && !isGeneric ? String(rawStationBadge) : defaultMeta.color;
-      const stationIcon = rawStationIcon && !isGeneric ? String(rawStationIcon) : defaultMeta.icon;
+      const stationCode = rawStationCode ? String(rawStationCode).toUpperCase().trim() : undefined;
+      const stationName = rawStationName ? String(rawStationName).trim() : undefined;
+      const stationBadgeColor = rawStationBadge ? String(rawStationBadge).trim() : undefined;
+      const stationIcon = rawStationIcon ? String(rawStationIcon).trim() : undefined;
 
       return {
         itemId: Number(it.itemId ?? it.ItemId ?? it.id ?? it.Id ?? 0),
@@ -431,6 +266,7 @@ export class OrderRemoteDataSource {
           contactPhone: item.contactPhone ?? item.ContactPhone ?? item.contactNumber ?? item.ContactNumber ?? undefined,
           logoUrl: item.logoUrl ?? item.LogoUrl ?? undefined,
           imageUrl: item.imageUrl ?? item.ImageUrl ?? undefined,
+          ...this.mapDeliveryFields(item),
           items: parsedItems,
         };
       });
@@ -525,6 +361,7 @@ export class OrderRemoteDataSource {
           pickupToken: item.pickupToken ?? item.PickupToken ?? (item.tokenNumber ? String(item.tokenNumber) : (item.TokenNumber ? String(item.TokenNumber) : undefined)),
           tokenNumber: item.tokenNumber ?? item.TokenNumber ?? item.token ?? item.Token ?? undefined,
           gstNumber: item.gstNumber ?? item.GstNumber ?? item.gstin ?? item.Gstin ?? undefined,
+          ...this.mapDeliveryFields(item),
           items: parsedItems,
         };
       });
@@ -597,6 +434,7 @@ export class OrderRemoteDataSource {
         createdAt: String(raw.createdDateUtc ?? raw.CreatedDateUtc ?? raw.createdAt ?? new Date().toISOString()),
         pickupToken: raw.pickupToken ?? raw.PickupToken ?? (raw.tokenNumber ? String(raw.tokenNumber) : (raw.TokenNumber ? String(raw.TokenNumber) : undefined)),
         tokenNumber: raw.tokenNumber ?? raw.TokenNumber ?? raw.token ?? raw.Token ?? undefined,
+        ...this.mapDeliveryFields(raw),
         items: parsedItems,
       };
     } catch {
@@ -667,6 +505,7 @@ export class OrderRemoteDataSource {
       contactPhone: raw?.contactPhone ?? raw?.ContactPhone ?? raw?.contactNumber ?? raw?.ContactNumber ?? undefined,
       logoUrl: raw?.logoUrl ?? raw?.LogoUrl ?? undefined,
       imageUrl: raw?.imageUrl ?? raw?.ImageUrl ?? undefined,
+      ...this.mapDeliveryFields(raw),
       items: this.parseOrderItems(raw?.items ?? raw?.Items ?? raw?.orderDetails ?? raw?.OrderDetails ?? raw?.orderItems ?? raw?.OrderItems ?? raw?.itemsList ?? raw?.details ?? raw?.data),
     };
   }
@@ -676,8 +515,13 @@ export class OrderRemoteDataSource {
       restaurantId: (order as any).restaurantId ?? (order as any).rId,
       name: (order as any).name || (order as any).customerName || 'Walk-in Customer',
       mobileNumber: order.mobileNumber || '',
-      remarks: (order as any).remarks || '',
-      isHomeDelivery: (order as any).isHomeDelivery || false,
+      remarks: (order as any).remarks || (order as any).deliveryInstructions || '',
+      deliveryAddress: (order as any).deliveryAddress || (order as any).address || undefined,
+      deliveryInstructions: (order as any).deliveryInstructions || undefined,
+      deliveryFee: (order as any).deliveryFee ?? undefined,
+      customerLatitude: (order as any).customerLatitude ?? undefined,
+      customerLongitude: (order as any).customerLongitude ?? undefined,
+      isHomeDelivery: (order as any).isHomeDelivery || Number(order.orderTypeId) === 3,
       orderTypeId: order.orderTypeId || 1,
       tableId: order.tableId || null,
       tableNumber: (order as any).tableNumber || undefined,
@@ -696,10 +540,105 @@ export class OrderRemoteDataSource {
       sgst: (order as any).sgst || 0,
       totalAmount: order.totalAmount || 0,
       items: (order as any).items || [],
+      offlineReferenceId: (order as any).offlineReferenceId || undefined,
+      originalCreatedAtUtc: (order as any).originalCreatedAtUtc || undefined,
+      isOfflineSync: (order as any).isOfflineSync || false,
     };
 
     const response = await apiClient.post('/Order/PlaceOrder', payload);
     return response.data?.orderId || response.data?.id || 0;
+  }
+
+  async batchSyncOrders(restaurantId: number, orders: PlaceOrderRequest[]): Promise<any> {
+    const payload = {
+      restaurantId,
+      orders,
+    };
+    const response = await apiClient.post('/Order/BatchSync', payload, {
+      headers: {
+        'X-Menza-Client': 'Menza-POS-App',
+      },
+    });
+    return response.data;
+  }
+
+  private mapDeliveryFields(raw: any) {
+    if (!raw) return {};
+    const orderTypeId = Number(raw.orderTypeId ?? raw.OrderTypeId ?? 1);
+    const rawTypeName = String(raw.orderTypeName ?? raw.OrderTypeName ?? '');
+    const isDelivery =
+      Boolean(raw.isHomeDelivery ?? raw.IsHomeDelivery) ||
+      orderTypeId === 3 ||
+      rawTypeName.toLowerCase().includes('delivery');
+    const addrObj =
+      raw.deliveryAddressObj ??
+      raw.DeliveryAddressObj ??
+      raw.deliveryAddressDetail ??
+      (typeof raw.deliveryAddress === 'object' ? raw.deliveryAddress : null);
+
+    const deliveryAddress =
+      (typeof raw.deliveryAddress === 'string' ? raw.deliveryAddress : undefined) ??
+      raw.DeliveryAddress ??
+      addrObj?.fullAddress ??
+      addrObj?.FullAddress ??
+      (isDelivery ? (raw.address ?? raw.Address) : undefined) ??
+      undefined;
+
+    const deliveryHouseFlatFloor =
+      raw.deliveryHouseFlatFloor ??
+      raw.DeliveryHouseFlatFloor ??
+      raw.houseFlatFloor ??
+      addrObj?.houseFlatFloor ??
+      addrObj?.HouseFlatFloor ??
+      undefined;
+
+    const deliveryLandmark =
+      raw.deliveryLandmark ??
+      raw.DeliveryLandmark ??
+      raw.landmark ??
+      addrObj?.landmark ??
+      addrObj?.Landmark ??
+      undefined;
+
+    const customerLatitudeRaw =
+      raw.customerLatitude ?? raw.CustomerLatitude ?? raw.deliveryLat ?? addrObj?.latitude ?? addrObj?.Latitude;
+    const customerLongitudeRaw =
+      raw.customerLongitude ?? raw.CustomerLongitude ?? raw.deliveryLng ?? addrObj?.longitude ?? addrObj?.Longitude;
+    const customerLatitude =
+      customerLatitudeRaw != null && Number.isFinite(Number(customerLatitudeRaw))
+        ? Number(customerLatitudeRaw)
+        : undefined;
+    const customerLongitude =
+      customerLongitudeRaw != null && Number.isFinite(Number(customerLongitudeRaw))
+        ? Number(customerLongitudeRaw)
+        : undefined;
+
+    return {
+      isDeliveryOrder: isDelivery,
+      deliveryAddress: deliveryAddress ? String(deliveryAddress) : undefined,
+      deliveryHouseFlatFloor: deliveryHouseFlatFloor ? String(deliveryHouseFlatFloor) : undefined,
+      deliveryLandmark: deliveryLandmark ? String(deliveryLandmark) : undefined,
+      deliveryInstructions:
+        raw.deliveryInstructions ?? raw.DeliveryInstructions ?? raw.remarks ?? raw.Remarks ?? undefined,
+      customerLatitude,
+      customerLongitude,
+      deliveryFee:
+        raw.deliveryFee != null || raw.DeliveryFee != null
+          ? Number(raw.deliveryFee ?? raw.DeliveryFee ?? 0)
+          : undefined,
+      deliveryGstAmount:
+        raw.deliveryGstAmount != null || raw.DeliveryGstAmount != null
+          ? Number(raw.deliveryGstAmount ?? raw.DeliveryGstAmount ?? 0)
+          : undefined,
+      platformFee:
+        raw.platformFee != null || raw.PlatformFee != null
+          ? Number(raw.platformFee ?? raw.PlatformFee ?? 0)
+          : undefined,
+      deliveryDistanceKm:
+        raw.deliveryDistanceKm != null || raw.DeliveryDistanceKm != null
+          ? Number(raw.deliveryDistanceKm ?? raw.DeliveryDistanceKm ?? 0)
+          : undefined,
+    };
   }
 
   async addItemToOrder(orderId: number, itemId: number, quantity: number): Promise<boolean> {
@@ -798,9 +737,9 @@ export class OrderRemoteDataSource {
   async getActiveOrderTypes(restaurantId: number): Promise<ActiveOrderType[]> {
     if (!restaurantId || restaurantId <= 0) {
       return [
-        { id: 4, code: 'COUNTER', typeName: 'Counter', configKey: 'IsCounterOrderingEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 1 },
-        { id: 1, code: 'DINE_IN', typeName: 'Dine-in', configKey: 'IsTableOrderingEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 2 },
-        { id: 2, code: 'TAKEAWAY', typeName: 'Takeaway', configKey: 'IsSelfPickupEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 3 },
+        { id: 1, code: 'DINE_IN', typeName: 'Dine-in', configKey: 'IsTableOrderingEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 1 },
+        { id: 2, code: 'TAKEAWAY', typeName: 'Takeaway', configKey: 'IsSelfPickupEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 2 },
+        { id: 3, code: 'DELIVERY', typeName: 'Delivery', configKey: 'IsDeliveryEnabled', isAllowedByPlan: true, isEnabledByStore: false, isActive: false, displayOrder: 3 },
       ];
     }
     try {

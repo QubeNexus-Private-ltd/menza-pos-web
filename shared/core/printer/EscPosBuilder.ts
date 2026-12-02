@@ -57,6 +57,12 @@ export interface ReceiptData {
   upiId?: string;
   upiPayeeName?: string;
   showUpiQr?: boolean;
+  deliveryAddress?: string;
+  deliveryInstructions?: string;
+  deliveryFee?: number;
+  deliveryGstAmount?: number;
+  platformFee?: number;
+  isCod?: boolean;
 }
 
 export type PaperWidth = '58mm' | '80mm';
@@ -443,6 +449,15 @@ export class EscPosBuilder {
     if (data.customerPhone) {
       builder.twoColumns('Phone:', data.customerPhone);
     }
+    if (data.deliveryAddress && data.deliveryAddress.trim().length > 0) {
+      builder.bold(true);
+      builder.textLine('DELIVER TO:');
+      builder.bold(false);
+      builder.textLine(data.deliveryAddress.trim());
+    }
+    if (data.deliveryInstructions && data.deliveryInstructions.trim().length > 0) {
+      builder.textLine(`Delivery Note: ${data.deliveryInstructions.trim()}`);
+    }
 
     builder.separator('-');
 
@@ -541,6 +556,23 @@ export class EscPosBuilder {
       builder.separator('-');
     }
 
+    if (
+      (data.deliveryFee && Number(data.deliveryFee) > 0) ||
+      (data.deliveryGstAmount && Number(data.deliveryGstAmount) > 0) ||
+      (data.platformFee && Number(data.platformFee) > 0)
+    ) {
+      if (data.deliveryFee && Number(data.deliveryFee) > 0) {
+        builder.twoColumns('Delivery Fee:', `Rs ${Number(data.deliveryFee).toFixed(2)}`);
+      }
+      if (data.deliveryGstAmount && Number(data.deliveryGstAmount) > 0) {
+        builder.twoColumns('Delivery GST:', `Rs ${Number(data.deliveryGstAmount).toFixed(2)}`);
+      }
+      if (data.platformFee && Number(data.platformFee) > 0) {
+        builder.twoColumns('Platform Fee:', `Rs ${Number(data.platformFee).toFixed(2)}`);
+      }
+      builder.separator('-');
+    }
+
     // 6. Grand Total (Large & Bold)
     builder.bold(true);
     builder.textSize('double-height');
@@ -557,15 +589,27 @@ export class EscPosBuilder {
 
     // 7. Summary Details
     builder.twoColumns('Total Items:', `${totalItemsCount} Qty`);
-    if (data.paymentMode) {
+    if (data.isCod) {
+      builder.bold(true);
+      builder.twoColumns('Payment:', `COD - COLLECT Rs ${grandTotalNum.toFixed(2)}`, true);
+      builder.bold(false);
+    } else if (data.paymentMode) {
       builder.twoColumns('Payment Mode:', data.paymentMode.toUpperCase());
     }
     if (data.tenderedAmount !== undefined && Number(data.tenderedAmount) > 0) {
-      builder.twoColumns('Cash Tendered:', `Rs ${(Number(data.tenderedAmount) || 0).toFixed(2)}`);
-      if (data.changeAmount !== undefined && Number(data.changeAmount) >= 0) {
+      const tenderedNum = Number(data.tenderedAmount) || 0;
+      if (tenderedNum < grandTotalNum) {
+        builder.twoColumns('Advance Paid (UPI):', `Rs ${tenderedNum.toFixed(2)}`);
         builder.bold(true);
-        builder.twoColumns('Change Returned:', `Rs ${(Number(data.changeAmount) || 0).toFixed(2)}`);
+        builder.twoColumns('Balance Cash Due:', `Rs ${(grandTotalNum - tenderedNum).toFixed(2)}`);
         builder.bold(false);
+      } else {
+        builder.twoColumns('Cash Tendered:', `Rs ${tenderedNum.toFixed(2)}`);
+        if (data.changeAmount !== undefined && Number(data.changeAmount) >= 0) {
+          builder.bold(true);
+          builder.twoColumns('Change Returned:', `Rs ${(Number(data.changeAmount) || 0).toFixed(2)}`);
+          builder.bold(false);
+        }
       }
     }
 
@@ -665,6 +709,18 @@ export class EscPosBuilder {
     if (data.customerName && data.customerName !== 'Walk-in Customer') {
       builder.twoColumns('Guest:', data.customerName);
     }
+    if (data.customerPhone && data.orderType?.toLowerCase().includes('delivery')) {
+      builder.twoColumns('Phone:', data.customerPhone);
+    }
+    if (data.deliveryAddress && data.deliveryAddress.trim().length > 0) {
+      builder.bold(true);
+      builder.textLine('DELIVER TO:');
+      builder.bold(false);
+      builder.textLine(data.deliveryAddress.trim());
+    }
+    if (data.deliveryInstructions && data.deliveryInstructions.trim().length > 0) {
+      builder.textLine(`Note: ${data.deliveryInstructions.trim()}`);
+    }
 
     builder.separator('-');
 
@@ -746,6 +802,18 @@ export class EscPosBuilder {
     builder.bold(false);
     builder.separator('=');
 
+    if (data.tenderedAmount !== undefined && Number(data.tenderedAmount) > 0) {
+      const advanceNum = Number(data.tenderedAmount) || 0;
+      const totalNum = Number(data.grandTotal ?? (data as any).totalAmount ?? 0);
+      if (advanceNum < totalNum) {
+        builder.bold(true);
+        builder.twoColumns('Advance Paid (UPI):', `Rs ${advanceNum.toFixed(2)}`);
+        builder.twoColumns('Balance Due (Cash):', `Rs ${(totalNum - advanceNum).toFixed(2)}`);
+        builder.bold(false);
+        builder.separator('-');
+      }
+    }
+
     builder.finish();
     return builder.getBytes();
   }
@@ -786,6 +854,15 @@ export class EscPosBuilder {
     if (data.customerName && data.customerName !== 'Walk-in Customer') {
       out += padRow('Customer:', data.customerName) + '\n';
     }
+    if (data.customerPhone) {
+      out += padRow('Phone:', data.customerPhone) + '\n';
+    }
+    if (data.deliveryAddress && data.deliveryAddress.trim().length > 0) {
+      out += `DELIVER TO: ${data.deliveryAddress.trim()}\n`;
+    }
+    if (data.deliveryInstructions && data.deliveryInstructions.trim().length > 0) {
+      out += `Delivery Note: ${data.deliveryInstructions.trim()}\n`;
+    }
     out += `${dash}\n`;
     out += padRow('ITEM', 'QTY  TOTAL') + '\n';
     out += `${dash}\n`;
@@ -820,13 +897,25 @@ export class EscPosBuilder {
       out += `${dash}\n`;
     }
 
+    if (data.deliveryFee && Number(data.deliveryFee) > 0) {
+      out += padRow('Delivery Fee:', `Rs ${Number(data.deliveryFee).toFixed(2)}`) + '\n';
+    }
+    if (data.deliveryGstAmount && Number(data.deliveryGstAmount) > 0) {
+      out += padRow('Delivery GST:', `Rs ${Number(data.deliveryGstAmount).toFixed(2)}`) + '\n';
+    }
+    if (data.platformFee && Number(data.platformFee) > 0) {
+      out += padRow('Platform Fee:', `Rs ${Number(data.platformFee).toFixed(2)}`) + '\n';
+    }
+
     out += padRow('GRAND TOTAL:', `Rs ${data.grandTotal.toFixed(2)}`) + '\n';
     if (!hasGst) {
       out += padRow('', '(incl. of all taxes)') + '\n';
     }
     out += `${sep}\n`;
     out += padRow('Total Items:', `${totalQty} Qty`) + '\n';
-    if (data.paymentMode) {
+    if (data.isCod) {
+      out += padRow('PAYMENT:', `COD COLLECT Rs ${data.grandTotal.toFixed(2)}`) + '\n';
+    } else if (data.paymentMode) {
       out += padRow('Payment Mode:', data.paymentMode.toUpperCase()) + '\n';
     }
     if (data.tenderedAmount !== undefined && data.tenderedAmount > 0) {
@@ -867,6 +956,12 @@ export class EscPosBuilder {
     if (sourceDisplay) out += padRow('Source:', sourceDisplay) + '\n';
     if (data.customerName && data.customerName !== 'Walk-in Customer') {
       out += padRow('Guest:', data.customerName) + '\n';
+    }
+    if (data.deliveryAddress && data.deliveryAddress.trim().length > 0) {
+      out += `DELIVER TO: ${data.deliveryAddress.trim()}\n`;
+    }
+    if (data.deliveryInstructions && data.deliveryInstructions.trim().length > 0) {
+      out += `Note: ${data.deliveryInstructions.trim()}\n`;
     }
     out += `${dash}\n`;
     out += padRow('ITEM', 'QTY') + '\n';
@@ -948,5 +1043,54 @@ export class EscPosBuilder {
     };
 
     return EscPosBuilder.buildKot(testData, paperWidth);
+  }
+
+  /** Format a compact Table QR Sticker for 58mm/80mm thermal printers */
+  static buildTableQrSticker(params: {
+    restaurantName: string;
+    tableNumber: string | number;
+    sectionName?: string;
+    qrUrl: string;
+    isRolling?: boolean;
+    logoBitmap?: { widthBytes: number; heightDots: number; bytes: number[] };
+  }, paperWidth: PaperWidth = '58mm'): number[] {
+    const builder = new EscPosBuilder(paperWidth);
+
+    // Dynamic Store Logo
+    if (params.logoBitmap && params.logoBitmap.bytes && params.logoBitmap.bytes.length > 0) {
+      builder.printBitmap(params.logoBitmap.widthBytes, params.logoBitmap.heightDots, params.logoBitmap.bytes);
+    }
+
+    builder.align('center');
+    builder.bold(true);
+    builder.textSize('normal');
+    builder.textLine(params.restaurantName.trim());
+    builder.separator('=');
+
+    builder.textSize('double-both');
+    builder.textLine(`TABLE #${params.tableNumber}`);
+    builder.textSize('normal');
+
+    if (params.sectionName && params.sectionName.trim()) {
+      builder.textLine(`[ ${params.sectionName.trim().toUpperCase()} ]`);
+    }
+
+    builder.feed(1);
+    builder.qrCode(params.qrUrl, paperWidth === '80mm' ? 8 : 6);
+    builder.feed(1);
+
+    builder.bold(true);
+    builder.textLine('SCAN TO VIEW MENU & ORDER');
+    builder.bold(false);
+    builder.textSize('normal');
+    if (params.isRolling) {
+      builder.textLine('Dynamic QR - Claim window active');
+    } else {
+      builder.textLine('Contactless Dining * Menza POS');
+    }
+
+    builder.feed(2);
+    builder.cut();
+    return builder.getBytes();
   }
 }

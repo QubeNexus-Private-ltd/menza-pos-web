@@ -21,9 +21,15 @@ import {
   ChevronDown,
   Sparkles,
   UtensilsCrossed,
+  LocateFixed,
+  Bike,
+  Map as MapIcon,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
+import { TableSkeleton } from '@/components/common/Skeleton';
+import { MapLocationPickerModal } from '@/components/common/MapLocationPickerModal';
+import { parseCoordinatesFromInput, isValidCoordinates, formatCoordInput } from '@shared/domain/utils/locationUtils';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { SuperAdminRemoteDataSource } from '@shared/data/datasources/SuperAdminRemoteDataSource';
 import { SuperAdminRepositoryImpl } from '@shared/data/repositories/SuperAdminRepositoryImpl';
@@ -128,6 +134,23 @@ export default function SuperAdminDirectoryPage() {
   const [editGstNumber, setEditGstNumber] = useState('');
   const [editCgstRate, setEditCgstRate] = useState('2.5');
   const [editSgstRate, setEditSgstRate] = useState('2.5');
+
+  // Edit Location & Home Delivery Fields
+  const [editLatInput, setEditLatInput] = useState('');
+  const [editLngInput, setEditLngInput] = useState('');
+  const [editMapLinkInput, setEditMapLinkInput] = useState('');
+  const [editDetectingGps, setEditDetectingGps] = useState(false);
+  const [editMapPickerOpen, setEditMapPickerOpen] = useState(false);
+  const [editDeliveryEnabled, setEditDeliveryEnabled] = useState(false);
+  const [editDietaryType, setEditDietaryType] = useState<'PURE_VEG' | 'NON_VEG' | 'BOTH'>('BOTH');
+  const [editCuisines, setEditCuisines] = useState('');
+  const [editAvgPrepTime, setEditAvgPrepTime] = useState('25');
+  const [editDeliveryRadius, setEditDeliveryRadius] = useState('5');
+  const [editDeliveryFee, setEditDeliveryFee] = useState('30');
+  const [editFreeDeliveryAbove, setEditFreeDeliveryAbove] = useState('');
+  const [editMinDeliveryOrder, setEditMinDeliveryOrder] = useState('0');
+  const [editIsPaymentRequiredForDelivery, setEditIsPaymentRequiredForDelivery] = useState(true);
+  const [editAllowCashOnDelivery, setEditAllowCashOnDelivery] = useState(false);
 
   // State Picker & URL Preset Picker inside Edit Modal
   const [states, setStates] = useState<StateMaster[]>(FULL_STATE_MASTER_LIST);
@@ -266,12 +289,30 @@ export default function SuperAdminDirectoryPage() {
     setEditGstNumber('');
     setEditCgstRate('2.5');
     setEditSgstRate('2.5');
+    setEditLatInput('');
+    setEditLngInput('');
+    setEditMapLinkInput('');
+    setEditDeliveryEnabled(false);
+    setEditDietaryType('BOTH');
+    setEditCuisines('');
+    setEditAvgPrepTime('25');
+    setEditDeliveryRadius('5');
+    setEditDeliveryFee('30');
+    setEditFreeDeliveryAbove('');
+    setEditMinDeliveryOrder('0');
+    setEditIsPaymentRequiredForDelivery(true);
+    setEditAllowCashOnDelivery(false);
     setEditModalOpen(true);
 
     try {
       setEditLoading(true);
-      const cfg = await configDataSource.getConfig(store.restaurantId);
-      if (cfg) {
+      const [cfgRes, delRes] = await Promise.allSettled([
+        configDataSource.getConfig(store.restaurantId),
+        configDataSource.getDeliverySettings(store.restaurantId),
+      ]);
+
+      if (cfgRes.status === 'fulfilled' && cfgRes.value) {
+        const cfg = cfgRes.value;
         setEditName(cfg.restaurantName || store.restaurantName || '');
         setEditAddress(cfg.address || store.address || '');
         setEditCity(cfg.city || store.city || '');
@@ -290,10 +331,56 @@ export default function SuperAdminDirectoryPage() {
         setEditCgstRate(String(cfg.cgstPercentage ?? 2.5));
         setEditSgstRate(String(cfg.sgstPercentage ?? 2.5));
       }
+
+      if (delRes.status === 'fulfilled' && delRes.value) {
+        const d = delRes.value;
+        setEditLatInput(d.latitude != null ? formatCoordInput(Number(d.latitude)) : '');
+        setEditLngInput(d.longitude != null ? formatCoordInput(Number(d.longitude)) : '');
+        setEditDeliveryEnabled(Boolean(d.isDeliveryEnabled));
+        const dt = String(d.dietaryType || 'BOTH').toUpperCase();
+        setEditDietaryType(dt === 'PURE_VEG' ? 'PURE_VEG' : dt === 'NON_VEG' ? 'NON_VEG' : 'BOTH');
+        setEditCuisines(d.cuisines || '');
+        setEditAvgPrepTime(String(d.avgPrepTimeMinutes || 25));
+        setEditDeliveryRadius(String(d.deliveryRadiusKm ?? 5));
+        setEditDeliveryFee(String(d.deliveryFee ?? 30));
+        setEditFreeDeliveryAbove(d.freeDeliveryAbove != null ? String(d.freeDeliveryAbove) : '');
+        setEditMinDeliveryOrder(String(d.minDeliveryOrderAmount ?? 0));
+        setEditIsPaymentRequiredForDelivery(d.isPaymentRequiredForDelivery !== false);
+        setEditAllowCashOnDelivery(Boolean(d.allowCashOnDelivery));
+      }
     } catch (err) {
       console.warn('Failed to load store config for edit', err);
     } finally {
       setEditLoading(false);
+    }
+  };
+
+  const handleDetectEditGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      alert('Browser geolocation is unavailable. Enter Latitude & Longitude manually or use Pick on Map.');
+      return;
+    }
+    setEditDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setEditLatInput(formatCoordInput(pos.coords.latitude));
+        setEditLngInput(formatCoordInput(pos.coords.longitude));
+        setEditDetectingGps(false);
+      },
+      (err) => {
+        setEditDetectingGps(false);
+        alert(err?.message || 'Unable to detect GPS location.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handleExtractEditMapCoords = (rawText: string) => {
+    setEditMapLinkInput(rawText);
+    const parsed = parseCoordinatesFromInput(rawText);
+    if (parsed) {
+      setEditLatInput(formatCoordInput(parsed.latitude));
+      setEditLngInput(formatCoordInput(parsed.longitude));
     }
   };
 
@@ -457,6 +544,39 @@ export default function SuperAdminDirectoryPage() {
       return;
     }
 
+    const parsedLat = editLatInput.trim() ? Number(editLatInput.trim()) : undefined;
+    const parsedLng = editLngInput.trim() ? Number(editLngInput.trim()) : undefined;
+    if ((editLatInput.trim() || editLngInput.trim()) && !isValidCoordinates(parsedLat, parsedLng)) {
+      alert('Please enter valid non-zero Latitude (-90..90) and Longitude (-180..180), or clear both fields.');
+      return;
+    }
+
+    if (editDeliveryEnabled && !isValidCoordinates(parsedLat, parsedLng)) {
+      alert('Please detect GPS, pick on Map, or enter Latitude & Longitude before enabling Home Delivery.');
+      return;
+    }
+
+    const radiusKm = parseFloat(editDeliveryRadius);
+    if (!Number.isFinite(radiusKm) || radiusKm < 0.5 || radiusKm > 50) {
+      alert('Delivery radius must be between 0.5 km and 50 km.');
+      return;
+    }
+
+    const fee = parseFloat(editDeliveryFee || '0');
+    const minOrder = parseFloat(editMinDeliveryOrder || '0');
+    const freeAbove = editFreeDeliveryAbove.trim() ? parseFloat(editFreeDeliveryAbove.trim()) : null;
+    const avgPrep = parseInt(editAvgPrepTime, 10) || 25;
+
+    if (fee < 0 || minOrder < 0 || (freeAbove !== null && freeAbove < 0)) {
+      alert('Delivery fee and minimum/free threshold amounts cannot be negative.');
+      return;
+    }
+
+    if (avgPrep < 1 || avgPrep > 180) {
+      alert('Average preparation time must be between 1 and 180 minutes.');
+      return;
+    }
+
     try {
       setEditSaving(true);
       setEditSuccessMsg(null);
@@ -474,6 +594,27 @@ export default function SuperAdminDirectoryPage() {
         sgstPercentage: parseFloat(editSgstRate) || 0,
       });
 
+      const updatedDelivery = await configDataSource.updateDeliverySettings(editingStore.restaurantId, {
+        latitude: parsedLat ?? null,
+        longitude: parsedLng ?? null,
+        isDeliveryEnabled: editDeliveryEnabled,
+        isPaymentRequiredForDelivery: editIsPaymentRequiredForDelivery,
+        allowCashOnDelivery: editAllowCashOnDelivery,
+        deliveryRadiusKm: radiusKm,
+        deliveryFee: fee,
+        freeDeliveryAbove: freeAbove,
+        minDeliveryOrderAmount: minOrder,
+        dietaryType: editDietaryType,
+        cuisines: editCuisines.trim() || null,
+        avgPrepTimeMinutes: avgPrep,
+      });
+
+      if (updatedDelivery) {
+        setEditLatInput(updatedDelivery.latitude != null ? formatCoordInput(Number(updatedDelivery.latitude)) : '');
+        setEditLngInput(updatedDelivery.longitude != null ? formatCoordInput(Number(updatedDelivery.longitude)) : '');
+        setEditDeliveryEnabled(Boolean(updatedDelivery.isDeliveryEnabled));
+      }
+
       if (ok) {
         setStores((prev) =>
           prev.map((s) =>
@@ -490,7 +631,7 @@ export default function SuperAdminDirectoryPage() {
               : s
           )
         );
-        setEditSuccessMsg('Store configuration and images saved successfully!');
+        setEditSuccessMsg('Store configuration, GPS location, and delivery settings saved successfully!');
         setTimeout(() => setEditSuccessMsg(null), 4000);
       } else {
         alert('Failed to update restaurant configuration. Please try again.');
@@ -677,10 +818,7 @@ export default function SuperAdminDirectoryPage() {
           {/* Outlets Table */}
           <div className="rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] shadow-xs overflow-hidden">
             {loading ? (
-              <div className="py-24 text-center text-xs text-[#667085] flex flex-col items-center gap-2">
-                <Loader2 className="h-6 w-6 animate-spin text-[#DE8626]" />
-                <span>Loading store directory...</span>
-              </div>
+              <TableSkeleton rows={6} cols={6} />
             ) : filteredStores.length === 0 ? (
               <div className="py-24 text-center text-xs text-[#667085]">
                 No outlets found matching the search criteria. Click "Onboard New Store" to register a location.
@@ -1124,6 +1262,213 @@ export default function SuperAdminDirectoryPage() {
                         </div>
                       </div>
 
+                      {/* Section 3: Store GPS Location, Map Picker & Home Delivery */}
+                      <div className="rounded-2xl border border-amber-200 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-950/10 p-4 space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#1E2930] dark:text-[#F3F4F6] flex items-center gap-1.5">
+                              <Bike className="h-3.5 w-3.5 text-[#DE8626]" />
+                              <span>GPS Location, Discovery &amp; Delivery</span>
+                            </h4>
+                            <p className="text-[11px] text-[#667085]">
+                              Pick outlet coordinates on map or configure home delivery radius &amp; fees
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setEditMapPickerOpen(true)}
+                              className="inline-flex items-center gap-1 rounded-xl border border-[#DE8626] bg-white dark:bg-[#1B2127] px-3 py-1.5 text-[11px] font-bold text-[#DE8626] hover:bg-amber-500/10"
+                            >
+                              <MapIcon className="h-3.5 w-3.5" />
+                              <span>Pick on Map</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleDetectEditGps}
+                              disabled={editDetectingGps}
+                              className="inline-flex items-center gap-1 rounded-xl bg-[#DE8626] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#C4721C] disabled:opacity-60"
+                            >
+                              {editDetectingGps ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LocateFixed className="h-3.5 w-3.5" />}
+                              <span>{editDetectingGps ? 'Detecting...' : 'Detect GPS'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-[#667085] uppercase mb-1">
+                            Paste Google Maps Link or &ldquo;Lat, Lng&rdquo;
+                          </label>
+                          <input
+                            type="text"
+                            value={editMapLinkInput}
+                            onChange={(e) => handleExtractEditMapCoords(e.target.value)}
+                            placeholder="https://maps.google.com/?q=12.9716,77.5946  or  12.9716, 77.5946"
+                            className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block font-bold text-[#667085] uppercase mb-1">Latitude</label>
+                            <input
+                              type="text"
+                              value={editLatInput}
+                              onChange={(e) => setEditLatInput(e.target.value)}
+                              placeholder="12.971600"
+                              className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 font-mono text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold text-[#667085] uppercase mb-1">Longitude</label>
+                            <input
+                              type="text"
+                              value={editLngInput}
+                              onChange={(e) => setEditLngInput(e.target.value)}
+                              placeholder="77.594600"
+                              className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 font-mono text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block font-bold text-[#667085] uppercase mb-1">Dietary Filter</label>
+                            <div className="grid grid-cols-3 gap-1">
+                              {[
+                                { key: 'BOTH' as const, label: 'Both' },
+                                { key: 'PURE_VEG' as const, label: 'Veg' },
+                                { key: 'NON_VEG' as const, label: 'Non-Veg' },
+                              ].map((opt) => (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  onClick={() => setEditDietaryType(opt.key)}
+                                  className={`rounded-lg border px-1.5 py-2 text-[10.5px] font-bold transition-colors ${
+                                    editDietaryType === opt.key
+                                      ? 'border-[#DE8626] bg-[#DE8626] text-white'
+                                      : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] text-[#667085]'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block font-bold text-[#667085] uppercase mb-1">Cuisines</label>
+                            <input
+                              type="text"
+                              value={editCuisines}
+                              onChange={(e) => setEditCuisines(e.target.value)}
+                              placeholder="North Indian, Biryani"
+                              className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold text-[#667085] uppercase mb-1">Prep Time (min)</label>
+                            <input
+                              type="number"
+                              min="1"
+                              max="180"
+                              value={editAvgPrepTime}
+                              onChange={(e) => setEditAvgPrepTime(e.target.value)}
+                              className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                            />
+                          </div>
+                        </div>
+
+                        <label className="flex items-center justify-between rounded-xl border border-amber-200 dark:border-amber-900/40 bg-white dark:bg-[#1B2127] px-3.5 py-2.5 cursor-pointer">
+                          <div>
+                            <span className="block font-bold text-[#1E2930] dark:text-[#F3F4F6]">Enable Home Delivery</span>
+                            <span className="block text-[10.5px] text-[#667085]">Requires valid Latitude &amp; Longitude above</span>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={editDeliveryEnabled}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                const lat = editLatInput.trim() ? Number(editLatInput.trim()) : undefined;
+                                const lng = editLngInput.trim() ? Number(editLngInput.trim()) : undefined;
+                                if (!isValidCoordinates(lat, lng)) {
+                                  alert('Please detect GPS or pick coordinates on Map before enabling Home Delivery.');
+                                  return;
+                                }
+                              }
+                              setEditDeliveryEnabled(e.target.checked);
+                            }}
+                            className="h-4 w-4 accent-[#DE8626] cursor-pointer"
+                          />
+                        </label>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          <div>
+                            <label className="block font-bold text-[#667085] uppercase mb-1">Radius (km)</label>
+                            <input
+                              type="number"
+                              step="0.5"
+                              min="0.5"
+                              max="50"
+                              value={editDeliveryRadius}
+                              onChange={(e) => setEditDeliveryRadius(e.target.value)}
+                              className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold text-[#667085] uppercase mb-1">Fee (₹)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={editDeliveryFee}
+                              onChange={(e) => setEditDeliveryFee(e.target.value)}
+                              className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold text-[#667085] uppercase mb-1">Free Above (₹)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="Optional"
+                              value={editFreeDeliveryAbove}
+                              onChange={(e) => setEditFreeDeliveryAbove(e.target.value)}
+                              className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold text-[#667085] uppercase mb-1">Min Order (₹)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={editMinDeliveryOrder}
+                              onChange={(e) => setEditMinDeliveryOrder(e.target.value)}
+                              className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <label className="flex items-center justify-between rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 cursor-pointer">
+                            <span className="font-semibold text-[#1E2930] dark:text-[#F3F4F6]">Require Prepaid Online</span>
+                            <input
+                              type="checkbox"
+                              checked={editIsPaymentRequiredForDelivery}
+                              onChange={(e) => setEditIsPaymentRequiredForDelivery(e.target.checked)}
+                              className="h-4 w-4 accent-[#DE8626]"
+                            />
+                          </label>
+                          <label className="flex items-center justify-between rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 cursor-pointer">
+                            <span className="font-semibold text-[#1E2930] dark:text-[#F3F4F6]">Allow Cash on Delivery</span>
+                            <input
+                              type="checkbox"
+                              checked={editAllowCashOnDelivery}
+                              onChange={(e) => setEditAllowCashOnDelivery(e.target.checked)}
+                              className="h-4 w-4 accent-[#DE8626]"
+                            />
+                          </label>
+                        </div>
+                      </div>
+
                       <div className="pt-3 flex items-center justify-end gap-2 border-t border-[#E7E1DA]/60 dark:border-[#2B3540]/60">
                         <button
                           type="button"
@@ -1393,6 +1738,25 @@ export default function SuperAdminDirectoryPage() {
               </div>
             </div>
           )}
+
+          {/* Map Pin-Picker Modal for SuperAdmin Edit */}
+          <MapLocationPickerModal
+            isOpen={editMapPickerOpen}
+            onClose={() => setEditMapPickerOpen(false)}
+            initialLatitude={editLatInput.trim() ? Number(editLatInput.trim()) : null}
+            initialLongitude={editLngInput.trim() ? Number(editLngInput.trim()) : null}
+            addressHint={[editAddress, editCity, editState].filter(Boolean).join(', ')}
+            onConfirm={({ latitude, longitude, resolvedAddress }) => {
+              setEditLatInput(formatCoordInput(latitude));
+              setEditLngInput(formatCoordInput(longitude));
+              if (!editAddress.trim() && resolvedAddress?.address) {
+                setEditAddress(resolvedAddress.address);
+              }
+              if (!editCity.trim() && resolvedAddress?.city) {
+                setEditCity(resolvedAddress.city);
+              }
+            }}
+          />
         </div>
       </AppShell>
     </AuthGuard>

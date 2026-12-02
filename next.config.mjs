@@ -19,6 +19,14 @@ const nextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  compiler: {
+    removeConsole:
+      process.env.NODE_ENV === 'production'
+        ? {
+            exclude: ['error', 'warn'],
+          }
+        : false,
+  },
   logging: {
     fetches: {
       fullUrl: true,
@@ -53,6 +61,7 @@ const nextConfig = {
       'lucide-react-native': 'lucide-react',
       '@shared': sharedPath,
       'payments': path.resolve(__dirname, 'payments'),
+      '../../../app.json': path.resolve(__dirname, 'app.json'),
     };
     return config;
   },
@@ -63,6 +72,15 @@ const nextConfig = {
         hostname: '**',
       },
     ],
+  },
+  async redirects() {
+    return [
+      {
+        source: '/dinein/:path*',
+        destination: 'https://lemon-mud-097d55a00.7.azurestaticapps.net/dinein/:path*',
+        permanent: false,
+      },
+    ];
   },
 };
 

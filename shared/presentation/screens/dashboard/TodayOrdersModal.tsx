@@ -15,6 +15,7 @@ import {
   ActivityIndicator,
   Image,
   Platform,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -47,7 +48,16 @@ import {
   Wallet,
   Tag,
   ChefHat,
+  MapPin,
+  Navigation,
 } from 'lucide-react-native';
+import {
+  isDeliveryOrder,
+  formatDeliveryAddress,
+  buildMapsDirectionsUrl,
+  getDeliveryPaymentBadge,
+  buildDeliveryReceiptExtras,
+} from '../../../domain/utils/deliveryHelpers';
 import { formatToIstTime, formatToIstDateTime } from '../../../core/utils/formatters';
 import { Colors } from '../../../core/theme/colors';
 import { Typography } from '../../../core/theme/typography';
@@ -66,6 +76,8 @@ import { ReceiptData } from '../../../core/printer/EscPosBuilder';
 import { CashierSettlementModal } from '../../components/CashierSettlementModal';
 import { OrderAlertBanner } from '../../components/OrderAlertBanner';
 import { onPosOrderStatusChanged } from '../../../core/network/signalrService';
+import { OrderEvents } from '../../../core/utils/orderEvents';
+import { apiCacheManager } from '../../../core/network/apiClient';
 import { logger } from '../../../core/logging';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -308,6 +320,9 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
         taxAmount: hasGst ? totalTaxAmt : 0,
         taxPercentage: hasGst ? totalGstRate : 0,
         grandTotal: effectiveOrderTotal,
+        paymentMode: fetchedOrder.paymentMode || order.paymentMode || 'CASH',
+        paymentStatus: fetchedOrder.paymentStatus || order.paymentStatus || 'PAID',
+        ...buildDeliveryReceiptExtras(fetchedOrder),
         date: fetchedOrder.createdAt ? new Date(fetchedOrder.createdAt) : new Date(),
         upiId: (
           (activeRestaurant as any)?.bankerUpiId ||
@@ -411,6 +426,7 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
           cookingInstruction: it.cookingInstruction,
         })),
         grandTotal: effectiveKotTotal,
+        ...buildDeliveryReceiptExtras(fetchedOrder),
         date: fetchedOrder.createdAt ? new Date(fetchedOrder.createdAt) : new Date(),
         isKot: true,
       };
@@ -518,6 +534,12 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
       setUpdatingStatusId(orderId);
       const success = await orderDataSource.updateOrderStatus(orderId, nextStatus);
       if (success) {
+        apiCacheManager.invalidateOrderRelatedCaches();
+        OrderEvents.emit({
+          restaurantId,
+          type: 'ORDER_STATUS_CHANGED',
+          orderId,
+        });
         handleOrderStatusUpdate(orderId, nextStatus);
       } else {
         Alert.alert('Update Failed', `Could not update Order #${orderId} to ${nextStatus}.`);
@@ -706,6 +728,7 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
   const getStatusColor = (status: string) => {
     const s = (status || '').toUpperCase();
     if (s === 'COMPLETED' || s === 'PAID' || s === 'SERVED' || s === 'SETTLED' || s === 'DELIVERED') return '#17845A';
+    if (s === 'OUTFORDELIVERY' || s === 'OUT_FOR_DELIVERY') return '#0284C7';
     if (s === 'PREPARING') return '#2563EB'; 
     if (s === 'READY') return '#0D9488';
     if (s === 'PLACED' || s === 'CONFIRMED') return '#DE8626';
@@ -716,6 +739,7 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
   const getStatusBg = (status: string) => {
     const s = (status || '').toUpperCase();
     if (s === 'COMPLETED' || s === 'PAID' || s === 'SERVED' || s === 'SETTLED' || s === 'DELIVERED') return '#E4F5EC';
+    if (s === 'OUTFORDELIVERY' || s === 'OUT_FOR_DELIVERY') return '#E0F2FE';
     if (s === 'PREPARING') return '#EFF6FF';
     if (s === 'READY') return '#ECFDF5';
     if (s === 'PLACED' || s === 'CONFIRMED') return '#FFF0DE';
@@ -729,6 +753,7 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
     if (found && found.key !== 'ALL') return found.label;
     const s = status.toUpperCase();
     if (s === 'COMPLETED' || s === 'PAID' || s === 'SETTLED') return 'Settled';
+    if (s === 'OUTFORDELIVERY' || s === 'OUT_FOR_DELIVERY') return 'Out for Delivery';
     if (s === 'SERVED') return 'Served';
     if (s === 'PREPARING') return 'Preparing';
     if (s === 'READY') return 'Ready';
@@ -817,10 +842,10 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
       const map = new Map<string, { name: string; color: string }>();
       (item.items || []).forEach((it) => {
         if (it.stationName || it.stationCode) {
-          const code = (it.stationCode || 'MAIN').toUpperCase();
-          const name = it.stationName || code;
+          const code = (it.stationCode || it.stationName || '').toUpperCase();
+          const name = it.stationName || it.stationCode || code;
           const color = it.stationBadgeColor || '#DE8626';
-          if (!map.has(code)) map.set(code, { name, color });
+          if (code && !map.has(code)) map.set(code, { name, color });
         }
       });
       return Array.from(map.values());
@@ -898,6 +923,28 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
               </Text>
             </View>
           ))}
+
+          {isDeliveryOrder(item) && (() => {
+            const payBadge = getDeliveryPaymentBadge(item);
+            return (
+              <View
+                style={[
+                  styles.deliveryPaymentPill,
+                  payBadge.isCod ? styles.deliveryPaymentPillCod : styles.deliveryPaymentPillPaid,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.deliveryPaymentPillText,
+                    payBadge.isCod ? styles.deliveryPaymentPillTextCod : styles.deliveryPaymentPillTextPaid,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {payBadge.isCod ? 'COD' : 'PREPAID'}
+                </Text>
+              </View>
+            );
+          })()}
         </View>
 
         {/* ROW 3: CUSTOMER & CONTACT META */}
@@ -915,6 +962,15 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
             </View>
           ) : null}
         </View>
+
+        {isDeliveryOrder(item) && formatDeliveryAddress(item) ? (
+          <View style={styles.cardDeliveryAddrRow}>
+            <MapPin size={11} color="#7E22CE" />
+            <Text style={styles.cardDeliveryAddrText} numberOfLines={1}>
+              {formatDeliveryAddress(item)}
+            </Text>
+          </View>
+        ) : null}
 
         {/* ROW 4: ORDERED ITEMS PREVIEW */}
         {item.items && item.items.length > 0 ? (
@@ -1763,7 +1819,88 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
                             <Text style={styles.detailInclTaxesNote}>• Price is inclusive of all applicable taxes</Text>
                           </View>
                         )}
+
+                        {isDeliveryOrder(selectedOrderDetail) && (
+                          (Number(selectedOrderDetail.deliveryFee ?? 0) > 0 ||
+                            Number(selectedOrderDetail.deliveryGstAmount ?? 0) > 0 ||
+                            Number(selectedOrderDetail.platformFee ?? 0) > 0) && (
+                            <View style={{ marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: '#E7E1DA', gap: 3 }}>
+                              {Number(selectedOrderDetail.deliveryFee ?? 0) > 0 && (
+                                <View style={styles.detailBreakdownRow}>
+                                  <Text style={styles.detailBreakdownLabel} numberOfLines={1}>Delivery Charge</Text>
+                                  <Text style={styles.detailBreakdownValue}>₹{Number(selectedOrderDetail.deliveryFee).toFixed(2)}</Text>
+                                </View>
+                              )}
+                              {Number(selectedOrderDetail.deliveryGstAmount ?? 0) > 0 && (
+                                <View style={styles.detailBreakdownRow}>
+                                  <Text style={styles.detailBreakdownLabel} numberOfLines={1}>Delivery GST</Text>
+                                  <Text style={styles.detailBreakdownValue}>₹{Number(selectedOrderDetail.deliveryGstAmount).toFixed(2)}</Text>
+                                </View>
+                              )}
+                              {Number(selectedOrderDetail.platformFee ?? 0) > 0 && (
+                                <View style={styles.detailBreakdownRow}>
+                                  <Text style={styles.detailBreakdownLabel} numberOfLines={1}>Platform Fee</Text>
+                                  <Text style={styles.detailBreakdownValue}>₹{Number(selectedOrderDetail.platformFee).toFixed(2)}</Text>
+                                </View>
+                              )}
+                            </View>
+                          )
+                        )}
                       </View>
+
+                      {isDeliveryOrder(selectedOrderDetail) && (() => {
+                        const deliveryAddr = formatDeliveryAddress(selectedOrderDetail);
+                        const mapsUrl = buildMapsDirectionsUrl(selectedOrderDetail);
+                        const payBadge = getDeliveryPaymentBadge(selectedOrderDetail);
+                        return (
+                          <View style={styles.deliveryDetailCard}>
+                            <View style={styles.deliveryDetailHeader}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                                <MapPin size={14} color="#7E22CE" />
+                                <Text style={styles.deliveryDetailTitle}>Doorstep Delivery Details</Text>
+                              </View>
+                              <View
+                                style={[
+                                  styles.deliveryPaymentPill,
+                                  payBadge.isCod ? styles.deliveryPaymentPillCod : styles.deliveryPaymentPillPaid,
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.deliveryPaymentPillText,
+                                    payBadge.isCod ? styles.deliveryPaymentPillTextCod : styles.deliveryPaymentPillTextPaid,
+                                  ]}
+                                >
+                                  {payBadge.label}
+                                </Text>
+                              </View>
+                            </View>
+
+                            {deliveryAddr ? (
+                              <Text style={styles.deliveryDetailAddress}>{deliveryAddr}</Text>
+                            ) : (
+                              <Text style={styles.deliveryDetailMuted}>Customer delivery address not provided.</Text>
+                            )}
+
+                            {selectedOrderDetail.deliveryInstructions ? (
+                              <Text style={styles.deliveryDetailNote}>
+                                Note: {selectedOrderDetail.deliveryInstructions}
+                              </Text>
+                            ) : null}
+
+                            {mapsUrl ? (
+                              <TouchableOpacity
+                                style={styles.deliveryNavigateBtn}
+                                onPress={() => Linking.openURL(mapsUrl)}
+                                activeOpacity={0.85}
+                              >
+                                <Navigation size={13} color="#FFFFFF" />
+                                <Text style={styles.deliveryNavigateBtnText}>Open Maps Directions</Text>
+                              </TouchableOpacity>
+                            ) : null}
+                          </View>
+                        );
+                      })()}
 
                       {/* Grand Total Bar */}
                       <View style={styles.detailGrandTotalBar}>
@@ -1798,8 +1935,12 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
                   <View style={styles.detailWorkflowContainer}>
                     <Text style={styles.detailWorkflowTitle}>Change Order / Kitchen Status:</Text>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.detailWorkflowScroll}>
-                      {['Confirmed', 'Preparing', 'Ready', 'Served', 'Cancelled'].map((st) => {
+                      {(isDeliveryOrder(selectedOrderDetail)
+                        ? ['Confirmed', 'Preparing', 'Ready', 'OutForDelivery', 'Delivered', 'Cancelled']
+                        : ['Confirmed', 'Preparing', 'Ready', 'Served', 'Cancelled']
+                      ).map((st) => {
                         const isCurrent = (selectedOrderDetail.status || '').toLowerCase() === st.toLowerCase();
+                        const btnLabel = st === 'OutForDelivery' ? 'Out for Delivery' : st;
                         return (
                           <TouchableOpacity
                             key={`workflow-btn-${st}`}
@@ -1813,7 +1954,7 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
                             activeOpacity={0.8}
                           >
                             <Text style={[styles.detailWorkflowBtnText, isCurrent && styles.detailWorkflowBtnTextCurrent]}>
-                              {isCurrent ? `✓ ${st}` : st}
+                              {isCurrent ? `✓ ${btnLabel}` : btnLabel}
                             </Text>
                           </TouchableOpacity>
                         );
@@ -3135,6 +3276,97 @@ const styles = StyleSheet.create({
   },
   detailWorkflowBtnTextCurrent: {
     color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  deliveryPaymentPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  deliveryPaymentPillCod: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+  },
+  deliveryPaymentPillPaid: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#10B981',
+  },
+  deliveryPaymentPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  deliveryPaymentPillTextCod: {
+    color: '#B45309',
+  },
+  deliveryPaymentPillTextPaid: {
+    color: '#047857',
+  },
+  cardDeliveryAddrRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#FAF5FF',
+  },
+  cardDeliveryAddrText: {
+    flex: 1,
+    fontSize: 11,
+    color: '#6B21A8',
+    fontWeight: '600',
+  },
+  deliveryDetailCard: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FAF5FF',
+    borderWidth: 1,
+    borderColor: '#E9D5FF',
+    gap: 6,
+  },
+  deliveryDetailHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  deliveryDetailTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#581C87',
+  },
+  deliveryDetailAddress: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#1F2937',
+    lineHeight: 18,
+  },
+  deliveryDetailMuted: {
+    fontSize: 12,
+    color: '#78716C',
+    fontStyle: 'italic',
+  },
+  deliveryDetailNote: {
+    fontSize: 11.5,
+    color: '#9A3412',
+    fontWeight: '600',
+  },
+  deliveryNavigateBtn: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#7E22CE',
+    borderRadius: 9,
+    paddingVertical: 9,
+  },
+  deliveryNavigateBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
     fontWeight: '800',
   },
 });

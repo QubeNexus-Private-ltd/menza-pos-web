@@ -21,7 +21,12 @@ import {
   ArrowLeft,
   Loader2,
   Store,
+  LocateFixed,
+  Bike,
+  Map as MapIcon,
 } from 'lucide-react';
+import { parseCoordinatesFromInput, isValidCoordinates, formatCoordInput } from '@shared/domain/utils/locationUtils';
+import { MapLocationPickerModal } from '@/components/common/MapLocationPickerModal';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
 import { OnboardRestaurantRequest } from '@shared/domain/models/OnboardRestaurantRequest';
@@ -111,7 +116,24 @@ export default function SuperAdminOnboardPage() {
     logoUrl: '',
     ownerName: '',
     ownerMobile: '',
+    latitude: undefined,
+    longitude: undefined,
+    dietaryType: 'BOTH',
+    cuisines: '',
+    isDeliveryEnabled: false,
+    deliveryRadiusKm: 5,
+    deliveryFee: 30,
+    minDeliveryOrderAmount: 0,
+    avgPrepTimeMinutes: 25,
   });
+
+  const [latInput, setLatInput] = useState('');
+  const [lngInput, setLngInput] = useState('');
+  const [mapLinkInput, setMapLinkInput] = useState('');
+  const [detectingGps, setDetectingGps] = useState(false);
+  const [mapPickerOpen, setMapPickerOpen] = useState(false);
+  const [deliveryRadiusInput, setDeliveryRadiusInput] = useState('5');
+  const [deliveryFeeInput, setDeliveryFeeInput] = useState('30');
 
   const [createdRestaurantId, setCreatedRestaurantId] = useState<number | null>(null);
   const [createdUserId, setCreatedUserId] = useState<number | null>(null);
@@ -246,6 +268,39 @@ export default function SuperAdminOnboardPage() {
     setImageModalVisible(false);
   };
 
+  const handleDetectGpsLocation = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      alert('Geolocation is not supported by this browser. Please enter Latitude & Longitude or paste a Google Maps URL.');
+      return;
+    }
+    setDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setLatInput(formatCoordInput(lat));
+        setLngInput(formatCoordInput(lng));
+        setForm((prev) => ({ ...prev, latitude: lat, longitude: lng }));
+        setDetectingGps(false);
+      },
+      (err) => {
+        setDetectingGps(false);
+        alert(err?.message || 'Unable to detect browser GPS location. Please paste a Google Maps link or enter coordinates manually.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handleApplyMapLink = (rawText: string) => {
+    setMapLinkInput(rawText);
+    const parsed = parseCoordinatesFromInput(rawText);
+    if (parsed) {
+      setLatInput(formatCoordInput(parsed.latitude));
+      setLngInput(formatCoordInput(parsed.longitude));
+      setForm((prev) => ({ ...prev, latitude: parsed.latitude, longitude: parsed.longitude }));
+    }
+  };
+
   // Step 1 -> Step 2 (Exact parity with F:\Menza handleProceedToStep2)
   const handleProceedToStep2 = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -255,6 +310,21 @@ export default function SuperAdminOnboardPage() {
       return;
     }
 
+    const parsedLat = latInput.trim() ? Number(latInput.trim()) : undefined;
+    const parsedLng = lngInput.trim() ? Number(lngInput.trim()) : undefined;
+    if ((latInput.trim() || lngInput.trim()) && !isValidCoordinates(parsedLat, parsedLng)) {
+      alert('Please enter valid non-zero Latitude (-90..90) and Longitude (-180..180), or clear both fields.');
+      return;
+    }
+
+    if (form.isDeliveryEnabled && !isValidCoordinates(parsedLat, parsedLng)) {
+      alert('Please capture GPS coordinates or enter Latitude & Longitude before enabling Home Delivery.');
+      return;
+    }
+
+    const radiusKm = Math.min(50, Math.max(0.5, Number(deliveryRadiusInput) || 5));
+    const fee = Math.max(0, Number(deliveryFeeInput) || 0);
+
     try {
       setSubmitting(true);
       const payload: OnboardRestaurantRequest = {
@@ -263,6 +333,10 @@ export default function SuperAdminOnboardPage() {
         contactNumber: form.contactNumber.trim() || form.ownerMobile.trim() || '9999999999',
         ownerName: form.ownerName.trim() || `${resName} Owner`,
         ownerMobile: form.ownerMobile.trim() || '9999999999',
+        latitude: parsedLat,
+        longitude: parsedLng,
+        deliveryRadiusKm: radiusKm,
+        deliveryFee: fee,
       };
 
       const result = await superAdminRepository.onboardRestaurant(payload);
@@ -403,7 +477,21 @@ export default function SuperAdminOnboardPage() {
       logoUrl: '',
       ownerName: '',
       ownerMobile: '',
+      latitude: undefined,
+      longitude: undefined,
+      dietaryType: 'BOTH',
+      cuisines: '',
+      isDeliveryEnabled: false,
+      deliveryRadiusKm: 5,
+      deliveryFee: 30,
+      minDeliveryOrderAmount: 0,
+      avgPrepTimeMinutes: 25,
     });
+    setLatInput('');
+    setLngInput('');
+    setMapLinkInput('');
+    setDeliveryRadiusInput('5');
+    setDeliveryFeeInput('30');
     setCreatedRestaurantId(null);
     setCreatedUserId(null);
     setSelectedRoleId(2);
@@ -650,6 +738,184 @@ export default function SuperAdminOnboardPage() {
                     <ImageIcon className="h-4 w-4" />
                     <span>Upload Store Logo</span>
                   </button>
+                )}
+              </div>
+
+              {/* Store GPS Location, Dietary & Home Delivery Setup */}
+              <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1E2930] dark:text-[#F3F4F6] flex items-center gap-1.5">
+                      <LocateFixed className="h-4 w-4 text-[#DE8626]" />
+                      <span>Store GPS Location &amp; Discovery Profile</span>
+                    </h3>
+                    <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] mt-0.5">
+                      Powers customer &ldquo;Near By&rdquo; discovery and delivery fee calculation with zero paid map APIs.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMapPickerOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#DE8626] bg-white dark:bg-[#1B2127] px-3 py-1.5 text-xs font-bold text-[#DE8626] hover:bg-amber-500/10 transition-colors"
+                    >
+                      <MapIcon className="h-3.5 w-3.5" />
+                      <span>Pick on Map</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDetectGpsLocation}
+                      disabled={detectingGps}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#DE8626] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#C4721C] disabled:opacity-60 transition-colors"
+                    >
+                      {detectingGps ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LocateFixed className="h-3.5 w-3.5" />}
+                      <span>{detectingGps ? 'Detecting...' : 'Detect GPS'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#667085] uppercase mb-1">
+                    Paste Google Maps Link or Coordinates (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={mapLinkInput}
+                    onChange={(e) => handleApplyMapLink(e.target.value)}
+                    placeholder="https://maps.google.com/?q=12.9716,77.5946  or  12.9716, 77.5946"
+                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#667085] uppercase mb-1">Latitude</label>
+                    <input
+                      type="text"
+                      value={latInput}
+                      onChange={(e) => {
+                        const txt = e.target.value;
+                        setLatInput(txt);
+                        const num = Number(txt);
+                        setForm((prev) => ({
+                          ...prev,
+                          latitude: txt.trim() && Number.isFinite(num) ? num : undefined,
+                        }));
+                      }}
+                      placeholder="12.971600"
+                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#667085] uppercase mb-1">Longitude</label>
+                    <input
+                      type="text"
+                      value={lngInput}
+                      onChange={(e) => {
+                        const txt = e.target.value;
+                        setLngInput(txt);
+                        const num = Number(txt);
+                        setForm((prev) => ({
+                          ...prev,
+                          longitude: txt.trim() && Number.isFinite(num) ? num : undefined,
+                        }));
+                      }}
+                      placeholder="77.594600"
+                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#667085] uppercase mb-1">Dietary Classification</label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { key: 'BOTH', label: 'Both' },
+                        { key: 'PURE_VEG', label: 'Pure Veg' },
+                        { key: 'NON_VEG', label: 'Non-Veg' },
+                      ].map((opt) => {
+                        const active = (form.dietaryType || 'BOTH') === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => setForm((prev) => ({ ...prev, dietaryType: opt.key }))}
+                            className={`rounded-xl border px-2 py-2 text-[11px] font-bold transition-colors ${
+                              active
+                                ? 'border-[#DE8626] bg-[#DE8626] text-white'
+                                : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] text-[#667085]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#667085] uppercase mb-1">Cuisines (Comma Separated)</label>
+                    <input
+                      type="text"
+                      value={form.cuisines || ''}
+                      onChange={(e) => setForm((prev) => ({ ...prev, cuisines: e.target.value }))}
+                      placeholder="e.g. North Indian, Biryani, Chinese"
+                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-amber-200/80 dark:border-amber-900/40 pt-3">
+                  <div className="flex items-center gap-2">
+                    <Bike className="h-4 w-4 text-[#DE8626]" />
+                    <div>
+                      <p className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6]">Enable Home Delivery at Launch</p>
+                      <p className="text-[11px] text-[#667085]">Requires valid Latitude &amp; Longitude above</p>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.isDeliveryEnabled)}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        const lat = latInput.trim() ? Number(latInput.trim()) : undefined;
+                        const lng = lngInput.trim() ? Number(lngInput.trim()) : undefined;
+                        if (!isValidCoordinates(lat, lng)) {
+                          alert('Please detect GPS or enter Latitude & Longitude before enabling Home Delivery.');
+                          return;
+                        }
+                      }
+                      setForm((prev) => ({ ...prev, isDeliveryEnabled: e.target.checked }));
+                    }}
+                    className="h-4 w-4 accent-[#DE8626] rounded cursor-pointer"
+                  />
+                </div>
+
+                {form.isDeliveryEnabled && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#667085] uppercase mb-1">Delivery Radius (km)</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0.5"
+                        max="50"
+                        value={deliveryRadiusInput}
+                        onChange={(e) => setDeliveryRadiusInput(e.target.value)}
+                        className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#667085] uppercase mb-1">Delivery Fee (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={deliveryFeeInput}
+                        onChange={(e) => setDeliveryFeeInput(e.target.value)}
+                        className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#151A20] px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -1147,6 +1413,25 @@ export default function SuperAdminOnboardPage() {
               </div>
             </div>
           )}
+
+          <MapLocationPickerModal
+            isOpen={mapPickerOpen}
+            onClose={() => setMapPickerOpen(false)}
+            initialLatitude={latInput.trim() ? Number(latInput.trim()) : null}
+            initialLongitude={lngInput.trim() ? Number(lngInput.trim()) : null}
+            addressHint={[form.address, form.city, form.state].filter(Boolean).join(', ')}
+            onConfirm={({ latitude, longitude, resolvedAddress }) => {
+              setLatInput(formatCoordInput(latitude));
+              setLngInput(formatCoordInput(longitude));
+              setForm((prev) => ({
+                ...prev,
+                latitude,
+                longitude,
+                address: prev.address?.trim() ? prev.address : resolvedAddress?.address || prev.address,
+                city: prev.city?.trim() ? prev.city : resolvedAddress?.city || prev.city,
+              }));
+            }}
+          />
         </div>
       </AppShell>
     </AuthGuard>

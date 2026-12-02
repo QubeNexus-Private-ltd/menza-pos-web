@@ -48,10 +48,11 @@ import {
   RefreshCw,
   ShoppingBag,
   ExternalLink,
-  Receipt,
+  ReceiptIndianRupee as Receipt,
   Printer,
   CreditCard,
   History,
+  Lock,
 } from 'lucide-react-native';
 import { Typography } from '../../../core/theme/typography';
 import { Spacing } from '../../../core/theme/spacing';
@@ -72,10 +73,16 @@ import { RestaurantConfigRemoteDataSource } from '../../../data/datasources/Rest
 import { OrderRemoteDataSource } from '../../../data/datasources/OrderRemoteDataSource';
 import { OrderMaster } from '../../../domain/models/Order';
 import { useAuthStore } from '../../state/useAuthStore';
+import {
+  useSubscriptionStore,
+  isAdvanceBookingSubscriptionAllowed,
+} from '../../state/useSubscriptionStore';
+import { FeatureGate } from '../../components/subscription/FeatureGate';
 import { usePrinterStore } from '../../state/usePrinterStore';
 import { useNotificationStore } from '../../state/useNotificationStore';
 import { GildedAlertModal, GildedAlertConfig } from '../../components/GildedAlertModal';
 import { RestaurantQrModal } from '../../components/RestaurantQrModal';
+import { TableQrModal } from '../../components/TableQrModal';
 import { WalletRechargeModal } from '../../components/WalletRechargeModal';
 import { CashierSettlementModal } from '../../components/CashierSettlementModal';
 import { WalletEvents } from '../../../core/utils/walletEvents';
@@ -117,9 +124,24 @@ const TableCardSkeleton: React.FC = () => (
 );
 
 export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onOpenPos }) => {
-  const { activeRestaurant } = useAuthStore();
+  const { activeRestaurant, user } = useAuthStore();
+  const { subscription: activeSub, plans: subPlans, hasLoaded: subHasLoaded } = useSubscriptionStore();
   const { activeFloorWaitersCount } = useNotificationStore();
   const restId = activeRestaurant?.restaurantId || 0;
+
+  const isSuperAdmin = useMemo(() => {
+    return Boolean(
+      user?.roles?.some((r) =>
+        ['SUPERADMIN', 'SUPER_ADMIN', 'SUPERADMINONLY'].includes(r.toUpperCase().replace(/[^A-Z]/g, ''))
+      ) || ((user as any)?.roleName && String((user as any).roleName).toLowerCase().includes('superadmin'))
+    );
+  }, [user]);
+
+  const isAdvanceBookingAllowed = useMemo(() => {
+    if (isSuperAdmin) return true;
+    if (!subHasLoaded) return false;
+    return isAdvanceBookingSubscriptionAllowed(activeSub, subPlans);
+  }, [isSuperAdmin, subHasLoaded, activeSub, subPlans]);
 
   // View Mode: 'floor' (Live Tables) or 'reservations' (Advance Bookings)
   const [activeTab, setActiveTab] = useState<'floor' | 'reservations'>('floor');
@@ -158,6 +180,7 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
   const [editingTable, setEditingTable] = useState<TableMaster | null>(null);
   const [selectedTableAction, setSelectedTableAction] = useState<TableMaster | null>(null);
   const [qrModalVisible, setQrModalVisible] = useState(false);
+  const [tableQrModalVisible, setTableQrModalVisible] = useState(false);
   const [selectedTableForQr, setSelectedTableForQr] = useState<TableMaster | null>(null);
 
   // Table History Timeline Modal
@@ -317,20 +340,29 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
   useEffect(() => {
     loadTables();
     loadSections();
-    loadReservationConfig();
+    if (isAdvanceBookingAllowed) {
+      loadReservationConfig();
+    }
     loadRestaurantConfig();
 
     const unsub = WalletEvents.subscribe(() => {
       loadRestaurantConfig();
     });
     return () => unsub();
-  }, [restId]);
+  }, [restId, isAdvanceBookingAllowed]);
 
   useEffect(() => {
+    if (!isAdvanceBookingAllowed) {
+      if (activeTab !== 'floor') setActiveTab('floor');
+      if (newBookingModalVisible) setNewBookingModalVisible(false);
+      if (assignTableModalVisible) setAssignTableModalVisible(false);
+      if (settingsModalVisible) setSettingsModalVisible(false);
+      return;
+    }
     if (activeTab === 'reservations') {
       loadReservations();
     }
-  }, [activeTab, selectedDate, restId]);
+  }, [activeTab, selectedDate, restId, isAdvanceBookingAllowed]);
 
   // --- API DATA LOADERS ---
   const loadSections = async () => {
@@ -607,7 +639,8 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
 
   // --- RESERVATION ACTIONS ---
   const handleCreateBooking = async () => {
-    if (walletBalance !== null && walletBalance <= 0) {
+    const isZeroComm = useSubscriptionStore.getState().isZeroCommission();
+    if (!isZeroComm && walletBalance !== null && walletBalance <= 0) {
       showAlert(
         'Prepaid Wallet Exhausted 💳',
         `Your restaurant's prepaid wallet balance is ₹${walletBalance.toFixed(2)}. Table bookings and advance reservations cannot be accepted while wallet balance is zero or negative.\n\nPlease recharge your wallet to continue.`,
@@ -958,6 +991,7 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
       <StatusBar barStyle="dark-content" backgroundColor="#FAF7F2" translucent={false} />
+      <FeatureGate feature="tableConfiguration" title="Floor Tables & Dine-in" planSuggestion="Dine-In Pro Plan" onClose={onClose}>
       <View style={styles.container}>
         {/* HEADER BAR */}
         <View style={styles.topHeader}>
@@ -978,19 +1012,24 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
                 {activeRestaurant?.restaurantName || 'Menza Bistro'}
               </Text>
               <Text style={styles.headerOutletSubtitle} numberOfLines={1}>
-                {tables.length} Tables • {reservations.filter((r) => r.status === 'Confirmed').length} Upcoming Bookings
+                {tables.length} Tables
+                {isAdvanceBookingAllowed
+                  ? ` • ${reservations.filter((r) => r.status === 'Confirmed').length} Upcoming Bookings`
+                  : ''}
               </Text>
             </View>
           </View>
 
           <View style={styles.headerRightCol}>
-            <TouchableOpacity
-              style={styles.settingsHeaderBtn}
-              onPress={() => setSettingsModalVisible(true)}
-              activeOpacity={0.8}
-            >
-              <SlidersHorizontal size={14} color="#7C6F62" />
-            </TouchableOpacity>
+            {isAdvanceBookingAllowed && (
+              <TouchableOpacity
+                style={styles.settingsHeaderBtn}
+                onPress={() => setSettingsModalVisible(true)}
+                activeOpacity={0.8}
+              >
+                <SlidersHorizontal size={14} color="#7C6F62" />
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               style={styles.storeQrHeaderBtn}
@@ -1004,7 +1043,15 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
               <Text style={styles.storeQrHeaderBtnText}>QR</Text>
             </TouchableOpacity>
 
-            {activeTab === 'floor' ? (
+            <TouchableOpacity
+              style={styles.lockHeaderBtn}
+              onPress={() => useAuthStore.getState().lockToPinScreen()}
+              activeOpacity={0.8}
+            >
+              <Lock size={12} color="#7C6F62" />
+            </TouchableOpacity>
+
+            {activeTab === 'floor' || !isAdvanceBookingAllowed ? (
               <TouchableOpacity
                 style={styles.primaryActionBtn}
                 onPress={() => {
@@ -1066,36 +1113,38 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
         </View>
 
         {/* DUAL MODE VIEW TABS */}
-        <View style={styles.tabSwitcher}>
-          <TouchableOpacity
-            style={[styles.tabButton, activeTab === 'floor' && styles.tabButtonActive]}
-            onPress={() => setActiveTab('floor')}
-            activeOpacity={0.85}
-          >
-            <TableIcon size={14} color={activeTab === 'floor' ? '#D96B14' : '#7C6F62'} />
-            <Text style={[styles.tabButtonText, activeTab === 'floor' && styles.tabButtonTextActive]}>
-              Floor Tables ({tables.length})
-            </Text>
-          </TouchableOpacity>
+        {isAdvanceBookingAllowed && (
+          <View style={styles.tabSwitcher}>
+            <TouchableOpacity
+              style={[styles.tabButton, activeTab === 'floor' && styles.tabButtonActive]}
+              onPress={() => setActiveTab('floor')}
+              activeOpacity={0.85}
+            >
+              <TableIcon size={14} color={activeTab === 'floor' ? '#D96B14' : '#7C6F62'} />
+              <Text style={[styles.tabButtonText, activeTab === 'floor' && styles.tabButtonTextActive]}>
+                Floor Tables ({tables.length})
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[styles.tabButton, activeTab === 'reservations' && styles.tabButtonActive]}
-            onPress={() => setActiveTab('reservations')}
-            activeOpacity={0.85}
-          >
-            <Calendar size={14} color={activeTab === 'reservations' ? '#D96B14' : '#7C6F62'} />
-            <Text style={[styles.tabButtonText, activeTab === 'reservations' && styles.tabButtonTextActive]}>
-              Advance Bookings
-            </Text>
-            {reservations.filter((r) => r.status === 'Confirmed').length > 0 && (
-              <View style={styles.tabBadge}>
-                <Text style={styles.tabBadgeText}>
-                  {reservations.filter((r) => r.status === 'Confirmed').length}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        </View>
+            <TouchableOpacity
+              style={[styles.tabButton, activeTab === 'reservations' && styles.tabButtonActive]}
+              onPress={() => setActiveTab('reservations')}
+              activeOpacity={0.85}
+            >
+              <Calendar size={14} color={activeTab === 'reservations' ? '#D96B14' : '#7C6F62'} />
+              <Text style={[styles.tabButtonText, activeTab === 'reservations' && styles.tabButtonTextActive]}>
+                Advance Bookings
+              </Text>
+              {reservations.filter((r) => r.status === 'Confirmed').length > 0 && (
+                <View style={styles.tabBadge}>
+                  <Text style={styles.tabBadgeText}>
+                    {reservations.filter((r) => r.status === 'Confirmed').length}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* ------------------- TAB 1: FLOOR TABLES ------------------- */}
         {activeTab === 'floor' && (
@@ -1344,7 +1393,7 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
                           <Text style={[styles.tableNum, { color: theme.numColor }]}>
                             {formattedNum}
                           </Text>
-                          {item.isOnlineBookable === false && (
+                          {isAdvanceBookingAllowed && item.isOnlineBookable === false && (
                             <View style={styles.walkInOnlyTag}>
                               <Text style={styles.walkInOnlyTagText}>WALK-IN ONLY</Text>
                             </View>
@@ -1374,7 +1423,7 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
                             onPress={(e) => {
                               e.stopPropagation();
                               setSelectedTableForQr(item);
-                              setQrModalVisible(true);
+                              setTableQrModalVisible(true);
                             }}
                             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                             activeOpacity={0.7}
@@ -1392,7 +1441,7 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
         )}
 
         {/* ------------------- TAB 2: ADVANCE RESERVATIONS ------------------- */}
-        {activeTab === 'reservations' && (
+        {isAdvanceBookingAllowed && activeTab === 'reservations' && (
           <>
             {/* DATE SELECTOR CAROUSEL */}
             <View style={styles.dateSelectorContainer}>
@@ -1781,16 +1830,18 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
                     <Text style={styles.actionModalSubtitle}>
                       {selectedTableAction?.sectionName || 'Main Hall'} • {selectedTableAction?.seatingCapacity || 4} Seats • {selectedTableAction?.status}
                     </Text>
-                    {selectedTableAction?.isOnlineBookable === false ? (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FEF2F2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginTop: 4, alignSelf: 'flex-start' }}>
-                        <Ban size={10} color="#DC2626" />
-                        <Text style={{ fontSize: 9, fontWeight: '800', color: '#DC2626' }}>ADVANCE BOOKINGS BLOCKED (WALK-IN ONLY)</Text>
-                      </View>
-                    ) : (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E4F5EC', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginTop: 4, alignSelf: 'flex-start' }}>
-                        <CheckCircle2 size={10} color="#17845A" />
-                        <Text style={{ fontSize: 9, fontWeight: '800', color: '#17845A' }}>ONLINE & ADVANCE BOOKABLE</Text>
-                      </View>
+                    {isAdvanceBookingAllowed && (
+                      selectedTableAction?.isOnlineBookable === false ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FEF2F2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginTop: 4, alignSelf: 'flex-start' }}>
+                          <Ban size={10} color="#DC2626" />
+                          <Text style={{ fontSize: 9, fontWeight: '800', color: '#DC2626' }}>ADVANCE BOOKINGS BLOCKED (WALK-IN ONLY)</Text>
+                        </View>
+                      ) : (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E4F5EC', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginTop: 4, alignSelf: 'flex-start' }}>
+                          <CheckCircle2 size={10} color="#17845A" />
+                          <Text style={{ fontSize: 9, fontWeight: '800', color: '#17845A' }}>ONLINE & ADVANCE BOOKABLE</Text>
+                        </View>
+                      )
                     )}
                   </View>
                 </View>
@@ -1821,45 +1872,47 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
                       <Text style={styles.actionRowBtnPrimaryText}>Start Dine-In Order (POS)</Text>
                     </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={styles.actionRowBtn}
-                      onPress={() => {
-                        const target = selectedTableAction;
-                        if (!target) return;
-                        if (target.isOnlineBookable === false) {
-                          showAlert(
-                            'Table Advance Booking Disabled',
-                            `Table ${formatTableNumber(target.tableNumber)} is set to Walk-in Only (advance booking disabled). Do you want to proceed with a manual staff booking for this table?`,
-                            'warning',
-                            'Proceed',
-                            'Cancel',
-                            () => {
-                              setSelectedTableAction(null);
-                              setResGuestName('');
-                              setResGuestPhone('');
-                              setResGuestCount(String(target.seatingCapacity || 4));
-                              setResDate(new Date().toISOString().split('T')[0]);
-                              setResSection(target.sectionName || 'Main Hall');
-                              setResTableId(target.id);
-                              setNewBookingModalVisible(true);
-                            }
-                          );
-                        } else {
-                          setSelectedTableAction(null);
-                          setResGuestName('');
-                          setResGuestPhone('');
-                          setResGuestCount(String(target.seatingCapacity || 4));
-                          setResDate(new Date().toISOString().split('T')[0]);
-                          setResSection(target.sectionName || 'Main Hall');
-                          setResTableId(target.id);
-                          setNewBookingModalVisible(true);
-                        }
-                      }}
-                      activeOpacity={0.7}
-                    >
-                      <Calendar size={16} color="#D96B14" />
-                      <Text style={styles.actionRowBtnText}>Quick Reserve This Table</Text>
-                    </TouchableOpacity>
+                    {isAdvanceBookingAllowed && (
+                      <TouchableOpacity
+                        style={styles.actionRowBtn}
+                        onPress={() => {
+                          const target = selectedTableAction;
+                          if (!target) return;
+                          if (target.isOnlineBookable === false) {
+                            showAlert(
+                              'Table Advance Booking Disabled',
+                              `Table ${formatTableNumber(target.tableNumber)} is set to Walk-in Only (advance booking disabled). Do you want to proceed with a manual staff booking for this table?`,
+                              'warning',
+                              'Proceed',
+                              'Cancel',
+                              () => {
+                                setSelectedTableAction(null);
+                                setResGuestName('');
+                                setResGuestPhone('');
+                                setResGuestCount(String(target.seatingCapacity || 4));
+                                setResDate(new Date().toISOString().split('T')[0]);
+                                setResSection(target.sectionName || 'Main Hall');
+                                setResTableId(target.id);
+                                setNewBookingModalVisible(true);
+                              }
+                            );
+                          } else {
+                            setSelectedTableAction(null);
+                            setResGuestName('');
+                            setResGuestPhone('');
+                            setResGuestCount(String(target.seatingCapacity || 4));
+                            setResDate(new Date().toISOString().split('T')[0]);
+                            setResSection(target.sectionName || 'Main Hall');
+                            setResTableId(target.id);
+                            setNewBookingModalVisible(true);
+                          }
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <Calendar size={16} color="#D96B14" />
+                        <Text style={styles.actionRowBtnText}>Quick Reserve This Table</Text>
+                      </TouchableOpacity>
+                    )}
                   </>
                 )}
 
@@ -2017,31 +2070,33 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
                 )}
 
                 {/* Advance Booking Eligibility Toggle */}
-                <TouchableOpacity
-                  style={styles.actionRowBtn}
-                  onPress={() => {
-                    const target = selectedTableAction;
-                    if (!target) return;
-                    handleToggleTableAdvanceBooking(target);
-                  }}
-                  activeOpacity={0.7}
-                >
-                  {selectedTableAction?.isOnlineBookable === false ? (
-                    <>
-                      <CheckCircle2 size={15} color="#17845A" />
-                      <Text style={[styles.actionRowBtnText, { color: '#17845A', fontWeight: '700' }]}>
-                        Unblock Table (Enable Advance Booking)
-                      </Text>
-                    </>
-                  ) : (
-                    <>
-                      <Ban size={15} color="#DC2626" />
-                      <Text style={[styles.actionRowBtnText, { color: '#DC2626', fontWeight: '700' }]}>
-                        Block Table (Walk-in Only - Disable Advance Booking)
-                      </Text>
-                    </>
-                  )}
-                </TouchableOpacity>
+                {isAdvanceBookingAllowed && (
+                  <TouchableOpacity
+                    style={styles.actionRowBtn}
+                    onPress={() => {
+                      const target = selectedTableAction;
+                      if (!target) return;
+                      handleToggleTableAdvanceBooking(target);
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    {selectedTableAction?.isOnlineBookable === false ? (
+                      <>
+                        <CheckCircle2 size={15} color="#17845A" />
+                        <Text style={[styles.actionRowBtnText, { color: '#17845A', fontWeight: '700' }]}>
+                          Unblock Table (Enable Advance Booking)
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Ban size={15} color="#DC2626" />
+                        <Text style={[styles.actionRowBtnText, { color: '#DC2626', fontWeight: '700' }]}>
+                          Block Table (Walk-in Only - Disable Advance Booking)
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                )}
 
                 {/* Common Operations */}
                 <View style={styles.actionDivider} />
@@ -2053,7 +2108,7 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
                     if (!target) return;
                     setSelectedTableAction(null);
                     setSelectedTableForQr(target);
-                    setQrModalVisible(true);
+                    setTableQrModalVisible(true);
                   }}
                   activeOpacity={0.7}
                 >
@@ -2186,18 +2241,20 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
                   ))}
                 </View>
 
-                <View style={styles.switchRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.switchTitle}>Allow Online Advance Booking</Text>
-                    <Text style={styles.switchDesc}>Enable guests to reserve this table via online portal</Text>
+                {isAdvanceBookingAllowed && (
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.switchTitle}>Allow Online Advance Booking</Text>
+                      <Text style={styles.switchDesc}>Enable guests to reserve this table via online portal</Text>
+                    </View>
+                    <Switch
+                      value={tableOnlineBookable}
+                      onValueChange={setTableOnlineBookable}
+                      trackColor={{ false: '#E5E7EB', true: '#FED7AA' }}
+                      thumbColor={tableOnlineBookable ? '#DE8626' : '#9CA3AF'}
+                    />
                   </View>
-                  <Switch
-                    value={tableOnlineBookable}
-                    onValueChange={setTableOnlineBookable}
-                    trackColor={{ false: '#E5E7EB', true: '#FED7AA' }}
-                    thumbColor={tableOnlineBookable ? '#DE8626' : '#9CA3AF'}
-                  />
-                </View>
+                )}
 
                 <TouchableOpacity
                   activeOpacity={0.88}
@@ -2229,7 +2286,7 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
         </Modal>
 
         {/* ------------------- MODAL: NEW ADVANCE RESERVATION ------------------- */}
-        <Modal visible={newBookingModalVisible} animationType="fade" transparent>
+        <Modal visible={isAdvanceBookingAllowed && newBookingModalVisible} animationType="fade" transparent>
           <View style={styles.modalOverlay}>
             <View style={styles.modalCardLarge}>
               <View style={styles.modalHeader}>
@@ -2473,7 +2530,7 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
         </Modal>
 
         {/* ------------------- MODAL: ASSIGN TABLE TO RESERVATION ------------------- */}
-        <Modal visible={assignTableModalVisible} animationType="fade" transparent>
+        <Modal visible={isAdvanceBookingAllowed && assignTableModalVisible} animationType="fade" transparent>
           <View style={styles.modalOverlay}>
             <View style={styles.modalCard}>
               <View style={styles.modalHeader}>
@@ -2538,7 +2595,7 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
         </Modal>
 
         {/* ------------------- MODAL: RESERVATION POLICY SETTINGS ------------------- */}
-        <Modal visible={settingsModalVisible} animationType="fade" transparent>
+        <Modal visible={isAdvanceBookingAllowed && settingsModalVisible} animationType="fade" transparent>
           <View style={styles.modalOverlay}>
             <View style={styles.modalCardLarge}>
               <View style={styles.modalHeader}>
@@ -3176,7 +3233,23 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
           </View>
         </Modal>
 
-        {/* RESTAURANT & TABLE QR CODE & SHARE MODAL */}
+        {/* DEDICATED DYNAMIC TABLE QR MODAL */}
+        {selectedTableForQr && (
+          <TableQrModal
+            visible={tableQrModalVisible}
+            onClose={() => {
+              setTableQrModalVisible(false);
+              setSelectedTableForQr(null);
+            }}
+            tableId={selectedTableForQr.id}
+            tableNumber={selectedTableForQr.tableNumber}
+            restaurantName={activeRestaurant?.restaurantName || 'Menza Restaurant'}
+            restaurantId={restId}
+            sectionName={selectedTableForQr.sectionName}
+          />
+        )}
+
+        {/* RESTAURANT STOREFRONT & GENERAL QR CODE MODAL */}
         <RestaurantQrModal
           visible={qrModalVisible}
           onClose={() => setQrModalVisible(false)}
@@ -3235,6 +3308,7 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
 
         <GildedAlertModal {...alertConfig} onClose={() => setAlertConfig((prev) => ({ ...prev, visible: false }))} />
       </View>
+      </FeatureGate>
     </SafeAreaView>
   );
 };
@@ -3278,6 +3352,16 @@ const styles = StyleSheet.create({
     borderColor: '#FED7AA',
   },
   storeQrHeaderBtnText: { fontSize: 10.5, fontWeight: '800', color: '#D96B14' },
+  lockHeaderBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E7E1DA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   primaryActionBtn: { borderRadius: 9, overflow: 'hidden', shadowColor: '#D96B14', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.2, shadowRadius: 4, elevation: 3 },
   primaryActionBtnGradient: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6 },
   primaryActionBtnText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800', letterSpacing: 0.2 },

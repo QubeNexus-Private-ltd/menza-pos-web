@@ -56,3 +56,24 @@ export interface RestaurantBankDetails {
   isVerified?: boolean;
   upiId?: string;
 }
+
+export interface RestaurantDeliverySettings {
+  restaurantId: number;
+  restaurantName?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  hasCoordinates?: boolean;
+  isDeliveryEnabled: boolean;
+  isSelfPickupEnabled?: boolean;
+  isDineInEnabled?: boolean;
+  isPaymentRequiredForDelivery?: boolean;
+  allowCashOnDelivery?: boolean;
+  deliveryRadiusKm: number;
+  deliveryFee: number;
+  freeDeliveryAbove?: number | null;
+  minDeliveryOrderAmount: number;
+  dietaryType: 'PURE_VEG' | 'NON_VEG' | 'BOTH' | string;
+  cuisines?: string | null;
+  avgPrepTimeMinutes: number;
+  updatedDateUtc?: string | null;
+}

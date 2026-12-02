@@ -28,6 +28,7 @@ import { usePosCatalogStore } from '@/stores/usePosCatalogStore';
 import { RestaurantConfigRemoteDataSource } from '@shared/data/datasources/RestaurantConfigRemoteDataSource';
 import { PaperWidth } from '@shared/core/printer/EscPosBuilder';
 import { WebPrinterService } from '@/services/webPrinterService';
+import { FloatingToast, useToast } from '@/components/common/FloatingToast';
 
 export default function PrinterSettingsPage() {
   const router = useRouter();
@@ -56,6 +57,7 @@ export default function PrinterSettingsPage() {
   const [footerText, setFooterText] = useState(customFooter);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { toast, showToast, dismissToast } = useToast(3500);
   const [isPrintingReceipt, setIsPrintingReceipt] = useState(false);
   const [isPrintingKot, setIsPrintingKot] = useState(false);
   const [previewTab, setPreviewTab] = useState<'receipt' | 'kot'>('receipt');
@@ -66,6 +68,7 @@ export default function PrinterSettingsPage() {
   const [serialSupported, setSerialSupported] = useState(false);
   const [isBleSupported, setIsBleSupported] = useState(false);
   const [isBleConnected, setIsBleConnected] = useState(false);
+  const [hasSavedBle, setHasSavedBle] = useState(false);
   const [bleDeviceName, setBleDeviceName] = useState<string | null>(null);
   const [isConnectingBle, setIsConnectingBle] = useState(false);
   const [isAndroidDevice, setIsAndroidDevice] = useState(false);
@@ -112,11 +115,26 @@ export default function PrinterSettingsPage() {
     setSerialSupported(WebPrinterService.isWebSerialSupported());
     setIsSerialConnected(WebPrinterService.isSerialConnected());
     setIsBleSupported(WebPrinterService.isWebBluetoothSupported());
-    setIsBleConnected(WebPrinterService.isBluetoothConnected());
-    setBleDeviceName(WebPrinterService.getConnectedBluetoothDeviceName());
     setIsAndroidDevice(WebPrinterService.isAndroid());
     setIsMobileDevice(WebPrinterService.isMobile());
     setIsIOSDevice(WebPrinterService.isIOS());
+
+    // Subscribe to reactive Bluetooth connection updates
+    const unsubscribe = WebPrinterService.onBluetoothStatusChange((status) => {
+      setIsBleConnected(status.isConnected);
+      setIsConnectingBle(status.isConnecting);
+      setBleDeviceName(status.deviceName);
+      setHasSavedBle(status.hasSavedDevice);
+    });
+
+    // Auto-reconnect to saved printer if available (retains connection across page refresh)
+    if (WebPrinterService.hasSavedBluetoothDevice() && !WebPrinterService.isBluetoothConnected()) {
+      WebPrinterService.autoReconnectBluetooth(true).catch(() => {});
+    }
+
+    return () => {
+      unsubscribe();
+    };
   }, []);
 
   const handleConnectSerial = async () => {
@@ -147,6 +165,7 @@ export default function PrinterSettingsPage() {
       if (res.success) {
         setIsBleConnected(true);
         setBleDeviceName(res.deviceName || 'Thermal BLE Printer');
+        setHasSavedBle(true);
         setSuccessMsg(res.message);
         setTimeout(() => setSuccessMsg(null), 4000);
       } else {
@@ -161,23 +180,88 @@ export default function PrinterSettingsPage() {
     }
   };
 
+  const handleReconnectBle = async () => {
+    try {
+      setIsConnectingBle(true);
+      setErrorMsg(null);
+      const res = await WebPrinterService.reconnectBluetooth();
+      if (res.success) {
+        setSuccessMsg(res.message);
+        setTimeout(() => setSuccessMsg(null), 4000);
+      } else {
+        setErrorMsg(res.message);
+        setTimeout(() => setErrorMsg(null), 5000);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Reconnection failed');
+      setTimeout(() => setErrorMsg(null), 4000);
+    } finally {
+      setIsConnectingBle(false);
+    }
+  };
+
   const handleDisconnectBle = async () => {
     await WebPrinterService.disconnectBluetoothDevice();
     setIsBleConnected(false);
+    const msg = 'Disconnected from Bluetooth printer (printer saved for quick reconnect)';
+    setSuccessMsg(msg);
+    showToast(msg, 'info', 'Bluetooth Disconnected');
+    setTimeout(() => setSuccessMsg(null), 3000);
+  };
+
+  const handleForgetBle = async () => {
+    await WebPrinterService.forgetBluetoothDevice();
+    setIsBleConnected(false);
     setBleDeviceName(null);
-    setSuccessMsg('Disconnected from Bluetooth printer');
+    setHasSavedBle(false);
+    const msg = 'Bluetooth printer removed';
+    setSuccessMsg(msg);
+    showToast(msg, 'info', 'Printer Removed');
     setTimeout(() => setSuccessMsg(null), 3000);
   };
 
   const handleSaveFooter = async () => {
     try {
+      showToast('Saving receipt footer...', 'loading');
       await setCustomFooter(footerText.trim());
-      setSuccessMsg('Receipt footer updated successfully!');
+      const msg = 'Receipt footer updated successfully!';
+      setSuccessMsg(msg);
+      showToast(msg, 'success', 'Footer Saved');
       setTimeout(() => setSuccessMsg(null), 3000);
     } catch {
-      setErrorMsg('Failed to update receipt footer');
+      const msg = 'Failed to update receipt footer';
+      setErrorMsg(msg);
+      showToast(msg, 'danger', 'Save Failed');
       setTimeout(() => setErrorMsg(null), 3000);
     }
+  };
+
+  const handleSelectChannel = (channel: PrintChannel, label: string) => {
+    setPrintChannel(channel);
+    showToast(`Print dispatch channel set to ${label}.`, 'success', 'Channel Saved');
+  };
+
+  const handleSelectPaperWidth = (width: PaperWidth) => {
+    setPaperWidth(width);
+    showToast(`Thermal roll width set to ${width}.`, 'success', 'Paper Width Saved');
+  };
+
+  const handleToggleAutoPrintReceipt = (enabled: boolean) => {
+    setAutoPrintReceipt(enabled);
+    showToast(
+      `Auto-print customer receipt ${enabled ? 'enabled' : 'disabled'}.`,
+      'success',
+      'Preference Saved'
+    );
+  };
+
+  const handleToggleAutoPrintKot = (enabled: boolean) => {
+    setAutoPrintKot(enabled);
+    showToast(
+      `Auto-print kitchen ticket (KOT) ${enabled ? 'enabled' : 'disabled'}.`,
+      'success',
+      'Preference Saved'
+    );
   };
 
   const handleTestPrintReceipt = async () => {
@@ -224,11 +308,12 @@ export default function PrinterSettingsPage() {
     <AuthGuard>
       <AppShell>
         <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-4xl mx-auto">
+          <FloatingToast toast={toast} onDismiss={dismissToast} />
           {/* Header */}
           <div className="flex items-center justify-between">
             <button
               onClick={() => router.push('/settings')}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6] transition-colors"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Back to Settings</span>
@@ -245,13 +330,13 @@ export default function PrinterSettingsPage() {
                   Web Serial Connected (COM)
                 </span>
               ) : isAndroidDevice ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#EDF9F0] text-[#087A50] dark:bg-emerald-950/40 dark:text-emerald-400 border border-[#CBEAD4]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A] animate-pulse" />
                   Android POS Driver Ready
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#EDF9F0] text-[#087A50] dark:bg-emerald-950/40 dark:text-emerald-400 border border-[#CBEAD4]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A] animate-pulse" />
                   Browser Print Spooler Active
                 </span>
               )}
@@ -259,41 +344,41 @@ export default function PrinterSettingsPage() {
           </div>
 
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
               Thermal Printer & KOT Settings
             </h1>
-            <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
               Connect Bluetooth receipt & kitchen printers across Desktop and Mobile browser URLs (Android & iOS).
             </p>
           </div>
 
           {/* Feedback alerts */}
           {successMsg && (
-            <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 dark:border-emerald-900/40 dark:bg-emerald-950/20 p-3.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+            <div className="flex items-center gap-2 rounded-2xl border border-[#CBEAD4] bg-[#EDF9F0] dark:border-emerald-900/40 dark:bg-emerald-950/20 p-3.5 text-xs font-semibold text-[#087A50] dark:text-emerald-400">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>{successMsg}</span>
             </div>
           )}
 
           {errorMsg && (
-            <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 dark:border-rose-900/40 dark:bg-rose-950/20 p-3.5 text-xs font-semibold text-rose-700 dark:text-rose-400">
+            <div className="flex items-center gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] dark:border-rose-900/40 dark:bg-rose-950/20 p-3.5 text-xs font-semibold text-[#DC2626] dark:text-rose-400">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {/* Device Detection Banner */}
-          <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-4 flex flex-wrap items-center justify-between gap-3 shadow-card">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 text-[#DE8626]">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
                 {isMobileDevice ? <Smartphone className="h-5 w-5" /> : <Laptop className="h-5 w-5" />}
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-extrabold text-xs text-[#1E2930] dark:text-[#F3F4F6]">
+                  <span className="font-extrabold text-xs text-[#172033] dark:text-[#F8FAFC]">
                     Active Environment:
                   </span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#DE8626]/10 text-[#DE8626]">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
                     {isAndroidDevice
                       ? 'Android Mobile Browser (Chrome/Samsung)'
                       : isIOSDevice
@@ -303,7 +388,7 @@ export default function PrinterSettingsPage() {
                       : 'Desktop PC Browser (Windows / Mac)'}
                   </span>
                 </div>
-                <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] mt-0.5">
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                   {isAndroidDevice
                     ? 'Bluetooth thermal printers (MPT-II, PT-210) connect seamlessly via Direct BLE or RawBT.'
                     : isIOSDevice
@@ -318,16 +403,16 @@ export default function PrinterSettingsPage() {
             {/* Left Column: Settings & Actions (7 cols) */}
             <div className="lg:col-span-7 space-y-6">
               {/* Connection Channel Selector */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-3">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                     Printer Connection Method
                   </h3>
-                  <span className="text-[11px] font-bold text-[#DE8626] uppercase">
+                  <span className="text-[11px] font-bold text-[#E87916] uppercase">
                     Active: {printChannel}
                   </span>
                 </div>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                   Choose how your browser delivers ESC/POS commands to your thermal printer.
                 </p>
 
@@ -335,11 +420,11 @@ export default function PrinterSettingsPage() {
                   {/* Option 1: Auto */}
                   <button
                     type="button"
-                    onClick={() => setPrintChannel('auto')}
+                    onClick={() => handleSelectChannel('auto', 'Auto Smart Dispatch')}
                     className={`flex flex-col items-start p-3 rounded-2xl border text-left transition-all ${
                       printChannel === 'auto'
-                        ? 'border-[#DE8626] bg-amber-500/10 text-[#DE8626] font-bold ring-1 ring-[#DE8626]'
-                        : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#1E2930] dark:text-[#F3F4F6]'
+                        ? 'border-[#E87916] bg-[#FFEBD6]/45 dark:bg-[#E87916]/15 text-[#E87916] font-bold ring-1 ring-[#E87916]'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC]'
                     }`}
                   >
                     <div className="flex items-center gap-2 text-xs font-bold">
@@ -354,11 +439,11 @@ export default function PrinterSettingsPage() {
                   {/* Option 2: Web Bluetooth */}
                   <button
                     type="button"
-                    onClick={() => setPrintChannel('web_bluetooth')}
+                    onClick={() => handleSelectChannel('web_bluetooth', 'Direct Web Bluetooth')}
                     className={`flex flex-col items-start p-3 rounded-2xl border text-left transition-all ${
                       printChannel === 'web_bluetooth'
-                        ? 'border-[#DE8626] bg-amber-500/10 text-[#DE8626] font-bold ring-1 ring-[#DE8626]'
-                        : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#1E2930] dark:text-[#F3F4F6]'
+                        ? 'border-[#E87916] bg-[#FFEBD6]/45 dark:bg-[#E87916]/15 text-[#E87916] font-bold ring-1 ring-[#E87916]'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC]'
                     }`}
                   >
                     <div className="flex items-center gap-2 text-xs font-bold">
@@ -373,11 +458,11 @@ export default function PrinterSettingsPage() {
                   {/* Option 3: RawBT (Android) */}
                   <button
                     type="button"
-                    onClick={() => setPrintChannel('rawbt')}
+                    onClick={() => handleSelectChannel('rawbt', 'Android RawBT Protocol')}
                     className={`flex flex-col items-start p-3 rounded-2xl border text-left transition-all ${
                       printChannel === 'rawbt'
-                        ? 'border-[#DE8626] bg-amber-500/10 text-[#DE8626] font-bold ring-1 ring-[#DE8626]'
-                        : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#1E2930] dark:text-[#F3F4F6]'
+                        ? 'border-[#E87916] bg-[#FFEBD6]/45 dark:bg-[#E87916]/15 text-[#E87916] font-bold ring-1 ring-[#E87916]'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC]'
                     }`}
                   >
                     <div className="flex items-center gap-2 text-xs font-bold">
@@ -392,11 +477,11 @@ export default function PrinterSettingsPage() {
                   {/* Option 4: Browser Spooler */}
                   <button
                     type="button"
-                    onClick={() => setPrintChannel('browser_spooler')}
+                    onClick={() => handleSelectChannel('browser_spooler', 'Browser Spooler')}
                     className={`flex flex-col items-start p-3 rounded-2xl border text-left transition-all ${
                       printChannel === 'browser_spooler'
-                        ? 'border-[#DE8626] bg-amber-500/10 text-[#DE8626] font-bold ring-1 ring-[#DE8626]'
-                        : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#1E2930] dark:text-[#F3F4F6]'
+                        ? 'border-[#E87916] bg-[#FFEBD6]/45 dark:bg-[#E87916]/15 text-[#E87916] font-bold ring-1 ring-[#E87916]'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC]'
                     }`}
                   >
                     <div className="flex items-center gap-2 text-xs font-bold">
@@ -411,45 +496,91 @@ export default function PrinterSettingsPage() {
 
                 {/* Direct Web Bluetooth Device Pairing Card */}
                 {isBleSupported && (
-                  <div className="mt-3 p-3.5 rounded-2xl border border-blue-200 dark:border-blue-900/40 bg-blue-50/50 dark:bg-blue-950/20 space-y-2">
+                  <div className="mt-3 p-4 rounded-2xl border border-blue-200 dark:border-blue-900/40 bg-blue-50/50 dark:bg-blue-950/20 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <Bluetooth className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                        <span className="font-bold text-xs text-[#1E2930] dark:text-[#F3F4F6]">
+                        <span className="font-bold text-xs text-[#172033] dark:text-[#F8FAFC]">
                           Web Bluetooth BLE Connection
                         </span>
                       </div>
                       {isBleConnected ? (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#EDF9F0] dark:bg-emerald-950/30 border border-[#CBEAD4] dark:border-emerald-900/40 text-[#087A50] dark:text-emerald-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A] animate-pulse" />
                           Connected
                         </span>
+                      ) : isConnectingBle ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                          <RefreshCw className="h-3 w-3 animate-spin" />
+                          Connecting...
+                        </span>
+                      ) : hasSavedBle ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#FFEBD6] dark:bg-[#E87916]/20 border border-[#E87916]/25 text-[#B45309] dark:text-amber-400">
+                          Saved (Offline)
+                        </span>
                       ) : (
-                        <span className="text-[10px] text-[#667085] dark:text-[#94A3B8]">
+                        <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8]">
                           Not Paired
                         </span>
                       )}
                     </div>
 
-                    <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                       Connect directly to your Bluetooth Low Energy thermal printer from Chrome on Android or Desktop.
                     </p>
 
-                    {isBleConnected && bleDeviceName && (
+                    {bleDeviceName && (
                       <div className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                        Active Paired Printer: <strong>{bleDeviceName}</strong>
+                        {isBleConnected ? 'Active Paired Printer: ' : 'Saved Printer: '}
+                        <strong>{bleDeviceName}</strong>
                       </div>
                     )}
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       {isBleConnected ? (
-                        <button
-                          type="button"
-                          onClick={handleDisconnectBle}
-                          className="px-3 py-1.5 rounded-xl border border-rose-300 bg-rose-50 dark:bg-rose-950/30 text-xs font-bold text-rose-600 hover:bg-rose-100 transition-colors"
-                        >
-                          Disconnect Bluetooth
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleDisconnectBle}
+                            className="px-3 py-1.5 rounded-xl border border-[#FECACA] dark:border-red-900/40 bg-[#FEF2F2] dark:bg-red-950/30 text-xs font-bold text-[#DC2626] hover:bg-red-100 transition-colors"
+                          >
+                            Disconnect
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleForgetBle}
+                            className="px-2.5 py-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] text-xs font-medium text-[#64748B] dark:text-[#94A3B8] hover:bg-[#F8F7F4] dark:hover:bg-[#11151B] transition-colors"
+                          >
+                            Forget Printer
+                          </button>
+                        </>
+                      ) : hasSavedBle ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleReconnectBle}
+                            disabled={isConnectingBle}
+                            className="px-3 py-1.5 rounded-xl border border-blue-600 bg-blue-600 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-colors flex items-center gap-1.5"
+                          >
+                            <Bluetooth className="h-3.5 w-3.5" />
+                            <span>{isConnectingBle ? 'Reconnecting...' : `Reconnect (${bleDeviceName || 'Printer'})`}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleConnectBle}
+                            disabled={isConnectingBle}
+                            className="px-2.5 py-1.5 rounded-xl border border-blue-300 dark:border-blue-800 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                          >
+                            Pair Different Printer
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleForgetBle}
+                            className="px-2 py-1.5 rounded-xl text-xs font-medium text-[#64748B] dark:text-[#94A3B8] hover:text-[#DC2626] transition-colors"
+                          >
+                            Forget
+                          </button>
+                        </>
                       ) : (
                         <button
                           type="button"
@@ -467,11 +598,11 @@ export default function PrinterSettingsPage() {
 
                 {/* Android RawBT Setup Guide Card */}
                 {(isAndroidDevice || printChannel === 'rawbt') && (
-                  <div className="mt-3 p-3.5 rounded-2xl border border-amber-200 dark:border-amber-900/40 bg-amber-50/50 dark:bg-amber-950/20 space-y-2">
+                  <div className="mt-3 p-4 rounded-2xl border border-[#E87916]/25 bg-[#FFEBD6]/40 dark:bg-[#E87916]/10 space-y-2">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <Smartphone className="h-4 w-4 text-[#DE8626]" />
-                        <span className="font-bold text-xs text-[#1E2930] dark:text-[#F3F4F6]">
+                        <Smartphone className="h-4 w-4 text-[#E87916]" />
+                        <span className="font-bold text-xs text-[#172033] dark:text-[#F8FAFC]">
                           Android Bluetooth Thermal Setup (RawBT)
                         </span>
                       </div>
@@ -479,18 +610,18 @@ export default function PrinterSettingsPage() {
                         href={WebPrinterService.getRawBtPlayStoreUrl()}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#DE8626] hover:underline"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#E87916] hover:underline"
                       >
                         <span>Free on Play Store</span>
                         <ExternalLink className="h-3 w-3" />
                       </a>
                     </div>
 
-                    <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                       For standard ₹1,500–₹3,000 Bluetooth thermal printers (MPT-II, PT-210, Everycom):
                     </p>
 
-                    <ol className="list-decimal pl-4 space-y-1 text-[11px] text-[#1E2930] dark:text-[#F3F4F6] font-medium">
+                    <ol className="list-decimal pl-4 space-y-1 text-[11px] text-[#172033] dark:text-[#F8FAFC] font-medium">
                       <li>Install the <strong>RawBT</strong> app from Google Play Store on this Android phone.</li>
                       <li>Turn on Bluetooth and pair your thermal printer in Android Bluetooth Settings.</li>
                       <li>In RawBT, select your paired Bluetooth printer as the default printer.</li>
@@ -502,28 +633,28 @@ export default function PrinterSettingsPage() {
 
               {/* Windows Driver Guide / Web Serial Banner (Desktop only) */}
               {!isMobileDevice && (
-                <div className="rounded-2xl border border-amber-300 dark:border-amber-900/60 bg-amber-500/10 p-4 space-y-2.5">
+                <div className="rounded-2xl border border-[#E87916]/30 bg-[#FFEBD6]/35 dark:bg-[#E87916]/10 p-4 space-y-2.5">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2">
-                      <AlertCircle className="h-5 w-5 text-[#DE8626] shrink-0" />
-                      <h4 className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                      <AlertCircle className="h-5 w-5 text-[#E87916] shrink-0" />
+                      <h4 className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
                         Windows PC: MPT-II / USB Serial Guide
                       </h4>
                     </div>
                     <button
                       type="button"
                       onClick={() => setShowDriverGuide(!showDriverGuide)}
-                      className="text-xs font-bold text-[#DE8626] hover:underline cursor-pointer"
+                      className="text-xs font-bold text-[#E87916] hover:underline cursor-pointer"
                     >
                       {showDriverGuide ? 'Hide Steps' : 'View Quick Setup'}
                     </button>
                   </div>
-                  <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] leading-relaxed">
+                  <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
                     Connect directly to the printer COM port via Web Serial to bypass Windows printer driver installation.
                   </p>
 
                   {showDriverGuide && (
-                    <div className="mt-2 rounded-xl border border-amber-200 dark:border-amber-900/40 bg-white/80 dark:bg-[#1B2127]/80 p-3.5 space-y-2 text-[11px] text-[#1E2930] dark:text-[#F3F4F6]">
+                    <div className="mt-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-3.5 space-y-2 text-[11px] text-[#172033] dark:text-[#F8FAFC]">
                       <ol className="list-decimal pl-4 space-y-1.5 font-medium">
                         <li>
                           Open <strong>Windows Settings &gt; Bluetooth &amp; devices &gt; Printers &amp; scanners</strong>, click <strong>Add device</strong>, then select <strong>Add manually</strong>.
@@ -543,15 +674,15 @@ export default function PrinterSettingsPage() {
 
                   {/* Direct Web Serial Alternative */}
                   {serialSupported && (
-                    <div className="pt-2 border-t border-amber-200/60 dark:border-amber-900/40 flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <div className="pt-2.5 border-t border-[#E87916]/20 flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                         <strong>Web Serial (USB / COM):</strong> Direct binary stream.
                       </div>
                       {isSerialConnected ? (
                         <button
                           type="button"
                           onClick={handleDisconnectSerial}
-                          className="px-3 py-1.5 rounded-xl border border-rose-300 bg-rose-50 dark:bg-rose-950/20 text-xs font-bold text-rose-600 hover:bg-rose-100 transition-colors"
+                          className="px-3 py-1.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] dark:bg-red-950/20 text-xs font-bold text-[#DC2626] hover:bg-red-100 transition-colors"
                         >
                           Disconnect Web Serial
                         </button>
@@ -559,7 +690,7 @@ export default function PrinterSettingsPage() {
                         <button
                           type="button"
                           onClick={handleConnectSerial}
-                          className="px-3 py-1.5 rounded-xl border border-[#DE8626] bg-[#DE8626] text-xs font-bold text-white shadow-sm hover:bg-[#C4721C] transition-colors"
+                          className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] text-xs font-bold text-white shadow-sm transition-all"
                         >
                           Connect via Web Serial (COM Port)
                         </button>
@@ -570,27 +701,27 @@ export default function PrinterSettingsPage() {
               )}
 
               {/* Paper Width Selector */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-3">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                     Thermal Paper Width
                   </h3>
-                  <span className="text-[11px] font-bold text-[#DE8626] uppercase">
+                  <span className="text-[11px] font-bold text-[#E87916] uppercase">
                     Active: {paperWidth}
                   </span>
                 </div>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                   Select the roll size used by your billing counter receipt & kitchen printers.
                 </p>
 
                 <div className="grid grid-cols-2 gap-3 pt-2">
                   <button
                     type="button"
-                    onClick={() => setPaperWidth('58mm')}
+                    onClick={() => handleSelectPaperWidth('58mm')}
                     className={`flex flex-col items-center justify-center rounded-2xl border p-4 text-center transition-all ${
                       paperWidth === '58mm'
-                        ? 'border-[#DE8626] bg-amber-500/10 text-[#DE8626] font-bold shadow-sm ring-1 ring-[#DE8626]'
-                        : 'border-[#E7E1DA] dark:border-[#2B3540] text-[#667085] hover:border-gray-400 dark:hover:border-gray-600'
+                        ? 'border-[#E87916] bg-[#FFEBD6]/45 dark:bg-[#E87916]/15 text-[#E87916] font-bold shadow-xs ring-1 ring-[#E87916]'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] text-[#64748B] hover:border-[#E87916]/40'
                     }`}
                   >
                     <span className="text-lg font-extrabold">58mm (2 Inch)</span>
@@ -599,11 +730,11 @@ export default function PrinterSettingsPage() {
 
                   <button
                     type="button"
-                    onClick={() => setPaperWidth('80mm')}
+                    onClick={() => handleSelectPaperWidth('80mm')}
                     className={`flex flex-col items-center justify-center rounded-2xl border p-4 text-center transition-all ${
                       paperWidth === '80mm'
-                        ? 'border-[#DE8626] bg-amber-500/10 text-[#DE8626] font-bold shadow-sm ring-1 ring-[#DE8626]'
-                        : 'border-[#E7E1DA] dark:border-[#2B3540] text-[#667085] hover:border-gray-400 dark:hover:border-gray-600'
+                        ? 'border-[#E87916] bg-[#FFEBD6]/45 dark:bg-[#E87916]/15 text-[#E87916] font-bold shadow-xs ring-1 ring-[#E87916]'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] text-[#64748B] hover:border-[#E87916]/40'
                     }`}
                   >
                     <span className="text-lg font-extrabold">80mm (3 Inch)</span>
@@ -613,54 +744,54 @@ export default function PrinterSettingsPage() {
               </div>
 
               {/* Automated Printing Preferences */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
-                <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
+                <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                   Automated Printing Workflow
                 </h3>
 
                 {/* Auto Print Receipt */}
-                <div className="flex items-center justify-between py-2 border-b border-[#E7E1DA]/60 dark:border-[#2B3540]/60">
+                <div className="flex items-center justify-between py-2 border-b border-[#E8E5DF] dark:border-[#26323E]">
                   <div className="pr-4">
-                    <p className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
                       Auto-Print Customer Receipt
                     </p>
-                    <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                       Automatically print customer tax invoice when an order is paid or settled.
                     </p>
                   </div>
                   <input
                     type="checkbox"
                     checked={autoPrintReceipt}
-                    onChange={(e) => setAutoPrintReceipt(e.target.checked)}
-                    className="h-5 w-5 rounded accent-[#DE8626] cursor-pointer"
+                    onChange={(e) => handleToggleAutoPrintReceipt(e.target.checked)}
+                    className="h-5 w-5 rounded accent-[#E87916] cursor-pointer"
                   />
                 </div>
 
                 {/* Auto Print KOT */}
                 <div className="flex items-center justify-between py-2">
                   <div className="pr-4">
-                    <p className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
                       Auto-Print Kitchen Ticket (KOT)
                     </p>
-                    <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                       Automatically dispatch KOT slip to kitchen station when order is placed.
                     </p>
                   </div>
                   <input
                     type="checkbox"
                     checked={autoPrintKot}
-                    onChange={(e) => setAutoPrintKot(e.target.checked)}
-                    className="h-5 w-5 rounded accent-[#DE8626] cursor-pointer"
+                    onChange={(e) => handleToggleAutoPrintKot(e.target.checked)}
+                    className="h-5 w-5 rounded accent-[#E87916] cursor-pointer"
                   />
                 </div>
               </div>
 
               {/* Receipt Footer Customization */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-3">
-                <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-3">
+                <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                   Customer Receipt Footer
                 </h3>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                   Custom greeting or thank you note printed at the bottom of customer receipts.
                 </p>
 
@@ -670,12 +801,12 @@ export default function PrinterSettingsPage() {
                     value={footerText}
                     onChange={(e) => setFooterText(e.target.value)}
                     placeholder="e.g. Thank you! Visit us again."
-                    className="flex-1 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="flex-1 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2 text-xs text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                   <button
                     type="button"
                     onClick={handleSaveFooter}
-                    className="rounded-xl bg-[#DE8626] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#C4721C] transition-colors"
+                    className="rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95 transition-opacity"
                   >
                     Save
                   </button>
@@ -683,11 +814,11 @@ export default function PrinterSettingsPage() {
               </div>
 
               {/* Hardware Verification / Test Actions */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-3">
-                <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-3">
+                <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                   Hardware Verification
                 </h3>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                   Trigger a formatted test print through the active driver to verify column alignment, font size, and paper tear-off spacing.
                 </p>
 
@@ -696,7 +827,7 @@ export default function PrinterSettingsPage() {
                     type="button"
                     onClick={handleTestPrintReceipt}
                     disabled={isPrintingReceipt}
-                    className="flex items-center gap-2 rounded-xl border border-[#DE8626] bg-amber-500/10 px-4 py-2.5 text-xs font-bold text-[#DE8626] hover:bg-amber-500/20 disabled:opacity-50 transition-colors shadow-sm"
+                    className="flex items-center gap-2 rounded-xl border border-[#E87916]/30 bg-[#FFEBD6] dark:bg-[#E87916]/15 px-4 py-2.5 text-xs font-bold text-[#E87916] hover:opacity-90 disabled:opacity-50 transition-opacity shadow-2xs"
                   >
                     <Receipt className="h-4 w-4" />
                     <span>{isPrintingReceipt ? 'Printing...' : `Print Test Receipt (${paperWidth})`}</span>
@@ -706,7 +837,7 @@ export default function PrinterSettingsPage() {
                     type="button"
                     onClick={handleTestPrintKot}
                     disabled={isPrintingKot}
-                    className="flex items-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 px-4 py-2.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 disabled:opacity-50 transition-colors shadow-sm"
+                    className="flex items-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 px-4 py-2.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 disabled:opacity-50 transition-colors shadow-2xs"
                   >
                     <UtensilsCrossed className="h-4 w-4" />
                     <span>{isPrintingKot ? 'Printing...' : `Print Test KOT (${paperWidth})`}</span>
@@ -718,17 +849,17 @@ export default function PrinterSettingsPage() {
             {/* Right Column: Live Thermal Print Simulation (5 cols) */}
             <div className="lg:col-span-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                   Live Thermal Roll Preview
                 </h3>
-                <div className="inline-flex rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] p-0.5 bg-[#FAF7F2] dark:bg-[#151A20]">
+                <div className="inline-flex rounded-lg border border-[#E8E5DF] dark:border-[#26323E] p-0.5 bg-[#F8F7F4] dark:bg-[#11151B]">
                   <button
                     type="button"
                     onClick={() => setPreviewTab('receipt')}
                     className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors ${
                       previewTab === 'receipt'
-                        ? 'bg-white dark:bg-[#1B2127] text-[#DE8626] shadow-xs'
-                        : 'text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                        : 'text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                     }`}
                   >
                     Receipt
@@ -738,8 +869,8 @@ export default function PrinterSettingsPage() {
                     onClick={() => setPreviewTab('kot')}
                     className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors ${
                       previewTab === 'kot'
-                        ? 'bg-white dark:bg-[#1B2127] text-[#DE8626] shadow-xs'
-                        : 'text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                        : 'text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                     }`}
                   >
                     KOT
@@ -748,7 +879,7 @@ export default function PrinterSettingsPage() {
               </div>
 
               {/* Thermal Paper Visual Simulator */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 flex justify-center items-start overflow-x-auto min-h-[480px]">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 flex justify-center items-start overflow-x-auto min-h-[480px]">
                 <div
                   style={{
                     width: paperWidth === '80mm' ? '280px' : '210px',

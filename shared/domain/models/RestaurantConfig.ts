@@ -23,6 +23,7 @@ export interface RestaurantConfig {
   walletBalance?: number;
   isActive?: boolean;
   businessProfile?: 'QSR_CAFE' | 'DINE_IN' | 'HYBRID';
+  dineInPaymentMode?: string;
   orderingMode?: 'SCHEDULE' | 'MANUAL';
   isAcceptingOrdersManual?: boolean;
   manualPauseUntilUtc?: string | null;
@@ -67,6 +68,8 @@ export interface StoreOperatingStatus {
   orderingMode: 'SCHEDULE' | 'MANUAL';
   businessProfile?: 'QSR_CAFE' | 'DINE_IN' | 'HYBRID';
   isTableOrderingActive?: boolean;
+  isTableOrder?: boolean;
+  allowTableOrdering?: boolean;
   status: 'OPEN' | 'PAUSED' | 'CLOSED' | 'WALLET_EXHAUSTED';
   statusMessage: string;
   openingTime: string;
@@ -164,6 +167,27 @@ export interface RestaurantOrderingConfig {
   advanceBookingWindowDays?: number;
   requireAdvanceDeposit?: boolean;
   depositAmountPerPerson?: number;
+}
+
+export interface RestaurantDeliverySettings {
+  restaurantId: number;
+  restaurantName?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  hasCoordinates?: boolean;
+  isDeliveryEnabled: boolean;
+  isSelfPickupEnabled?: boolean;
+  isDineInEnabled?: boolean;
+  isPaymentRequiredForDelivery?: boolean;
+  allowCashOnDelivery?: boolean;
+  deliveryRadiusKm: number;
+  deliveryFee: number;
+  freeDeliveryAbove?: number | null;
+  minDeliveryOrderAmount: number;
+  dietaryType: 'PURE_VEG' | 'NON_VEG' | 'BOTH' | string;
+  cuisines?: string | null;
+  avgPrepTimeMinutes: number;
+  updatedDateUtc?: string | null;
 }
 
 export type { RestaurantReservationConfig } from './Table';

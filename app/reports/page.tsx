@@ -444,19 +444,19 @@ export default function ReportsPage() {
       <AppShell>
         <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
           {isSubLoaded && isExpired && !isReportsAllowed ? (
-            <div className="rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-white to-amber-500/5 dark:from-[#2D2319] dark:via-[#1B2127] dark:to-[#1F1811] p-8 text-center max-w-xl mx-auto shadow-xl space-y-4 my-12">
-              <div className="h-16 w-16 mx-auto rounded-2xl bg-amber-500/20 flex items-center justify-center text-[#DE8626]">
+            <div className="rounded-3xl border border-[#E87916]/30 bg-gradient-to-br from-[#FFEBD6]/40 via-white to-[#FFEBD6]/15 dark:from-[#2D2319] dark:via-[#161B22] dark:to-[#1F1811] p-8 text-center max-w-xl mx-auto shadow-card space-y-4 my-12">
+              <div className="h-16 w-16 mx-auto rounded-2xl bg-[#FFEBD6] dark:bg-[#E87916]/20 flex items-center justify-center text-[#E87916]">
                 <Crown className="w-8 h-8" />
               </div>
-              <h2 className="text-2xl font-black text-[#1E2930] dark:text-white">
+              <h2 className="text-2xl font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                 Business Reports &amp; BI Locked
               </h2>
-              <p className="text-sm text-[#667085] dark:text-[#94A3B8]">
+              <p className="text-sm text-[#64748B] dark:text-[#94A3B8]">
                 Deep sales analytics, shift telemetry, hourly heatmaps, dish performance, and cashier settlement statements require an active subscription tier with Reports &amp; Analytics entitlement.
               </p>
               <button
                 onClick={() => openRenewalModal(undefined, 'explore')}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-white font-bold text-sm shadow-md hover:opacity-95 transition-all"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white font-bold text-sm shadow-md shadow-[#E87916]/20 hover:opacity-95 transition-opacity"
               >
                 <Sparkles className="w-4 h-4" />
                 Upgrade Subscription Plan
@@ -467,30 +467,30 @@ export default function ReportsPage() {
               {/* Page Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                   Business Analytics & Telemetry
                 </h1>
-                <span className="rounded-full bg-[#DE8626]/10 px-3 py-0.5 text-xs font-bold text-[#DE8626]">
+                <span className="rounded-full bg-[#FFEBD6] dark:bg-[#E87916]/20 border border-[#E87916]/20 px-3 py-0.5 text-xs font-bold text-[#E87916]">
                   Real-Time Engine
                 </span>
               </div>
-              <p className="mt-1 text-xs sm:text-sm text-[#667085] dark:text-[#94A3B8]">
+              <p className="mt-1 text-xs sm:text-sm text-[#64748B] dark:text-[#94A3B8]">
                 Executive revenue trends, order throughput, top-selling dishes, category distribution, and peak rush telemetry.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               {/* Date Filter Buttons */}
-              <div className="flex items-center rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-1 text-xs shadow-xs">
+              <div className="flex items-center rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-1 text-xs shadow-xs">
                 {(['today', 'week', 'month'] as const).map((r) => (
                   <button
                     key={r}
                     onClick={() => setDateRange(r)}
                     className={`rounded-lg px-3 py-1.5 font-semibold capitalize transition-all ${
                       dateRange === r
-                        ? 'bg-[#DE8626] text-white shadow-sm'
-                        : 'text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                        : 'text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                     }`}
                   >
                     {r === 'today' ? 'Today' : r === 'week' ? 'Last 7 Days' : 'Last 30 Days'}
@@ -502,10 +502,10 @@ export default function ReportsPage() {
               <button
                 onClick={() => loadReportData(true)}
                 disabled={loading || refreshing}
-                className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 text-xs font-bold text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6] transition-colors"
+                className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-2 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F8F7F4] dark:hover:bg-[#1D242E] shadow-2xs transition-colors"
                 title="Refresh Analytics Data"
               >
-                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin text-[#DE8626]' : ''}`} />
+                <RefreshCw className={`h-4 w-4 text-[#64748B] ${refreshing ? 'animate-spin text-[#E87916]' : ''}`} />
                 <span>{refreshing ? 'Syncing...' : 'Sync'}</span>
               </button>
 
@@ -513,11 +513,11 @@ export default function ReportsPage() {
               <button
                 onClick={handlePrintConsolidatedLedger}
                 disabled={printingDoc === 'consolidated'}
-                className="flex items-center gap-2 rounded-xl border border-[#DE8626] bg-amber-500/10 px-3.5 py-2 text-xs font-extrabold text-[#DE8626] hover:bg-amber-500/20 transition-all shadow-xs disabled:opacity-50"
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] px-3.5 py-2 text-xs font-extrabold text-white shadow-md shadow-[#E87916]/20 hover:opacity-95 transition-opacity disabled:opacity-50"
                 title="Print Full Audit & Business Ledger (A4 Statement / Save as PDF)"
               >
                 {printingDoc === 'consolidated' ? (
-                  <RefreshCw className="h-4 w-4 animate-spin text-[#DE8626]" />
+                  <RefreshCw className="h-4 w-4 animate-spin" />
                 ) : (
                   <Download className="h-4 w-4" />
                 )}
@@ -532,17 +532,17 @@ export default function ReportsPage() {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {/* KPI 1: Gross Sales */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-2">
-                <span className="text-xs font-bold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-2">
+                <span className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
                   Gross Revenue
                 </span>
-                <h3 className="text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6]">
+                <h3 className="text-2xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   ₹{Number(dashboard?.todayGrossSales || salesSummary?.totalGrossSales || 0).toLocaleString('en-IN')}
                 </h3>
-                <div className="flex items-center justify-between text-xs text-[#667085] dark:text-[#94A3B8] pt-1 border-t border-[#E7E1DA]/40 dark:border-[#2B3540]/40">
+                <div className="flex items-center justify-between text-xs text-[#64748B] dark:text-[#94A3B8] pt-2 border-t border-[#E8E5DF] dark:border-[#26323E] tabular-nums">
                   <span>Net: ₹{Number(dashboard?.todayNetSales || salesSummary?.totalNetSales || 0).toLocaleString('en-IN')}</span>
                   {dashboard?.salesGrowthPercentage ? (
-                    <span className={`font-bold flex items-center ${dashboard.salesGrowthPercentage >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                    <span className={`font-bold flex items-center ${dashboard.salesGrowthPercentage >= 0 ? 'text-[#087A50]' : 'text-[#DC2626]'}`}>
                       {dashboard.salesGrowthPercentage >= 0 ? '+' : ''}{dashboard.salesGrowthPercentage}%
                     </span>
                   ) : null}
@@ -550,41 +550,41 @@ export default function ReportsPage() {
               </div>
 
               {/* KPI 2: Total Orders */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-2">
-                <span className="text-xs font-bold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-2">
+                <span className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
                   Orders Settled
                 </span>
-                <h3 className="text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6]">
+                <h3 className="text-2xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {dashboard?.todayCompletedOrders || salesSummary?.completedOrders || dashboard?.todayTotalOrders || 0}
                 </h3>
-                <div className="flex items-center justify-between text-xs text-[#667085] dark:text-[#94A3B8] pt-1 border-t border-[#E7E1DA]/40 dark:border-[#2B3540]/40">
+                <div className="flex items-center justify-between text-xs text-[#64748B] dark:text-[#94A3B8] pt-2 border-t border-[#E8E5DF] dark:border-[#26323E] tabular-nums">
                   <span>Active Pipeline: {dashboard?.todayActiveOrders || 0}</span>
                   <span>Cancelled: {dashboard?.todayCancelledOrders || salesSummary?.cancelledOrders || 0}</span>
                 </div>
               </div>
 
               {/* KPI 3: Average Order Value (AOV) */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-2">
-                <span className="text-xs font-bold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-2">
+                <span className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
                   Avg Ticket Size (AOV)
                 </span>
-                <h3 className="text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6]">
+                <h3 className="text-2xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   ₹{Math.round(Number(dashboard?.todayAverageOrderValue || salesSummary?.overallAverageOrderValue || 0))}
                 </h3>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] pt-1 border-t border-[#E7E1DA]/40 dark:border-[#2B3540]/40">
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] pt-2 border-t border-[#E8E5DF] dark:border-[#26323E]">
                   Average spend per bill
                 </p>
               </div>
 
               {/* KPI 4: GST & Taxes */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-2">
-                <span className="text-xs font-bold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+              <div className="rounded-2xl border border-[#CBEAD4] dark:border-emerald-800/40 bg-[#EDF9F0]/60 dark:bg-emerald-950/20 p-5 shadow-card space-y-2">
+                <span className="text-[11px] font-bold text-[#087A50] dark:text-emerald-400 uppercase tracking-wider">
                   GST Collected
                 </span>
-                <h3 className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                <h3 className="text-2xl font-extrabold text-[#087A50] dark:text-emerald-400 tabular-nums">
                   ₹{Number(dashboard?.todayTax || salesSummary?.totalTax || 0).toLocaleString('en-IN')}
                 </h3>
-                <div className="flex items-center justify-between text-xs text-[#667085] dark:text-[#94A3B8] pt-1 border-t border-[#E7E1DA]/40 dark:border-[#2B3540]/40">
+                <div className="flex items-center justify-between text-xs text-[#087A50]/80 dark:text-emerald-400/80 pt-2 border-t border-[#CBEAD4] dark:border-emerald-800/40 tabular-nums">
                   <span>Discounts: ₹{Number(dashboard?.todayDiscounts || salesSummary?.totalDiscount || 0).toLocaleString('en-IN')}</span>
                 </div>
               </div>
@@ -593,64 +593,64 @@ export default function ReportsPage() {
 
           {/* Live Kitchen Pipeline (KDS Telemetry) */}
           {kdsAllowed && (
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <ChefHat className="h-5 w-5 text-[#DE8626]" />
+                  <ChefHat className="h-5 w-5 text-[#E87916]" />
                   <div>
-                    <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                       Live Kitchen Throughput Pipeline (KDS)
                     </h3>
-                    <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                    <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                       Real-time ticket progression from front-of-house intake to guest delivery
                     </p>
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 self-start sm:self-auto">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-[#EDF9F0] text-[#087A50] dark:bg-emerald-950/40 dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-800/40 self-start sm:self-auto">
+                  <span className="h-2 w-2 rounded-full bg-[#16A34A] animate-pulse" />
                   KDS Live
                 </span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                <div className="p-4 rounded-xl border border-amber-500/20 bg-amber-500/5 flex flex-col items-center justify-center text-center">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                <div className="p-4 rounded-xl border border-[#E87916]/25 bg-[#FFEBD6]/45 dark:bg-[#E87916]/10 flex flex-col items-center justify-center text-center">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#E87916]">
                     Received (New)
                   </span>
-                  <span className="text-3xl font-black text-amber-600 dark:text-amber-400 my-1">
+                  <span className="text-3xl font-black text-[#E87916] my-1 tabular-nums">
                     {dashboard?.livePipeline?.pending ?? 0}
                   </span>
-                  <span className="text-[10px] text-[#667085] dark:text-[#94A3B8]">Waiting Kitchen Ack</span>
+                  <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8]">Waiting Kitchen Ack</span>
                 </div>
 
                 <div className="p-4 rounded-xl border border-blue-500/20 bg-blue-500/5 flex flex-col items-center justify-center text-center">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
                     In Kitchen
                   </span>
-                  <span className="text-3xl font-black text-blue-600 dark:text-blue-400 my-1">
+                  <span className="text-3xl font-black text-blue-600 dark:text-blue-400 my-1 tabular-nums">
                     {dashboard?.livePipeline?.inPreparation ?? 0}
                   </span>
-                  <span className="text-[10px] text-[#667085] dark:text-[#94A3B8]">Cooking at Station</span>
+                  <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8]">Cooking at Station</span>
                 </div>
 
-                <div className="p-4 rounded-xl border border-emerald-500/20 bg-emerald-500/5 flex flex-col items-center justify-center text-center">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                <div className="p-4 rounded-xl border border-[#CBEAD4] dark:border-emerald-800/40 bg-[#EDF9F0]/80 dark:bg-emerald-950/25 flex flex-col items-center justify-center text-center">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#087A50] dark:text-emerald-400">
                     Ready for Pickup
                   </span>
-                  <span className="text-3xl font-black text-emerald-600 dark:text-emerald-400 my-1">
+                  <span className="text-3xl font-black text-[#087A50] dark:text-emerald-400 my-1 tabular-nums">
                     {dashboard?.livePipeline?.ready ?? 0}
                   </span>
-                  <span className="text-[10px] text-[#667085] dark:text-[#94A3B8]">Plated at Counter</span>
+                  <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8]">Plated at Counter</span>
                 </div>
 
                 <div className="p-4 rounded-xl border border-purple-500/20 bg-purple-500/5 flex flex-col items-center justify-center text-center">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">
                     Served / Out
                   </span>
-                  <span className="text-3xl font-black text-purple-600 dark:text-purple-400 my-1">
+                  <span className="text-3xl font-black text-purple-600 dark:text-purple-400 my-1 tabular-nums">
                     {dashboard?.livePipeline?.served ?? 0}
                   </span>
-                  <span className="text-[10px] text-[#667085] dark:text-[#94A3B8]">Delivered to Guest</span>
+                  <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8]">Delivered to Guest</span>
                 </div>
               </div>
             </div>
@@ -660,30 +660,30 @@ export default function ReportsPage() {
           {loading && !salesSummary ? (
             <DashboardChartsSkeleton />
           ) : (
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <BarChart3 className="h-5 w-5 text-[#DE8626]" />
-                    <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <BarChart3 className="h-5 w-5 text-[#E87916]" />
+                    <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                       Sales &amp; Volume Trends
                     </h3>
                   </div>
-                  <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-0.5">
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                     Day-by-day revenue trajectory and order volume throughput across the selected timeframe
                   </p>
                 </div>
 
                 {/* View Switcher & Section Print Button */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] p-1 bg-[#FAF7F2] dark:bg-[#151A20] text-xs">
+                  <div className="inline-flex rounded-xl border border-[#E8E5DF] dark:border-[#26323E] p-1 bg-[#F8F7F4] dark:bg-[#11151B] text-xs">
                     <button
                       type="button"
                       onClick={() => setTrendTab('revenue')}
                       className={`px-3 py-1.5 font-bold rounded-lg transition-all ${
                         trendTab === 'revenue'
-                          ? 'bg-white dark:bg-[#1B2127] text-[#DE8626] shadow-xs'
-                          : 'text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                          ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                          : 'text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                       }`}
                     >
                       Revenue Trends (₹)
@@ -693,8 +693,8 @@ export default function ReportsPage() {
                       onClick={() => setTrendTab('orders')}
                       className={`px-3 py-1.5 font-bold rounded-lg transition-all ${
                         trendTab === 'orders'
-                          ? 'bg-white dark:bg-[#1B2127] text-[#DE8626] shadow-xs'
-                          : 'text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                          ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                          : 'text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                       }`}
                     >
                       Order Tickets (Qty)
@@ -705,11 +705,11 @@ export default function ReportsPage() {
                     type="button"
                     onClick={handlePrintDailySales}
                     disabled={printingDoc === 'sales'}
-                    className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-2 text-xs font-bold text-[#667085] hover:text-[#DE8626] dark:hover:text-[#DE8626] transition-colors shadow-2xs disabled:opacity-50"
+                    className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-2 text-xs font-bold text-[#64748B] hover:text-[#E87916] hover:border-[#E87916]/40 transition-colors shadow-2xs disabled:opacity-50"
                     title="Print Datewise Sales & Tax Ledger (A4 Statement)"
                   >
                     {printingDoc === 'sales' ? (
-                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#DE8626]" />
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#E87916]" />
                     ) : (
                       <Printer className="h-3.5 w-3.5" />
                     )}
@@ -736,30 +736,30 @@ export default function ReportsPage() {
           {/* SECTION 2: Top Selling Dishes & Category Distribution (2 Cols) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Top Revenue Dishes */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Flame className="h-5 w-5 text-[#DE8626]" />
-                  <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <Flame className="h-5 w-5 text-[#E87916]" />
+                  <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                     Top-Selling Dishes
                   </h3>
                 </div>
-                <span className="text-xs text-[#667085] dark:text-[#94A3B8]">Ranked by revenue</span>
+                <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">Ranked by revenue</span>
               </div>
 
               <TopSellingDishesChart items={topItems?.items || []} />
             </div>
 
             {/* Category Sales Distribution */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Layers className="h-5 w-5 text-[#DE8626]" />
-                  <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <Layers className="h-5 w-5 text-[#E87916]" />
+                  <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                     Category Revenue Distribution
                   </h3>
                 </div>
-                <span className="text-xs text-[#667085] dark:text-[#94A3B8]">By sales volume</span>
+                <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">By sales volume</span>
               </div>
 
               <CategoryBreakdownChart items={topItems?.items || []} />
@@ -769,15 +769,15 @@ export default function ReportsPage() {
           {/* SECTION 3: Hourly Peak Rush & Payment Method Breakdown (2 Cols) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Hourly Rush Heatmap */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <Clock className="h-5 w-5 text-[#DE8626]" />
+                  <Clock className="h-5 w-5 text-[#E87916]" />
                   <div>
-                    <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                       Hourly Rush Telemetry
                     </h3>
-                    <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                       24-hour traffic & shift patterns
                     </p>
                   </div>
@@ -785,14 +785,14 @@ export default function ReportsPage() {
 
                 {/* Day selector & quick pills */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1.5 bg-[#F5F2EB] dark:bg-[#1E252B] p-1 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] text-xs">
+                  <div className="flex items-center gap-1.5 bg-[#F8F7F4] dark:bg-[#11151B] p-1 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] text-xs">
                     <button
                       type="button"
                       onClick={() => handleHourlyDateChange(getLocalDateString())}
                       className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
                         hourlyDate === getLocalDateString()
-                          ? 'bg-white dark:bg-[#2B3540] text-[#DE8626] shadow-xs'
-                          : 'text-[#667085] dark:text-[#94A3B8] hover:text-[#1E2930]'
+                          ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                          : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033]'
                       }`}
                     >
                       Today
@@ -806,33 +806,33 @@ export default function ReportsPage() {
                       }}
                       className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
                         hourlyDate === getLocalDateString(new Date(Date.now() - 86400000))
-                          ? 'bg-white dark:bg-[#2B3540] text-[#DE8626] shadow-xs'
-                          : 'text-[#667085] dark:text-[#94A3B8] hover:text-[#1E2930]'
+                          ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                          : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033]'
                       }`}
                     >
                       Yesterday
                     </button>
-                    <div className="h-4 w-[1px] bg-[#E7E1DA] dark:bg-[#2B3540]" />
+                    <div className="h-4 w-[1px] bg-[#E8E5DF] dark:bg-[#26323E]" />
                     <input
                       type="date"
                       value={hourlyDate}
                       max={getLocalDateString()}
                       onChange={(e) => e.target.value && handleHourlyDateChange(e.target.value)}
-                      className="bg-transparent border-0 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] focus:outline-hidden px-1.5 cursor-pointer"
+                      className="bg-transparent border-0 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] focus:outline-hidden px-1.5 cursor-pointer"
                       title="Select custom date for hourly telemetry"
                     />
-                    {hourlyLoading && <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#DE8626] mr-1" />}
+                    {hourlyLoading && <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#E87916] mr-1" />}
                   </div>
 
                   <button
                     type="button"
                     onClick={handlePrintHourlyRush}
                     disabled={printingDoc === 'hourly'}
-                    className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-2.5 py-1.5 text-xs font-bold text-[#667085] hover:text-[#DE8626] dark:hover:text-[#DE8626] transition-colors shadow-2xs disabled:opacity-50"
+                    className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-2.5 py-1.5 text-xs font-bold text-[#64748B] hover:text-[#E87916] transition-colors shadow-2xs disabled:opacity-50"
                     title="Print Hourly Shift Telemetry (A4 Statement)"
                   >
                     {printingDoc === 'hourly' ? (
-                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#DE8626]" />
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#E87916]" />
                     ) : (
                       <Printer className="h-3.5 w-3.5" />
                     )}
@@ -852,15 +852,15 @@ export default function ReportsPage() {
             </div>
 
             {/* Payment Modes Breakdown */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <CreditCard className="h-5 w-5 text-[#DE8626]" />
+                  <CreditCard className="h-5 w-5 text-[#E87916]" />
                   <div>
-                    <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                       Payment Mode Breakdown
                     </h3>
-                    <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                       Settled receipts & register reconciliation
                     </p>
                   </div>
@@ -872,11 +872,11 @@ export default function ReportsPage() {
                     type="button"
                     onClick={() => handlePrintPaymentSettlement(false)}
                     disabled={printingDoc === 'payment-a4'}
-                    className="flex items-center gap-1 rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF8F5] dark:bg-[#1E252B] px-2.5 py-1 text-xs font-bold text-[#667085] hover:text-[#DE8626] dark:hover:text-[#DE8626] transition-colors shadow-2xs disabled:opacity-50"
+                    className="flex items-center gap-1 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-2.5 py-1 text-xs font-bold text-[#64748B] hover:text-[#E87916] transition-colors shadow-2xs disabled:opacity-50"
                     title="Print A4 Cashier Settlement Statement"
                   >
                     {printingDoc === 'payment-a4' ? (
-                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#DE8626]" />
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#E87916]" />
                     ) : (
                       <Printer className="h-3.5 w-3.5" />
                     )}
@@ -886,7 +886,7 @@ export default function ReportsPage() {
                     type="button"
                     onClick={() => handlePrintPaymentSettlement(true)}
                     disabled={printingDoc === 'payment-thermal'}
-                    className="flex items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-900/40 bg-amber-500/10 px-2 py-1 text-[11px] font-bold text-[#DE8626] hover:bg-amber-500/20 transition-colors shadow-2xs disabled:opacity-50"
+                    className="flex items-center gap-1 rounded-lg border border-[#E87916]/30 bg-[#FFEBD6] dark:bg-[#E87916]/15 px-2 py-1 text-[11px] font-bold text-[#E87916] hover:opacity-90 transition-opacity shadow-2xs disabled:opacity-50"
                     title="Print 80mm Thermal Receipt Slip (POS Counter)"
                   >
                     <span>80mm</span>
@@ -902,15 +902,15 @@ export default function ReportsPage() {
           </div>
 
           {/* SECTION 4: Top Revenue Dishes Detailed Table */}
-          <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-5 shadow-sm space-y-4">
+          <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Flame className="h-5 w-5 text-[#DE8626]" />
+                <Flame className="h-5 w-5 text-[#E87916]" />
                 <div>
-                  <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                     Menu Item Revenue Ledger
                   </h3>
-                  <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                  <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                     Full dish volume & category contribution details
                   </p>
                 </div>
@@ -920,11 +920,11 @@ export default function ReportsPage() {
                 type="button"
                 onClick={handlePrintMenuItemLedger}
                 disabled={printingDoc === 'menu'}
-                className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3 py-1.5 text-xs font-bold text-[#667085] hover:text-[#DE8626] dark:hover:text-[#DE8626] transition-colors shadow-2xs disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-1.5 text-xs font-bold text-[#64748B] hover:text-[#E87916] transition-colors shadow-2xs disabled:opacity-50"
                 title="Print Menu Item & Dish Performance Ledger (A4 Statement)"
               >
                 {printingDoc === 'menu' ? (
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#DE8626]" />
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#E87916]" />
                 ) : (
                   <Printer className="h-3.5 w-3.5" />
                 )}
@@ -933,13 +933,13 @@ export default function ReportsPage() {
             </div>
 
             {!topItems?.items || topItems.items.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[#667085]">
+              <div className="py-12 text-center text-xs text-[#64748B]">
                 No menu item sales recorded for the selected date range.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#E7E1DA] dark:border-[#2B3540] text-[#667085] dark:text-[#94A3B8]">
+                  <thead className="border-b border-[#E8E5DF] dark:border-[#26323E] text-[#64748B] dark:text-[#94A3B8]">
                     <tr>
                       <th className="pb-3 font-semibold">Rank</th>
                       <th className="pb-3 font-semibold">Dish Name</th>
@@ -949,27 +949,27 @@ export default function ReportsPage() {
                       <th className="pb-3 font-semibold text-right">Sales Share</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E7E1DA]/60 dark:divide-[#2B3540]/60">
+                  <tbody className="divide-y divide-[#E8E5DF] dark:divide-[#26323E]">
                     {topItems.items.map((item, idx) => (
-                      <tr key={item.itemId || idx} className="hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
-                        <td className="py-3 font-extrabold text-[#DE8626]">
+                      <tr key={item.itemId || idx} className="hover:bg-[#F8F7F4] dark:hover:bg-white/5 transition-colors">
+                        <td className="py-3 font-extrabold text-[#E87916] tabular-nums">
                           #{idx + 1}
                         </td>
-                        <td className="py-3 font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                        <td className="py-3 font-bold text-[#172033] dark:text-[#F8FAFC]">
                           {item.itemName}
                         </td>
-                        <td className="py-3 text-[#667085] dark:text-[#94A3B8]">
-                          <span className="rounded-md bg-black/5 dark:bg-white/5 px-2 py-0.5 text-[11px] font-medium">
+                        <td className="py-3 text-[#64748B] dark:text-[#94A3B8]">
+                          <span className="rounded-md bg-[#F8F7F4] dark:bg-white/5 border border-[#E8E5DF] dark:border-[#26323E] px-2 py-0.5 text-[11px] font-medium">
                             {item.categoryName || 'General'}
                           </span>
                         </td>
-                        <td className="py-3 text-center font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                        <td className="py-3 text-center font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                           {item.quantitySold || 0}
                         </td>
-                        <td className="py-3 text-right font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                        <td className="py-3 text-right font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                           ₹{Number(item.totalRevenue || 0).toLocaleString('en-IN')}
                         </td>
-                        <td className="py-3 text-right font-bold text-emerald-600 dark:text-emerald-400">
+                        <td className="py-3 text-right font-bold text-[#087A50] dark:text-emerald-400 tabular-nums">
                           {item.contributionPercentage ? `${item.contributionPercentage}%` : '-'}
                         </td>
                       </tr>

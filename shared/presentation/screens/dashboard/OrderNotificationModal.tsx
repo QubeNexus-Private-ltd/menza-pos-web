@@ -38,7 +38,17 @@ import {
   Utensils,
   Tag,
   ChefHat,
+  MapPin,
+  Navigation,
+  Truck,
 } from 'lucide-react-native';
+import {
+  isDeliveryOrder,
+  formatDeliveryAddress,
+  buildMapsDirectionsUrl,
+  getDeliveryPaymentBadge,
+  buildDeliveryReceiptExtras,
+} from '../../../domain/utils/deliveryHelpers';
 import { formatToIstTime, formatToIstDateTime } from '../../../core/utils/formatters';
 import { Colors } from '../../../core/theme/colors';
 import { Typography } from '../../../core/theme/typography';
@@ -311,6 +321,7 @@ export const OrderNotificationModal: React.FC<OrderNotificationModalProps> = ({
           cookingInstruction: it.cookingInstruction,
         })),
         grandTotal: targetOrder?.totalAmount || (isNotificationItem ? (item as OrderNotificationItem).totalAmount : 0),
+        ...buildDeliveryReceiptExtras(targetOrder),
         date: targetOrder?.createdAt ? new Date(targetOrder.createdAt) : new Date(),
         isKot: true,
       };
@@ -386,6 +397,7 @@ export const OrderNotificationModal: React.FC<OrderNotificationModalProps> = ({
         grandTotal: targetOrder.totalAmount,
         paymentMode: targetOrder.paymentMode || 'CASH',
         paymentStatus: targetOrder.paymentStatus || 'PAID',
+        ...buildDeliveryReceiptExtras(targetOrder),
         date: targetOrder.createdAt ? new Date(targetOrder.createdAt) : new Date(),
         isKot: false,
       };
@@ -485,6 +497,7 @@ export const OrderNotificationModal: React.FC<OrderNotificationModalProps> = ({
         grandTotal: totalAmount,
         paymentMode: targetOrder?.paymentMode || 'CASH',
         paymentStatus: targetOrder?.paymentStatus || 'PENDING',
+        ...buildDeliveryReceiptExtras(targetOrder),
         date: targetOrder?.createdAt ? new Date(targetOrder.createdAt) : new Date(),
         isKot: false,
         upiId: (
@@ -700,9 +713,15 @@ export const OrderNotificationModal: React.FC<OrderNotificationModalProps> = ({
                           ) : null}
 
                           <View style={styles.tableBadge}>
-                            <TableIcon size={11} color="#DE8626" />
+                            {isDeliveryOrder(item.orderData) || (item.orderTypeName || '').toLowerCase().includes('delivery') ? (
+                              <Truck size={11} color="#7E22CE" />
+                            ) : (
+                              <TableIcon size={11} color="#DE8626" />
+                            )}
                             <Text style={styles.tableBadgeText}>
-                              {item.tableName}
+                              {isDeliveryOrder(item.orderData) || (item.orderTypeName || '').toLowerCase().includes('delivery')
+                                ? 'Delivery'
+                                : item.tableName}
                             </Text>
                           </View>
 
@@ -950,6 +969,52 @@ export const OrderNotificationModal: React.FC<OrderNotificationModalProps> = ({
                   ) : null}
                 </View>
               </View>
+
+              {selectedOrderDetail && isDeliveryOrder(selectedOrderDetail) && (() => {
+                const deliveryAddr = formatDeliveryAddress(selectedOrderDetail);
+                const mapsUrl = buildMapsDirectionsUrl(selectedOrderDetail);
+                const payBadge = getDeliveryPaymentBadge(selectedOrderDetail);
+                return (
+                  <View style={styles.deliveryCardBox}>
+                    <View style={styles.deliveryCardHeader}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                        <MapPin size={14} color="#7E22CE" />
+                        <Text style={styles.deliveryCardTitle}>Home Delivery Address</Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.paymentModeBadge,
+                          payBadge.isCod ? styles.paymentModeBadgeCash : styles.paymentModeBadgeOnline,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.paymentModeBadgeText,
+                            payBadge.isCod ? styles.paymentModeBadgeTextCash : styles.paymentModeBadgeTextOnline,
+                          ]}
+                        >
+                          {payBadge.label}
+                        </Text>
+                      </View>
+                    </View>
+                    {deliveryAddr ? (
+                      <Text style={styles.deliveryCardAddr}>{deliveryAddr}</Text>
+                    ) : null}
+                    {selectedOrderDetail.deliveryInstructions ? (
+                      <Text style={styles.deliveryCardNote}>Note: {selectedOrderDetail.deliveryInstructions}</Text>
+                    ) : null}
+                    {mapsUrl ? (
+                      <TouchableOpacity
+                        style={styles.deliveryMapsBtn}
+                        onPress={() => Linking.openURL(mapsUrl)}
+                      >
+                        <Navigation size={13} color="#FFFFFF" />
+                        <Text style={styles.deliveryMapsBtnText}>Open Maps Directions</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                );
+              })()}
 
               {/* Items Card */}
               <View style={styles.detailItemsCard}>
@@ -2027,6 +2092,52 @@ const styles = StyleSheet.create({
   },
 
   detailSettleBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  deliveryCardBox: {
+    marginBottom: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FAF5FF',
+    borderWidth: 1,
+    borderColor: '#E9D5FF',
+    gap: 6,
+  },
+  deliveryCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  deliveryCardTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#581C87',
+  },
+  deliveryCardAddr: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#1F2937',
+    lineHeight: 18,
+  },
+  deliveryCardNote: {
+    fontSize: 11.5,
+    color: '#9A3412',
+    fontWeight: '600',
+  },
+  deliveryMapsBtn: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#7E22CE',
+    borderRadius: 9,
+    paddingVertical: 9,
+  },
+  deliveryMapsBtnText: {
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '800',

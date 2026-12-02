@@ -336,6 +336,7 @@ export default function SuperAdminPlansPage() {
   const [description, setDescription] = useState('');
   const [billingCycle, setBillingCycle] = useState('MONTHLY');
   const [durationInDays, setDurationInDays] = useState('30');
+  const [isTrial, setIsTrial] = useState(false);
   const [price, setPrice] = useState('');
   const [discountAmount, setDiscountAmount] = useState('0');
   const [includedWalletCredit, setIncludedWalletCredit] = useState('0');
@@ -756,6 +757,7 @@ export default function SuperAdminPlansPage() {
     setDescription('');
     setBillingCycle('MONTHLY');
     setDurationInDays('30');
+    setIsTrial(false);
     setPrice('');
     setDiscountAmount('0');
     setIncludedWalletCredit('0');
@@ -826,6 +828,9 @@ export default function SuperAdminPlansPage() {
         planName: planName.trim(),
         description: description.trim(),
         billingCycle,
+        subscriptionType: isTrial ? 'FREE_TRIAL' : 'STANDARD',
+        isTrial,
+        isOneTimePerRestaurant: isTrial,
         durationInDays: parseInt(durationInDays, 10) || 30,
         durationDays: parseInt(durationInDays, 10) || 30,
         price: parsedPrice,
@@ -1216,6 +1221,40 @@ export default function SuperAdminPlansPage() {
                 {/* ------------------------------------------------------------- */}
                 {currentStep === 1 && (
                   <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-4 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-3.5">
+                      <div>
+                        <p className="text-xs font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                          One-Time Free Trial Plan
+                        </p>
+                        <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                          Once accepted by a restaurant, the restaurant cannot choose or renew this trial plan again.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !isTrial;
+                          setIsTrial(next);
+                          if (next) {
+                            if (!planCode.trim()) setPlanCode('FREE_TRIAL');
+                            if (!planName.trim()) setPlanName('14-Day Free Trial');
+                            setDurationInDays('14');
+                            setPrice('0');
+                            setDiscountAmount('0');
+                          }
+                        }}
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                          isTrial ? 'bg-[#DE8626]' : 'bg-stone-300 dark:bg-stone-700'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+                            isTrial ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-xs font-semibold text-[#667085] uppercase mb-1">

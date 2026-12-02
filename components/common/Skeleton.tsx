@@ -16,28 +16,43 @@ export const Skeleton: React.FC<SkeletonProps> = ({ className = '', ...props }) 
   );
 };
 
-/** Dashboard & Reports: 4 KPI Summary Cards Skeleton */
+/** Dashboard & Reports: Revenue + Trend & 5 KPI Summary Cards Skeleton */
 export const DashboardMetricsSkeleton: React.FC = () => {
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <div
-          key={i}
-          className="rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-4 sm:p-5 animate-pulse space-y-3 shadow-xs"
-        >
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="xl:col-span-6 min-h-[195px] rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 sm:p-6 animate-pulse flex flex-col justify-between shadow-card">
           <div className="flex items-center justify-between">
-            <Skeleton className="h-3.5 w-28 rounded-md" />
-            <Skeleton className="h-8 w-8 rounded-xl" />
+            <Skeleton className="h-6 w-36 rounded-lg" />
+            <Skeleton className="h-8 w-28 rounded-full" />
           </div>
-          <div className="space-y-1.5 pt-1">
-            <Skeleton className="h-8 w-32 rounded-lg" />
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-3.5 w-16 rounded" />
-              <Skeleton className="h-3.5 w-20 rounded" />
-            </div>
-          </div>
+          <Skeleton className="h-10 w-44 rounded-lg my-3" />
+          <Skeleton className="h-3 w-full rounded-full" />
         </div>
-      ))}
+        <div className="xl:col-span-6 min-h-[195px] rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-5 py-4 animate-pulse space-y-3 shadow-card">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-7 w-40 rounded-lg" />
+            <Skeleton className="h-8 w-44 rounded-xl" />
+          </div>
+          <Skeleton className="h-28 w-full rounded-xl" />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3.5">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div
+            key={i}
+            className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 animate-pulse space-y-3 shadow-card"
+          >
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-3.5 w-24 rounded-md" />
+              <Skeleton className="h-8 w-8 rounded-xl" />
+            </div>
+            <Skeleton className="h-7 w-20 rounded-lg" />
+            <Skeleton className="h-3 w-28 rounded" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 };
@@ -184,14 +199,14 @@ export const MenuGridSkeleton: React.FC<{ count?: number }> = ({ count = 8 }) =>
 /** POS Billing Page: Dish Tile Skeleton */
 export const PosGridSkeleton: React.FC<{ count?: number }> = ({ count = 8 }) => {
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5 sm:gap-3">
+    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
-          className="h-48 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] overflow-hidden flex flex-col justify-between animate-pulse shadow-xs"
+          className="h-48 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] overflow-hidden flex flex-col justify-between animate-pulse shadow-card"
         >
           {/* Image Placeholder */}
-          <div className="relative h-28 w-full bg-black/10 dark:bg-white/10 flex items-center justify-center">
+          <div className="relative h-28 w-full bg-black/5 dark:bg-white/10 flex items-center justify-center">
             <div className="absolute top-2 left-2">
               <Skeleton className="h-4 w-4 rounded" />
             </div>
@@ -201,7 +216,7 @@ export const PosGridSkeleton: React.FC<{ count?: number }> = ({ count = 8 }) => 
           <div className="p-2.5 space-y-2 flex-1 flex flex-col justify-between">
             <Skeleton className="h-3.5 w-4/5 rounded" />
             <div className="flex items-center justify-between pt-1">
-              <Skeleton className="h-5 w-14 rounded-md bg-[#DE8626]/20" />
+              <Skeleton className="h-5 w-14 rounded-md bg-[#E87916]/20" />
               <Skeleton className="h-5 w-5 rounded-full" />
             </div>
           </div>

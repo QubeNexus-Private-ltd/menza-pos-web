@@ -152,6 +152,24 @@ export default function InventoryPage() {
   const isInventoryAllowed = isFeatureAllowed('inventory');
 
   const [activeTab, setActiveTab] = useState<TabType>('scanner');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    if (
+      tabParam === 'scanner' ||
+      tabParam === 'ingredients' ||
+      tabParam === 'recipes' ||
+      tabParam === 'movements' ||
+      tabParam === 'waste' ||
+      tabParam === 'history'
+    ) {
+      setActiveTab(tabParam);
+    } else if (tabParam === 'stock') {
+      setActiveTab('ingredients');
+    }
+  }, []);
   const [loading, setLoading] = useState<boolean>(false);
   const [scanning, setScanning] = useState<boolean>(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -967,70 +985,70 @@ export default function InventoryPage() {
         <AppShell>
           <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-8">
             {/* Upgrade Paywall Hero */}
-            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#DE8626]/15 via-amber-500/5 to-emerald-500/10 border border-[#DE8626]/30 p-8 sm:p-12 text-center shadow-lg">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#DE8626]/10 border border-[#DE8626]/20 text-[#DE8626] font-bold text-xs uppercase tracking-wider mb-6">
-                <Crown className="w-4 h-4 text-[#DE8626]" />
+            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FFEBD6]/60 via-white to-[#EDF9F0]/50 dark:from-[#E87916]/15 dark:via-[#161B22] dark:to-emerald-950/20 border border-[#E87916]/30 p-8 sm:p-12 text-center shadow-card">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFEBD6] dark:bg-[#E87916]/20 border border-[#E87916]/25 text-[#E87916] font-bold text-xs uppercase tracking-wider mb-6">
+                <Crown className="w-4 h-4 text-[#E87916]" />
                 Subscription Plan Addon Required
               </div>
 
-              <h1 className="text-3xl sm:text-4xl font-extrabold text-neutral-900 dark:text-white tracking-tight">
+              <h1 className="text-3xl sm:text-4xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tracking-tight">
                 Unlock AI Inventory & Smart Stock Management
               </h1>
-              <p className="mt-4 text-base text-neutral-600 dark:text-neutral-400 max-w-2xl mx-auto leading-relaxed">
+              <p className="mt-4 text-base text-[#64748B] dark:text-[#94A3B8] max-w-2xl mx-auto leading-relaxed">
                 Automate your entire kitchen supply chain with AI bill parsing, recipe costing (BOM), real-time KOT stock depletion, and automated waste auditing.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
                 <button
                   onClick={() => openRenewalModal(undefined, 'explore')}
-                  className="flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#DE8626] to-[#B7791F] text-white font-bold text-sm shadow-md hover:brightness-110 active:scale-95 transition-all"
+                  className="flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white font-bold text-sm shadow-md shadow-[#E87916]/20 hover:opacity-95 active:scale-95 transition-all"
                 >
                   <Sparkles className="w-4 h-4" />
                   Upgrade Subscription Plan
                 </button>
                 <button
                   onClick={() => openRenewalModal(undefined, 'renew')}
-                  className="flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700 font-semibold text-sm hover:bg-neutral-50 dark:hover:bg-neutral-700 active:scale-95 transition-all shadow-sm"
+                  className="flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-white dark:bg-[#161B22] text-[#172033] dark:text-[#F8FAFC] border border-[#E8E5DF] dark:border-[#26323E] font-semibold text-sm hover:bg-[#F8F7F4] dark:hover:bg-[#1D242E] active:scale-95 transition-all shadow-2xs"
                 >
                   View Active Plan Details
                 </button>
               </div>
 
               {subscription && (
-                <p className="mt-4 text-xs text-neutral-500 dark:text-neutral-400">
-                  Current Active Plan: <span className="font-semibold text-neutral-700 dark:text-neutral-200">{subscription.planName || 'Standard'}</span> ({subscription.daysRemaining} days remaining)
+                <p className="mt-4 text-xs text-[#64748B] dark:text-[#94A3B8]">
+                  Current Active Plan: <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{subscription.planName || 'Standard'}</span> ({subscription.daysRemaining} days remaining)
                 </p>
               )}
             </div>
 
             {/* Feature Highlights Grid */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="p-6 rounded-2xl bg-white dark:bg-neutral-800 border border-neutral-200/80 dark:border-neutral-700/80 shadow-sm space-y-3">
-                <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center">
+              <div className="p-6 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] shadow-card space-y-3">
+                <div className="w-12 h-12 rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916] flex items-center justify-center">
                   <Camera className="w-6 h-6" />
                 </div>
-                <h3 className="text-base font-bold text-neutral-900 dark:text-white">Multimodal Vision AI Scanner</h3>
-                <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">Multimodal Vision AI Scanner</h3>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
                   Digitizes handwritten Hindi mandi parchis, dairy challans, and printed GST tax invoices in seconds. No manual typing needed.
                 </p>
               </div>
 
-              <div className="p-6 rounded-2xl bg-white dark:bg-neutral-800 border border-neutral-200/80 dark:border-neutral-700/80 shadow-sm space-y-3">
-                <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+              <div className="p-6 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] shadow-card space-y-3">
+                <div className="w-12 h-12 rounded-xl bg-[#EDF9F0] dark:bg-emerald-950/30 text-[#087A50] flex items-center justify-center">
                   <ChefHat className="w-6 h-6" />
                 </div>
-                <h3 className="text-base font-bold text-neutral-900 dark:text-white">Dish Recipes & Live Food Costing</h3>
-                <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">Dish Recipes & Live Food Costing</h3>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
                   Map raw materials to dishes, compute real-time recipe food cost %, protect margins, and automatically deduct stock when KOT orders are placed.
                 </p>
               </div>
 
-              <div className="p-6 rounded-2xl bg-white dark:bg-neutral-800 border border-neutral-200/80 dark:border-neutral-700/80 shadow-sm space-y-3">
-                <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
+              <div className="p-6 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] shadow-card space-y-3">
+                <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center">
                   <Activity className="w-6 h-6" />
                 </div>
-                <h3 className="text-base font-bold text-neutral-900 dark:text-white">360° Stock Ledger & Loss Auditing</h3>
-                <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">360° Stock Ledger & Loss Auditing</h3>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
                   Full audit trail of every purchase, consumption, waste, and manual adjustment. Reorder notifications when ingredients run low.
                 </p>
               </div>
@@ -1046,26 +1064,26 @@ export default function InventoryPage() {
       <AppShell>
         <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
           {/* Top Hero Banner */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-500/10 via-emerald-500/5 to-transparent border border-amber-500/20 p-6 sm:p-8 backdrop-blur-xl">
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#FFEBD6]/55 via-white to-[#EDF9F0]/45 dark:from-[#E87916]/15 dark:via-[#161B22] dark:to-emerald-950/15 border border-[#E8E5DF] dark:border-[#26323E] p-6 sm:p-8 shadow-card">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500 text-white shadow-sm">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs">
                     <Sparkles className="w-3.5 h-3.5" />
                     AI-Powered Inventory & BOM
                   </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#EDF9F0] text-[#087A50] dark:bg-emerald-950/40 dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-800/40">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Auto-Depletion Active on KOT Orders
                   </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-neutral-900/10 dark:bg-neutral-100/10 text-neutral-800 dark:text-neutral-200 border border-neutral-300 dark:border-neutral-700">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] border border-[#E8E5DF] dark:border-[#26323E]">
                     Outlet: {activeRestaurant?.restaurantName || (restaurants.length > 0 ? restaurants[0].restaurantName : 'Active Restaurant')} (#{restId})
                   </span>
                 </div>
-                <h1 className="text-3xl font-extrabold tracking-tight text-neutral-900 dark:text-white">
+                <h1 className="text-3xl font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                   Smart Kitchen Inventory Hub
                 </h1>
-                <p className="text-sm text-neutral-600 dark:text-neutral-400 max-w-2xl leading-relaxed">
+                <p className="text-sm text-[#64748B] dark:text-[#94A3B8] max-w-2xl leading-relaxed">
                   Extract handwritten mandi slips & vendor bills with multimodal Vision AI, track real-time dish recipe costs (BOM), and monitor full 360° kitchen stock movements.
                 </p>
               </div>
@@ -1077,16 +1095,16 @@ export default function InventoryPage() {
                     setActiveTab('scanner');
                     fileInputRef.current?.click();
                   }}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-white font-bold text-sm shadow-md transition-all"
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:opacity-95 active:scale-95 text-white font-bold text-sm shadow-md shadow-[#E87916]/20 transition-all"
                 >
                   <Camera className="w-4 h-4" />
                   Scan Paper Bill
                 </button>
                 <button
                   onClick={() => setShowAddModal(true)}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-800 dark:text-white border border-neutral-200 dark:border-neutral-700 font-semibold text-sm shadow-sm transition-all"
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-[#161B22] hover:bg-[#F8F7F4] dark:hover:bg-[#1D242E] text-[#172033] dark:text-[#F8FAFC] border border-[#E8E5DF] dark:border-[#26323E] font-semibold text-sm shadow-2xs transition-all"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-4 h-4 text-[#E87916]" />
                   Add Ingredient
                 </button>
               </div>
@@ -1095,70 +1113,70 @@ export default function InventoryPage() {
 
           {/* KPI Analytics Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-            <div className="p-4 rounded-2xl bg-white dark:bg-neutral-800 border border-neutral-200/80 dark:border-neutral-700/80 shadow-sm flex flex-col justify-between">
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] shadow-card flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
                   Stock Holding Value
                 </span>
-                <span className="p-2 rounded-xl bg-emerald-500/10 text-emerald-500">
+                <span className="p-2 rounded-xl bg-[#EDF9F0] text-[#087A50]">
                   <IndianRupee className="w-4 h-4" />
                 </span>
               </div>
-              <p className="text-2xl font-black mt-2 text-neutral-900 dark:text-white">
+              <p className="text-2xl font-extrabold mt-2 text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                 ₹{totalStockHoldingValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
               </p>
-              <span className="text-[11px] text-neutral-500 mt-1 block font-medium">
+              <span className="text-[11px] text-[#64748B] mt-1 block font-medium tabular-nums">
                 {ingredients.length} raw ingredients tracked
               </span>
             </div>
 
-            <div className="p-4 rounded-2xl bg-white dark:bg-neutral-800 border border-neutral-200/80 dark:border-neutral-700/80 shadow-sm flex flex-col justify-between">
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] shadow-card flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
                   Reorder Alert
                 </span>
-                <span className={`p-2 rounded-xl ${lowStockCount > 0 ? 'bg-rose-500/10 text-rose-500' : 'bg-neutral-100 text-neutral-400 dark:bg-neutral-700'}`}>
+                <span className={`p-2 rounded-xl ${lowStockCount > 0 ? 'bg-[#FEF2F2] text-[#DC2626]' : 'bg-[#F8F7F4] text-[#94A3B8] dark:bg-[#11151B]'}`}>
                   <AlertTriangle className="w-4 h-4" />
                 </span>
               </div>
-              <p className={`text-2xl font-black mt-2 ${lowStockCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-neutral-900 dark:text-white'}`}>
+              <p className={`text-2xl font-extrabold mt-2 tabular-nums ${lowStockCount > 0 ? 'text-[#DC2626]' : 'text-[#172033] dark:text-[#F8FAFC]'}`}>
                 {lowStockCount} Items
               </p>
-              <span className="text-[11px] text-neutral-500 mt-1 block font-medium">
+              <span className="text-[11px] text-[#64748B] mt-1 block font-medium">
                 {lowStockCount > 0 ? 'Requires immediate restock' : 'All stock levels optimal'}
               </span>
             </div>
 
-            <div className="p-4 rounded-2xl bg-white dark:bg-neutral-800 border border-neutral-200/80 dark:border-neutral-700/80 shadow-sm flex flex-col justify-between">
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] shadow-card flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
                   Recipe Yield Coverage
                 </span>
-                <span className="p-2 rounded-xl bg-amber-500/10 text-amber-500">
+                <span className="p-2 rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
                   <ChefHat className="w-4 h-4" />
                 </span>
               </div>
-              <p className="text-2xl font-black mt-2 text-neutral-900 dark:text-white">
+              <p className="text-2xl font-extrabold mt-2 text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                 {recipes.filter((r) => r.ingredientsCount > 0).length} / {recipes.length} Dishes
               </p>
-              <span className="text-[11px] text-neutral-500 mt-1 block font-medium">
+              <span className="text-[11px] text-[#64748B] mt-1 block font-medium">
                 Live cost & KOT auto-deduction
               </span>
             </div>
 
-            <div className="p-4 rounded-2xl bg-white dark:bg-neutral-800 border border-neutral-200/80 dark:border-neutral-700/80 shadow-sm flex flex-col justify-between">
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] shadow-card flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
                   Kitchen Loss / Waste
                 </span>
-                <span className="p-2 rounded-xl bg-rose-500/10 text-rose-500">
+                <span className="p-2 rounded-xl bg-[#FEF2F2] text-[#DC2626]">
                   <Trash2 className="w-4 h-4" />
                 </span>
               </div>
-              <p className="text-2xl font-black mt-2 text-rose-600 dark:text-rose-400">
+              <p className="text-2xl font-extrabold mt-2 text-[#DC2626] tabular-nums">
                 ₹{totalWasteLoss.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
               </p>
-              <span className="text-[11px] text-neutral-500 mt-1 block font-medium">
+              <span className="text-[11px] text-[#64748B] mt-1 block font-medium tabular-nums">
                 {wasteLogs.length} recorded incidents
               </span>
             </div>
@@ -1166,19 +1184,19 @@ export default function InventoryPage() {
 
           {/* Segmented Navigation Bar */}
           <div className="overflow-x-auto no-scrollbar">
-            <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-neutral-100/80 dark:bg-neutral-900/80 border border-neutral-200/70 dark:border-neutral-800/70 w-max min-w-full sm:min-w-0">
+            <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] shadow-2xs w-max min-w-full sm:min-w-0">
               <button
                 onClick={() => setActiveTab('scanner')}
                 className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   activeTab === 'scanner'
-                    ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
-                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                    ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                 }`}
               >
-                <Camera className="w-4 h-4 text-amber-500" />
+                <Camera className={`w-4 h-4 ${activeTab === 'scanner' ? 'text-white' : 'text-[#E87916]'}`} />
                 AI Bill Scanner
                 {scannedBill && (
-                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                  <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
                 )}
               </button>
 
@@ -1186,14 +1204,14 @@ export default function InventoryPage() {
                 onClick={() => setActiveTab('ingredients')}
                 className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   activeTab === 'ingredients'
-                    ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
-                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                    ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                 }`}
               >
-                <Boxes className="w-4 h-4 text-emerald-500" />
+                <Boxes className={`w-4 h-4 ${activeTab === 'ingredients' ? 'text-white' : 'text-[#087A50]'}`} />
                 Raw Materials ({ingredients.length})
                 {lowStockCount > 0 && (
-                  <span className="px-1.5 py-0.5 text-[10px] bg-red-500 text-white rounded-full font-bold">
+                  <span className={`px-1.5 py-0.5 text-[10px] rounded-full font-bold ${activeTab === 'ingredients' ? 'bg-white text-[#E87916]' : 'bg-[#DC2626] text-white'}`}>
                     {lowStockCount}
                   </span>
                 )}
@@ -1203,11 +1221,11 @@ export default function InventoryPage() {
                 onClick={() => setActiveTab('recipes')}
                 className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   activeTab === 'recipes'
-                    ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
-                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                    ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                 }`}
               >
-                <ChefHat className="w-4 h-4 text-amber-500" />
+                <ChefHat className={`w-4 h-4 ${activeTab === 'recipes' ? 'text-white' : 'text-[#E87916]'}`} />
                 Dish Recipes & BOM
               </button>
 
@@ -1215,11 +1233,11 @@ export default function InventoryPage() {
                 onClick={() => setActiveTab('movements')}
                 className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   activeTab === 'movements'
-                    ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
-                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                    ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                 }`}
               >
-                <Activity className="w-4 h-4 text-blue-500" />
+                <Activity className={`w-4 h-4 ${activeTab === 'movements' ? 'text-white' : 'text-blue-600'}`} />
                 Stock Movement Ledger
               </button>
 
@@ -1227,11 +1245,11 @@ export default function InventoryPage() {
                 onClick={() => setActiveTab('waste')}
                 className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   activeTab === 'waste'
-                    ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
-                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                    ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                 }`}
               >
-                <Trash2 className="w-4 h-4 text-rose-500" />
+                <Trash2 className={`w-4 h-4 ${activeTab === 'waste' ? 'text-white' : 'text-[#DC2626]'}`} />
                 Waste Tracking ({wasteLogs.length})
               </button>
 
@@ -1239,11 +1257,11 @@ export default function InventoryPage() {
                 onClick={() => setActiveTab('history')}
                 className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   activeTab === 'history'
-                    ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
-                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                    ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                 }`}
               >
-                <Receipt className="w-4 h-4 text-neutral-500" />
+                <Receipt className={`w-4 h-4 ${activeTab === 'history' ? 'text-white' : 'text-[#64748B]'}`} />
                 Invoice Archive ({historyInvoices.length})
               </button>
             </div>
@@ -1277,14 +1295,14 @@ export default function InventoryPage() {
               {!scannedBill ? (
                 <div className="space-y-6">
                   {/* Upload Dropzone */}
-                  <div className="rounded-3xl border-2 border-dashed border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-850 p-8 sm:p-12 text-center transition-all hover:border-amber-400">
-                    <div className="mx-auto w-16 h-16 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center mb-4">
+                  <div className="rounded-3xl border-2 border-dashed border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-8 sm:p-12 text-center shadow-card transition-all hover:border-[#E87916]">
+                    <div className="mx-auto w-16 h-16 rounded-2xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916] flex items-center justify-center mb-4">
                       <Camera className="w-8 h-8" />
                     </div>
-                    <h3 className="text-xl font-bold text-neutral-900 dark:text-white">
+                    <h3 className="text-xl font-bold text-[#172033] dark:text-[#F8FAFC]">
                       Scan Vendor Invoice or Handwritten Slip
                     </h3>
-                    <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1 max-w-lg mx-auto">
+                    <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-1 max-w-lg mx-auto">
                       Supports phone snapshots, scanned PDFs, Mandi slips (कच्चा पर्चा), dairy receipts, and printed invoices in Hindi or English.
                     </p>
 
@@ -1292,7 +1310,7 @@ export default function InventoryPage() {
                       <button
                         onClick={() => fileInputRef.current?.click()}
                         disabled={scanning}
-                        className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm shadow-md transition-all disabled:opacity-50"
+                        className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:opacity-95 text-white font-bold text-sm shadow-md shadow-[#E87916]/20 transition-all disabled:opacity-50"
                       >
                         {scanning ? (
                           <>
@@ -1320,11 +1338,11 @@ export default function InventoryPage() {
                   <div>
                     <div className="flex items-center justify-between mb-3">
                       <div>
-                        <h4 className="font-bold text-sm text-neutral-900 dark:text-white flex items-center gap-1.5">
-                          <Sparkles className="w-4 h-4 text-amber-500" />
+                        <h4 className="font-bold text-sm text-[#172033] dark:text-[#F8FAFC] flex items-center gap-1.5">
+                          <Sparkles className="w-4 h-4 text-[#E87916]" />
                           One-Click Sample Invoices to Test
                         </h4>
-                        <p className="text-xs text-neutral-500">
+                        <p className="text-xs text-[#64748B]">
                           Click any realistic dummy invoice to test extraction accuracy immediately:
                         </p>
                       </div>
@@ -1334,16 +1352,16 @@ export default function InventoryPage() {
                       {SAMPLE_INVOICES.map((sample) => (
                         <div
                           key={sample.id}
-                          className="p-4 rounded-2xl bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 shadow-sm flex flex-col justify-between hover:border-amber-400 transition-all space-y-3"
+                          className="p-4 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] shadow-card flex flex-col justify-between hover:border-[#E87916]/50 transition-all space-y-3"
                         >
                           <div>
                             <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${sample.badgeColor} mb-2`}>
                               {sample.type}
                             </span>
-                            <h5 className="font-bold text-sm text-neutral-900 dark:text-white">
+                            <h5 className="font-bold text-sm text-[#172033] dark:text-[#F8FAFC]">
                               {sample.title}
                             </h5>
-                            <p className="text-xs text-neutral-500 mt-1 line-clamp-2">
+                            <p className="text-xs text-[#64748B] mt-1 line-clamp-2">
                               {sample.subtitle}
                             </p>
                           </div>
@@ -1351,9 +1369,9 @@ export default function InventoryPage() {
                           <button
                             onClick={() => handleSampleInvoiceClick(sample)}
                             disabled={scanning}
-                            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-700 dark:hover:bg-neutral-600 text-neutral-800 dark:text-white transition-all disabled:opacity-50"
+                            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#F8F7F4] hover:bg-[#FFEBD6] dark:bg-[#11151B] dark:hover:bg-[#E87916]/20 text-[#172033] dark:text-[#F8FAFC] border border-[#E8E5DF] dark:border-[#26323E] transition-all disabled:opacity-50"
                           >
-                            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                            <Sparkles className="w-3.5 h-3.5 text-[#E87916]" />
                             Test Scan This Slip
                           </button>
                         </div>
@@ -3452,19 +3470,19 @@ export default function InventoryPage() {
           {/* MODAL 1: ADD RAW INGREDIENT */}
           {showAddModal && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-              <div className="bg-white dark:bg-neutral-800 rounded-3xl p-6 max-w-md w-full shadow-2xl border border-neutral-200 dark:border-neutral-700 space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-neutral-100 dark:border-neutral-700">
-                  <h3 className="text-lg font-bold text-neutral-900 dark:text-white">
+              <div className="bg-white dark:bg-[#161B22] rounded-3xl p-6 max-w-md w-full shadow-2xl border border-[#E8E5DF] dark:border-[#26323E] space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-[#E8E5DF] dark:border-[#26323E]">
+                  <h3 className="text-lg font-bold text-[#172033] dark:text-[#F8FAFC]">
                     Add New Raw Material
                   </h3>
-                  <button onClick={() => setShowAddModal(false)} className="text-neutral-400 hover:text-neutral-600">
+                  <button onClick={() => setShowAddModal(false)} className="text-[#64748B] hover:text-[#172033]">
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
                 <form onSubmit={handleCreateIngredient} className="space-y-4">
                   <div>
-                    <label className="text-xs font-bold text-neutral-500 block mb-1">
+                    <label className="text-xs font-bold text-[#64748B] block mb-1">
                       Ingredient Name
                     </label>
                     <input
@@ -3473,19 +3491,19 @@ export default function InventoryPage() {
                       value={newIngredientName}
                       onChange={(e) => setNewIngredientName(e.target.value)}
                       placeholder="e.g. Kasuri Methi, Desi Ghee, Garam Masala"
-                      className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-sm font-semibold"
+                      className="w-full px-3 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] text-sm font-semibold outline-none focus:border-[#E87916]"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-xs font-bold text-neutral-500 block mb-1">
+                      <label className="text-xs font-bold text-[#64748B] block mb-1">
                         Tracking Unit
                       </label>
                       <select
                         value={newUnit}
                         onChange={(e) => setNewUnit(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-sm font-bold"
+                        className="w-full px-3 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] text-sm font-bold outline-none focus:border-[#E87916]"
                       >
                         <option value="Kg">Kilogram (Kg)</option>
                         <option value="g">Gram (g)</option>
@@ -3496,7 +3514,7 @@ export default function InventoryPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs font-bold text-neutral-500 block mb-1">
+                      <label className="text-xs font-bold text-[#64748B] block mb-1">
                         Initial Stock
                       </label>
                       <input
@@ -3504,14 +3522,14 @@ export default function InventoryPage() {
                         step="0.01"
                         value={newStock}
                         onChange={(e) => setNewStock(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-sm font-bold"
+                        className="w-full px-3 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] text-sm font-bold outline-none focus:border-[#E87916]"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-xs font-bold text-neutral-500 block mb-1">
+                      <label className="text-xs font-bold text-[#64748B] block mb-1">
                         Min Reorder Level
                       </label>
                       <input
@@ -3519,11 +3537,11 @@ export default function InventoryPage() {
                         step="0.01"
                         value={newMinLevel}
                         onChange={(e) => setNewMinLevel(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-sm font-semibold"
+                        className="w-full px-3 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] text-sm font-semibold outline-none focus:border-[#E87916]"
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-bold text-neutral-500 block mb-1">
+                      <label className="text-xs font-bold text-[#64748B] block mb-1">
                         Cost / Unit (₹)
                       </label>
                       <input
@@ -3531,22 +3549,22 @@ export default function InventoryPage() {
                         step="0.01"
                         value={newCost}
                         onChange={(e) => setNewCost(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-sm font-semibold"
+                        className="w-full px-3 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] text-sm font-semibold outline-none focus:border-[#E87916]"
                       />
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-700">
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E8E5DF] dark:border-[#26323E]">
                     <button
                       type="button"
                       onClick={() => setShowAddModal(false)}
-                      className="px-4 py-2 rounded-xl text-xs font-bold border border-neutral-300 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300"
+                      className="px-4 py-2 rounded-xl text-xs font-bold border border-[#E8E5DF] dark:border-[#26323E] text-[#64748B]"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-sm"
+                      className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:opacity-95 text-white font-bold text-xs shadow-sm"
                     >
                       Save Raw Ingredient
                     </button>
@@ -3559,28 +3577,28 @@ export default function InventoryPage() {
           {/* MODAL 2: LOG SPOILAGE / WASTE */}
           {showWasteModal && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-              <div className="bg-white dark:bg-neutral-800 rounded-3xl p-6 max-w-md w-full shadow-2xl border border-neutral-200 dark:border-neutral-700 space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-neutral-100 dark:border-neutral-700">
-                  <div className="flex items-center gap-2 text-rose-600">
+              <div className="bg-white dark:bg-[#161B22] rounded-3xl p-6 max-w-md w-full shadow-2xl border border-[#E8E5DF] dark:border-[#26323E] space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-[#E8E5DF] dark:border-[#26323E]">
+                  <div className="flex items-center gap-2 text-[#DC2626]">
                     <Trash2 className="w-5 h-5" />
-                    <h3 className="text-lg font-bold text-neutral-900 dark:text-white">
+                    <h3 className="text-lg font-bold text-[#172033] dark:text-[#F8FAFC]">
                       Record Spoilage / Kitchen Loss
                     </h3>
                   </div>
-                  <button onClick={() => setShowWasteModal(false)} className="text-neutral-400 hover:text-neutral-600">
+                  <button onClick={() => setShowWasteModal(false)} className="text-[#64748B] hover:text-[#172033]">
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
                 <form onSubmit={handleLogWasteSubmit} className="space-y-4">
                   <div>
-                    <label className="text-xs font-bold text-neutral-500 block mb-1">
+                    <label className="text-xs font-bold text-[#64748B] block mb-1">
                       Raw Ingredient
                     </label>
                     <select
                       value={wasteIngredientId}
                       onChange={(e) => setWasteIngredientId(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-sm font-bold"
+                      className="w-full px-3 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] text-sm font-bold outline-none focus:border-[#E87916]"
                     >
                       {ingredients.map((ing) => (
                         <option key={ing.id} value={ing.id}>
@@ -3592,7 +3610,7 @@ export default function InventoryPage() {
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-xs font-bold text-neutral-500 block mb-1">
+                      <label className="text-xs font-bold text-[#64748B] block mb-1">
                         Quantity Wasted
                       </label>
                       <input
@@ -3602,17 +3620,17 @@ export default function InventoryPage() {
                         value={wasteQty}
                         onChange={(e) => setWasteQty(e.target.value)}
                         placeholder="e.g. 2.5"
-                        className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-sm font-black text-rose-600"
+                        className="w-full px-3 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-sm font-black text-[#DC2626] outline-none focus:border-[#E87916]"
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-bold text-neutral-500 block mb-1">
+                      <label className="text-xs font-bold text-[#64748B] block mb-1">
                         Reason
                       </label>
                       <select
                         value={wasteReason}
                         onChange={(e) => setWasteReason(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-sm font-semibold"
+                        className="w-full px-3 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] text-sm font-semibold outline-none focus:border-[#E87916]"
                       >
                         <option value="Spoilage">Spoilage / Expired</option>
                         <option value="Burned">Burned / Overcooked</option>
@@ -3624,7 +3642,7 @@ export default function InventoryPage() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-bold text-neutral-500 block mb-1">
+                    <label className="text-xs font-bold text-[#64748B] block mb-1">
                       Kitchen Staff Notes
                     </label>
                     <textarea
@@ -3632,21 +3650,21 @@ export default function InventoryPage() {
                       onChange={(e) => setWasteNotes(e.target.value)}
                       placeholder="e.g. Tomato crate got wet in storage, milk curdled"
                       rows={2}
-                      className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-xs font-medium"
+                      className="w-full px-3 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] text-xs font-medium outline-none focus:border-[#E87916]"
                     />
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-700">
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E8E5DF] dark:border-[#26323E]">
                     <button
                       type="button"
                       onClick={() => setShowWasteModal(false)}
-                      className="px-4 py-2 rounded-xl text-xs font-bold border border-neutral-300 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300"
+                      className="px-4 py-2 rounded-xl text-xs font-bold border border-[#E8E5DF] dark:border-[#26323E] text-[#64748B]"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-sm"
+                      className="px-5 py-2 rounded-xl bg-[#DC2626] hover:bg-rose-700 text-white font-bold text-xs shadow-sm"
                     >
                       Deduct & Log Loss
                     </button>
@@ -3659,23 +3677,23 @@ export default function InventoryPage() {
           {/* MODAL 3: RECIPE / BOM CONFIGURATOR */}
           {showRecipeModal && selectedRecipeDish && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-              <div className="bg-white dark:bg-neutral-800 rounded-3xl p-6 max-w-2xl w-full shadow-2xl border border-neutral-200 dark:border-neutral-700 space-y-4 max-h-[90vh] flex flex-col">
-                <div className="flex items-start justify-between pb-3 border-b border-neutral-200 dark:border-neutral-700">
+              <div className="bg-white dark:bg-[#161B22] rounded-3xl p-6 max-w-2xl w-full shadow-2xl border border-[#E8E5DF] dark:border-[#26323E] space-y-4 max-h-[90vh] flex flex-col">
+                <div className="flex items-start justify-between pb-3 border-b border-[#E8E5DF] dark:border-[#26323E]">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-amber-500">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#E87916]">
                         Recipe & Bill of Materials (BOM)
                       </span>
                       {selectedRecipeDish.categoryName && (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-neutral-100 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300">
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] text-[#64748B] dark:text-[#94A3B8]">
                           {selectedRecipeDish.categoryName}
                         </span>
                       )}
                     </div>
-                    <h2 className="text-xl font-extrabold text-neutral-900 dark:text-white">
+                    <h2 className="text-xl font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                       {selectedRecipeDish.menuItemName}
                     </h2>
-                    <div className="flex items-center gap-3 text-xs text-neutral-500 font-medium mt-0.5">
+                    <div className="flex items-center gap-3 text-xs text-[#64748B] font-medium mt-0.5 tabular-nums">
                       <span>Selling Price: ₹{selectedRecipeDish.price}</span>
                       <span>•</span>
                       <span>Target Cost: ₹{selectedRecipeDish.totalRecipeCost ? selectedRecipeDish.totalRecipeCost.toFixed(2) : '0.00'}</span>
@@ -3684,14 +3702,14 @@ export default function InventoryPage() {
 
                   <button
                     onClick={() => setShowRecipeModal(false)}
-                    className="p-1.5 rounded-xl text-neutral-400 hover:text-neutral-600 dark:hover:text-white"
+                    className="p-1.5 rounded-xl text-[#64748B] hover:text-[#172033] dark:hover:text-white"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
                 {recipeActionFeedback && (
-                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 text-xs font-bold flex items-center gap-2">
+                  <div className="p-3 rounded-xl bg-[#EDF9F0] border border-[#CBEAD4] text-[#087A50] text-xs font-bold flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
                     {recipeActionFeedback}
                   </div>
@@ -3700,17 +3718,17 @@ export default function InventoryPage() {
                 {/* Recipe Ingredients List (Scrollable) */}
                 <div className="flex-1 overflow-y-auto space-y-3 pr-1">
                   {recipeDraftIngredients.length === 0 ? (
-                    <div className="p-8 text-center rounded-2xl border-2 border-dashed border-neutral-200 dark:border-neutral-700">
-                      <ChefHat className="w-10 h-10 text-neutral-400 mx-auto mb-2" />
-                      <p className="text-sm font-bold text-neutral-700 dark:text-neutral-300">
+                    <div className="p-8 text-center rounded-2xl border-2 border-dashed border-[#E8E5DF] dark:border-[#26323E]">
+                      <ChefHat className="w-10 h-10 text-[#94A3B8] mx-auto mb-2" />
+                      <p className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
                         No raw ingredients linked to this dish yet.
                       </p>
-                      <p className="text-xs text-neutral-400 mt-1">
+                      <p className="text-xs text-[#64748B] mt-1">
                         Map constituent raw materials so each customer order automatically deducts inventory.
                       </p>
                       <button
                         onClick={handleAddIngredientRow}
-                        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 text-white shadow-sm"
+                        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-sm"
                       >
                         <Plus className="w-4 h-4" />
                         Add First Ingredient
@@ -3725,18 +3743,18 @@ export default function InventoryPage() {
                       return (
                         <div
                           key={idx}
-                          className="p-3.5 rounded-2xl bg-neutral-50 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-700 space-y-2 text-xs"
+                          className="p-3.5 rounded-2xl bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] space-y-2 text-xs"
                         >
                           <div className="grid grid-cols-12 gap-2 items-center">
                             {/* Ingredient Select */}
                             <div className="col-span-4">
-                              <label className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-0.5">
+                              <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-0.5">
                                 Raw Material
                               </label>
                               <select
                                 value={row.ingredientId}
                                 onChange={(e) => handleDraftIngredientChange(idx, 'ingredientId', e.target.value)}
-                                className="w-full px-2 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 font-bold"
+                                className="w-full px-2 py-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] font-bold text-[#172033] dark:text-[#F8FAFC]"
                               >
                                 {ingredients.map((ing) => (
                                   <option key={ing.id} value={ing.id}>
@@ -3748,7 +3766,7 @@ export default function InventoryPage() {
 
                             {/* Quantity */}
                             <div className="col-span-2">
-                              <label className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-0.5">
+                              <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-0.5">
                                 Portion Qty
                               </label>
                               <input
@@ -3756,19 +3774,19 @@ export default function InventoryPage() {
                                 step="0.01"
                                 value={row.quantityRequired}
                                 onChange={(e) => handleDraftIngredientChange(idx, 'quantityRequired', e.target.value)}
-                                className="w-full px-2 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 font-black"
+                                className="w-full px-2 py-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] font-black text-[#172033] dark:text-[#F8FAFC] tabular-nums"
                               />
                             </div>
 
                             {/* Unit */}
                             <div className="col-span-2">
-                              <label className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-0.5">
+                              <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-0.5">
                                 Unit
                               </label>
                               <select
                                 value={normalizeUnitName(row.unitName)}
                                 onChange={(e) => handleDraftIngredientChange(idx, 'unitName', e.target.value)}
-                                className="w-full px-1.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 font-bold"
+                                className="w-full px-1.5 py-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] font-bold text-[#172033] dark:text-[#F8FAFC]"
                               >
                                 {RECIPE_BOM_UNITS.map((u) => (
                                   <option key={u} value={u}>{u}</option>
@@ -3778,17 +3796,17 @@ export default function InventoryPage() {
 
                             {/* Rate / Cost per Unit */}
                             <div className="col-span-2">
-                              <label className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-0.5">
+                              <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-0.5">
                                 Cost / Unit (₹)
                               </label>
-                              <div className="px-2 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-bold text-xs truncate">
+                              <div className="px-2 py-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#172033] dark:text-[#F8FAFC] font-bold text-xs truncate tabular-nums">
                                 ₹{unitRate.toFixed(2)}/{unitName}
                               </div>
                             </div>
 
                             {/* Yield / Trim Buffer % */}
                             <div className="col-span-1">
-                              <label className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-0.5" title="Prep / Trimming Waste Buffer %">
+                              <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-0.5" title="Prep / Trimming Waste Buffer %">
                                 Buffer %
                               </label>
                               <input
@@ -3797,21 +3815,21 @@ export default function InventoryPage() {
                                 value={row.wastageBufferPercent || 0}
                                 onChange={(e) => handleDraftIngredientChange(idx, 'wastageBufferPercent', e.target.value)}
                                 placeholder="0%"
-                                className="w-full px-1.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 font-semibold"
+                                className="w-full px-1.5 py-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] font-semibold text-[#172033] dark:text-[#F8FAFC]"
                               />
                             </div>
 
                             {/* Cost & Delete */}
                             <div className="col-span-1 flex items-center justify-between">
                               <div>
-                                <span className="text-[9px] text-neutral-400 block font-bold">Line ₹</span>
-                                <span className="font-black text-neutral-900 dark:text-white text-xs">
+                                <span className="text-[9px] text-[#64748B] block font-bold">Line ₹</span>
+                                <span className="font-black text-[#172033] dark:text-[#F8FAFC] text-xs tabular-nums">
                                   ₹{row.lineCost?.toFixed(2) || '0.00'}
                                 </span>
                               </div>
                               <button
                                 onClick={() => handleRemoveDraftIngredient(idx)}
-                                className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20"
+                                className="p-1 rounded-lg text-[#DC2626] hover:bg-[#FEF2F2] dark:hover:bg-rose-900/20"
                                 title="Remove ingredient"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -3820,8 +3838,8 @@ export default function InventoryPage() {
                           </div>
 
                           {/* Cooking & Prep Notes */}
-                          <div className="flex items-center gap-2 pt-1 border-t border-neutral-200/60 dark:border-neutral-700/60">
-                            <label className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider shrink-0">
+                          <div className="flex items-center gap-2 pt-1 border-t border-[#E8E5DF] dark:border-[#26323E]">
+                            <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider shrink-0">
                               Prep Notes:
                             </label>
                             <input
@@ -3829,7 +3847,7 @@ export default function InventoryPage() {
                               value={row.notes || ''}
                               onChange={(e) => handleDraftIngredientChange(idx, 'notes', e.target.value)}
                               placeholder="e.g. Finely chopped, Blanch 2 mins, Marinate with garlic paste..."
-                              className="flex-1 px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-[11px] placeholder-neutral-400"
+                              className="flex-1 px-2.5 py-1 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[11px] text-[#172033] dark:text-[#F8FAFC] placeholder-[#94A3B8]"
                             />
                           </div>
                         </div>
@@ -3840,7 +3858,7 @@ export default function InventoryPage() {
                   {recipeDraftIngredients.length > 0 && (
                     <button
                       onClick={handleAddIngredientRow}
-                      className="w-full py-2.5 rounded-2xl border-2 border-dashed border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 text-xs font-bold hover:border-amber-500 hover:text-amber-500 transition-all flex items-center justify-center gap-1.5"
+                      className="w-full py-2.5 rounded-2xl border-2 border-dashed border-[#E8E5DF] dark:border-[#26323E] text-[#64748B] dark:text-[#94A3B8] text-xs font-bold hover:border-[#E87916] hover:text-[#E87916] transition-all flex items-center justify-center gap-1.5"
                     >
                       <Plus className="w-4 h-4" />
                       Add Another Raw Ingredient
@@ -3849,30 +3867,30 @@ export default function InventoryPage() {
                 </div>
 
                 {/* Footer Cost & Margin Preview */}
-                <div className="pt-3 border-t border-neutral-200 dark:border-neutral-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-4 text-xs">
+                <div className="pt-3 border-t border-[#E8E5DF] dark:border-[#26323E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-4 text-xs tabular-nums">
                     <div>
-                      <span className="text-neutral-400 block text-[10px] uppercase font-bold">
+                      <span className="text-[#64748B] block text-[10px] uppercase font-bold">
                         Calculated Food Cost
                       </span>
-                      <span className="text-lg font-black text-neutral-900 dark:text-white">
+                      <span className="text-lg font-black text-[#172033] dark:text-[#F8FAFC]">
                         ₹{draftRecipeTotalCost.toFixed(2)}
                       </span>
                     </div>
 
-                    <div className="h-8 w-px bg-neutral-200 dark:bg-neutral-700" />
+                    <div className="h-8 w-px bg-[#E8E5DF] dark:bg-[#26323E]" />
 
                     <div>
-                      <span className="text-neutral-400 block text-[10px] uppercase font-bold">
+                      <span className="text-[#64748B] block text-[10px] uppercase font-bold">
                         Gross Profit Margin
                       </span>
                       <span
                         className={`text-lg font-black ${
                           draftGrossMargin >= 65
-                            ? 'text-emerald-600'
+                            ? 'text-[#087A50]'
                             : draftGrossMargin >= 45
-                            ? 'text-amber-600'
-                            : 'text-rose-600'
+                            ? 'text-[#E87916]'
+                            : 'text-[#DC2626]'
                         }`}
                       >
                         {draftGrossMargin}%
@@ -3884,14 +3902,14 @@ export default function InventoryPage() {
                     <button
                       type="button"
                       onClick={() => setShowRecipeModal(false)}
-                      className="px-4 py-2 rounded-xl text-xs font-bold border border-neutral-300 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300"
+                      className="px-4 py-2 rounded-xl text-xs font-bold border border-[#E8E5DF] dark:border-[#26323E] text-[#64748B]"
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
                       onClick={handleSaveRecipeSubmit}
-                      className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs shadow-sm transition-all"
+                      className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:opacity-95 text-white font-black text-xs shadow-sm transition-all"
                     >
                       Save Recipe (BOM)
                     </button>
@@ -3908,24 +3926,24 @@ export default function InventoryPage() {
               onClick={() => setViewReceiptModalUrl(null)}
             >
               <div
-                className="relative max-w-3xl w-full max-h-[90vh] bg-white dark:bg-neutral-900 rounded-2xl overflow-hidden shadow-2xl flex flex-col border border-neutral-200 dark:border-neutral-700"
+                className="relative max-w-3xl w-full max-h-[90vh] bg-white dark:bg-[#161B22] rounded-2xl overflow-hidden shadow-2xl flex flex-col border border-[#E8E5DF] dark:border-[#26323E]"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="flex items-center justify-between p-4 border-b border-neutral-200 dark:border-neutral-700">
+                <div className="flex items-center justify-between p-4 border-b border-[#E8E5DF] dark:border-[#26323E]">
                   <div className="flex items-center gap-2">
-                    <Eye className="w-5 h-5 text-amber-500" />
-                    <h3 className="font-bold text-sm text-neutral-900 dark:text-white">
+                    <Eye className="w-5 h-5 text-[#E87916]" />
+                    <h3 className="font-bold text-sm text-[#172033] dark:text-[#F8FAFC]">
                       Scanned Invoice / Mandi Slip View
                     </h3>
                   </div>
                   <button
                     onClick={() => setViewReceiptModalUrl(null)}
-                    className="p-1.5 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors"
+                    className="p-1.5 rounded-xl hover:bg-[#F8F7F4] dark:hover:bg-white/5 text-[#64748B] hover:text-[#172033] transition-colors"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
-                <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-neutral-950/20">
+                <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-[#F8F7F4] dark:bg-[#0E1217]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={viewReceiptModalUrl}
@@ -3933,10 +3951,10 @@ export default function InventoryPage() {
                     className="max-w-full max-h-[75vh] object-contain rounded-lg shadow-sm"
                   />
                 </div>
-                <div className="p-3 border-t border-neutral-200 dark:border-neutral-700 flex justify-end">
+                <div className="p-3 border-t border-[#E8E5DF] dark:border-[#26323E] flex justify-end">
                   <button
                     onClick={() => setViewReceiptModalUrl(null)}
-                    className="px-4 py-2 rounded-xl text-xs font-bold bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 hover:opacity-90"
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-[#172033] text-white dark:bg-white dark:text-[#172033] hover:opacity-90"
                   >
                     Close
                   </button>

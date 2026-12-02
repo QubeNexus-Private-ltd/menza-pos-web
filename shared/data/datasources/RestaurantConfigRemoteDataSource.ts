@@ -66,6 +66,11 @@ export class RestaurantConfigRemoteDataSource {
         bankerIfscCode: item.bankerIfscCode || item.BankerIfscCode || undefined,
         bankerBankName: item.bankerBankName || item.BankerBankName || undefined,
         businessProfile: (item.businessProfile || item.BusinessProfile || 'HYBRID') as any,
+        dineInPaymentMode: item.dineInPaymentMode || item.DineInPaymentMode || 'PREPAID',
+        orderingMode: (item.orderingMode || item.OrderingMode || 'SCHEDULE') as any,
+        openingTime: item.openingTime || item.OpeningTime || '10:00',
+        closingTime: item.closingTime || item.ClosingTime || '23:00',
+        lastOrderBufferMinutes: Number(item.lastOrderBufferMinutes ?? item.LastOrderBufferMinutes ?? 30),
         kitchenMode: (item.kitchenMode || item.KitchenMode || 'SINGLE_KITCHEN') as any,
         isKitchenActive: Boolean(item.isKitchenActive ?? item.IsKitchenActive ?? true),
         kitchenPausedUntilUtc: item.kitchenPausedUntilUtc ?? item.KitchenPausedUntilUtc ?? null,
@@ -130,6 +135,11 @@ export class RestaurantConfigRemoteDataSource {
         cgstPercentage: typeof config.cgstPercentage === 'number' ? config.cgstPercentage : 2.5,
         kitchenMode: config.kitchenMode || 'SINGLE_KITCHEN',
         isKitchenActive: config.isKitchenActive !== undefined ? config.isKitchenActive : true,
+        ...(config.dineInPaymentMode ? { dineInPaymentMode: config.dineInPaymentMode } : {}),
+        ...(config.orderingMode ? { orderingMode: config.orderingMode } : {}),
+        ...(config.openingTime ? { openingTime: config.openingTime } : {}),
+        ...(config.closingTime ? { closingTime: config.closingTime } : {}),
+        ...(typeof config.lastOrderBufferMinutes === 'number' ? { lastOrderBufferMinutes: config.lastOrderBufferMinutes } : {}),
       };
 
       const response = await apiClient.put(`/RestaurantConfig/${targetId}`, payload, {
@@ -326,6 +336,36 @@ export class RestaurantConfigRemoteDataSource {
     } catch (err: any) {
       console.warn('Failed to fetch audit logs:', err?.message);
       return [];
+    }
+  }
+
+  async getDeliverySettings(
+    restaurantId: number
+  ): Promise<import('../../domain/models/RestaurantConfig').RestaurantDeliverySettings | null> {
+    try {
+      if (!restaurantId || restaurantId <= 0) return null;
+      const response = await apiClient.get(`/RestaurantConfig/${restaurantId}/delivery-settings`, {
+        headers: { 'X-Restaurant-Id': restaurantId.toString() },
+      });
+      return (response.data?.data ?? response.data) || null;
+    } catch (err: any) {
+      console.warn('Failed to fetch delivery settings:', err?.message);
+      return null;
+    }
+  }
+
+  async updateDeliverySettings(
+    restaurantId: number,
+    payload: Partial<import('../../domain/models/RestaurantConfig').RestaurantDeliverySettings>
+  ): Promise<import('../../domain/models/RestaurantConfig').RestaurantDeliverySettings> {
+    try {
+      const response = await apiClient.put(`/RestaurantConfig/${restaurantId}/delivery-settings`, payload, {
+        headers: { 'X-Restaurant-Id': restaurantId.toString() },
+      });
+      return response.data?.data ?? response.data;
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.response?.data?.title || err?.message || 'Failed to update delivery settings';
+      throw new Error(msg);
     }
   }
 }

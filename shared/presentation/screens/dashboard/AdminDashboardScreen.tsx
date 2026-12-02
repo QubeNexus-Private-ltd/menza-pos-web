@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -66,6 +66,11 @@ import {
   QrCode,
   Share2,
   ArrowUpCircle,
+  Bike,
+  ClipboardList,
+  Star,
+  Calculator,
+  ArrowRight,
 } from 'lucide-react-native';
 import { Colors } from '../../../core/theme/colors';
 import { Typography } from '../../../core/theme/typography';
@@ -96,6 +101,10 @@ import { CashfreeSdkService } from '../../../data/datasources/CashfreeSdkService
 import { PaymentGatewayManager } from '../../../data/datasources/PaymentGatewayManager';
 import { SubscriptionPlan, UserSubscriptionStatus } from '../../../domain/models/Subscription';
 import { RestaurantTodayRevenue } from '../../../domain/models/Order';
+import { ExecutiveDashboard, DatewiseSalesSummary } from '../../../domain/models/Report';
+import { ReportRemoteDataSource } from '../../../data/datasources/ReportRemoteDataSource';
+import { InventoryRemoteDataSource } from '../../../data/datasources/InventoryRemoteDataSource';
+import { SalesTrendAreaChart, SalesTrendPeriod } from '../../components/SalesTrendAreaChart';
 import { PaymentProcessingScreen } from '../subscription/PaymentProcessingScreen';
 import { MenuCatalogScreen } from '../catalog/MenuCatalogScreen';
 import { FloorTableScreen } from '../tables/FloorTableScreen';
@@ -112,6 +121,7 @@ import { BottomNavigationBar, NavTabKey } from '../../components/BottomNavigatio
 import { WalletBalanceWidget } from '../../components/WalletBalanceWidget';
 import { WalletRechargeModal } from '../../components/WalletRechargeModal';
 import { WalletEvents } from '../../../core/utils/walletEvents';
+import { OrderEvents, PosOrderEventPayload } from '../../../core/utils/orderEvents';
 import { SkeletonLoader } from '../../components/SkeletonLoader';
 import { TodayOrdersModal } from './TodayOrdersModal';
 import { OrderNotificationModal } from './OrderNotificationModal';
@@ -139,6 +149,8 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const authRemoteDataSource = new AuthRemoteDataSource();
 const walletRepository = new WalletRepositoryImpl(new WalletRemoteDataSource());
 const configRemoteDataSource = new RestaurantConfigRemoteDataSource();
+const reportRemoteDataSource = new ReportRemoteDataSource();
+const inventoryRemoteDataSource = new InventoryRemoteDataSource();
 
 const HomeDashboardSkeleton: React.FC = () => (
   <View style={styles.homeSkeletonContainer}>
@@ -228,6 +240,8 @@ export const AdminDashboardScreen: React.FC = () => {
   } = useAppVersionStore();
 
   const [activeTab, setActiveTab] = useState<NavTabKey>('dashboard');
+  const prevActiveTabRef = useRef<NavTabKey>('dashboard');
+  const isInventoryAllowedRef = useRef<boolean>(false);
   const [restModalVisible, setRestModalVisible] = useState(false);
   const [loadingMyRestaurants, setLoadingMyRestaurants] = useState(false);
 
@@ -255,6 +269,17 @@ export const AdminDashboardScreen: React.FC = () => {
   const [availablePlans, setAvailablePlans] = useState<SubscriptionPlan[]>([]);
   const [subscribingId, setSubscribingId] = useState<number | null>(null);
   const [inventoryModalVisible, setInventoryModalVisible] = useState<boolean>(false);
+  const [inventoryInitialTab, setInventoryInitialTab] = useState<'scanner' | 'stock' | 'recipes' | 'movements' | 'waste' | 'history'>('scanner');
+  const homeScrollViewRef = useRef<ScrollView | null>(null);
+  const [storeOpsY, setStoreOpsY] = useState<number>(0);
+
+  // Executive KPI & Sales Trend Live Telemetry
+  const [executiveData, setExecutiveData] = useState<ExecutiveDashboard | null>(null);
+  const [salesTrendPeriod, setSalesTrendPeriod] = useState<SalesTrendPeriod>('7days');
+  const [salesTrendSummary, setSalesTrendSummary] = useState<DatewiseSalesSummary | null>(null);
+  const [loadingSalesTrend, setLoadingSalesTrend] = useState<boolean>(false);
+  const [lowStockItems, setLowStockItems] = useState<string[]>([]);
+  const [wasteTodayAmount, setWasteTodayAmount] = useState<number>(0);
 
   // Synchronize local activeSubscription whenever store updates
   useEffect(() => {
@@ -287,6 +312,7 @@ export const AdminDashboardScreen: React.FC = () => {
   const [restaurantQrModalVisible, setRestaurantQrModalVisible] = useState<boolean>(false);
   const [operatingStatus, setOperatingStatus] = useState<StoreOperatingStatus | null>(null);
   const [operatingStatusModalVisible, setOperatingStatusModalVisible] = useState<boolean>(false);
+  const [configInitialTab, setConfigInitialTab] = useState<'identity' | 'operations' | 'taxes' | 'location' | 'security' | 'all'>('identity');
   const [selectedTableForPos, setSelectedTableForPos] = useState<{
     tableId?: number;
     tableNumber?: string;
@@ -448,13 +474,86 @@ export const AdminDashboardScreen: React.FC = () => {
     }
   }, []);
 
+  const fetchExecutiveMetrics = useCallback(async (restId: number) => {
+    if (!restId || restId <= 0 || isSuperAdmin) return;
+    try {
+      const exec = await reportRemoteDataSource.getExecutiveDashboard(restId);
+      if (exec) {
+        setExecutiveData(exec);
+      }
+    } catch {
+      // fail safe
+    }
+  }, [isSuperAdmin]);
+
+  const fetchSalesTrendData = useCallback(async (restId: number, period: SalesTrendPeriod, isSilent = false) => {
+    if (!restId || restId <= 0 || isSuperAdmin) return;
+    try {
+      if (!isSilent) setLoadingSalesTrend(true);
+      const now = new Date();
+      const toDate = now.toISOString().split('T')[0];
+      let fromDate = toDate;
+      if (period === '7days') {
+        fromDate = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      } else if (period === '30days') {
+        fromDate = new Date(now.getTime() - 29 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      } else {
+        fromDate = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
+      }
+      const summary = await reportRemoteDataSource.getDatewiseSalesSummary(restId, fromDate, toDate);
+      if (summary) {
+        setSalesTrendSummary(summary);
+      }
+    } catch {
+      // fail safe
+    } finally {
+      if (!isSilent) setLoadingSalesTrend(false);
+    }
+  }, [isSuperAdmin]);
+
+  const fetchInventoryPulse = useCallback(async (restId: number, allowed: boolean) => {
+    if (!restId || restId <= 0 || isSuperAdmin || !allowed) {
+      setLowStockItems([]);
+      setWasteTodayAmount(0);
+      return;
+    }
+    try {
+      const [ingRes, wasteRes] = await Promise.allSettled([
+        inventoryRemoteDataSource.getPagedIngredients(restId, { page: 1, pageSize: 50 }),
+        inventoryRemoteDataSource.getPagedWasteLogs(restId, { page: 1, pageSize: 50 }),
+      ]);
+
+      if (ingRes.status === 'fulfilled' && ingRes.value?.items) {
+        const lowNames = ingRes.value.items
+          .filter((i) => i.isLowStock || Number(i.currentStock) <= Number(i.minimumReorderLevel))
+          .map((i) => i.ingredientName)
+          .filter(Boolean);
+        setLowStockItems(lowNames);
+      }
+
+      if (wasteRes.status === 'fulfilled' && wasteRes.value?.items) {
+        const todayStr = new Date().toISOString().split('T')[0];
+        const todaysWaste = wasteRes.value.items
+          .filter((w) => (w.loggedAtUtc || '').startsWith(todayStr))
+          .reduce((sum, w) => sum + Number(w.totalEstimatedLoss || 0), 0);
+        setWasteTodayAmount(Math.round(todaysWaste));
+      }
+    } catch {
+      // fail safe
+    }
+  }, [isSuperAdmin]);
+
   // Initial load when current restaurant or SuperAdmin status changes
   useEffect(() => {
     appPermissions.requestInitialPermissions();
     if (!isSuperAdmin) {
       if (currentRestId > 0) {
         fetchSubscriptionData(currentRestId);
-        const t1 = setTimeout(() => fetchTodayRevenueData(currentRestId, false), 60);
+        const t1 = setTimeout(() => {
+          fetchTodayRevenueData(currentRestId, false);
+          fetchExecutiveMetrics(currentRestId);
+          fetchSalesTrendData(currentRestId, salesTrendPeriod);
+        }, 60);
 
         const t2 = setTimeout(() => fetchWalletBalance(currentRestId), 140);
         return () => {
@@ -468,6 +567,8 @@ export const AdminDashboardScreen: React.FC = () => {
         setTodayRevenue(0);
         setTotalOrdersCount(0);
         setTodayRevenueData(null);
+        setExecutiveData(null);
+        setSalesTrendSummary(null);
         setWalletBalance(null);
       }
     } else {
@@ -481,9 +582,177 @@ export const AdminDashboardScreen: React.FC = () => {
     });
 
     return unsubscribe;
-  }, [currentRestId, isSuperAdmin, fetchTodayRevenueData, fetchWalletBalance, fetchSuperAdminMetrics]);
+  }, [currentRestId, isSuperAdmin, fetchTodayRevenueData, fetchExecutiveMetrics, fetchSalesTrendData, fetchWalletBalance, fetchSuperAdminMetrics]);
 
-  // Real-time Event-Driven SignalR Connection & Push Notification Listeners (Zero Timers)
+  // Refresh sales trend when timeframe pill switches
+  useEffect(() => {
+    if (!isSuperAdmin && currentRestId > 0) {
+      fetchSalesTrendData(currentRestId, salesTrendPeriod);
+    }
+  }, [salesTrendPeriod, currentRestId, isSuperAdmin, fetchSalesTrendData]);
+
+  // Real-time Event-Driven SignalR Connection & Local Order Event Listeners
+  const refreshDashboardMetrics = useCallback((restId: number) => {
+    if (!restId || restId <= 0 || isSuperAdmin) return;
+    apiCacheManager.invalidateOrderRelatedCaches();
+    fetchTodayRevenueData(restId, true);
+    fetchExecutiveMetrics(restId);
+    fetchSalesTrendData(restId, salesTrendPeriod, true);
+    fetchWalletBalance(restId);
+    fetchInventoryPulse(restId, isInventoryAllowedRef.current);
+    pollRecentOrders(restId);
+  }, [
+    isSuperAdmin,
+    salesTrendPeriod,
+    fetchTodayRevenueData,
+    fetchExecutiveMetrics,
+    fetchSalesTrendData,
+    fetchWalletBalance,
+    fetchInventoryPulse,
+    pollRecentOrders,
+  ]);
+
+  const applyOptimisticOrderUpdate = useCallback((payload: PosOrderEventPayload) => {
+    const amount = Number(payload.amount || 0);
+    const isNew = payload.isNewOrder !== false;
+    const isSettled = payload.type === 'ORDER_SETTLED' || payload.isSettled === true;
+
+    if (payload.type === 'ORDER_CREATED' && !isSettled) {
+      if (isNew) {
+        setTotalOrdersCount((prev) => prev + 1);
+        setTodayRevenueData((prev) =>
+          prev
+            ? {
+                ...prev,
+                todayOrdersCount: prev.todayOrdersCount + 1,
+                activeOrdersCount: prev.activeOrdersCount + 1,
+              }
+            : prev
+        );
+        setExecutiveData((prev) =>
+          prev
+            ? {
+                ...prev,
+                todayTotalOrders: prev.todayTotalOrders + 1,
+                todayActiveOrders: prev.todayActiveOrders + 1,
+              }
+            : prev
+        );
+      }
+      return;
+    }
+
+    if (isSettled) {
+      const orderDelta = isNew ? 1 : 0;
+      const activeDelta = isNew ? 0 : -1;
+
+      if (amount > 0) {
+        setTodayRevenue((prev) => prev + amount);
+      }
+      if (orderDelta > 0) {
+        setTotalOrdersCount((prev) => prev + orderDelta);
+      }
+
+      setTodayRevenueData((prev) =>
+        prev
+          ? {
+              ...prev,
+              todayRevenue: prev.todayRevenue + amount,
+              todayOrdersCount: prev.todayOrdersCount + orderDelta,
+              completedOrdersCount: prev.completedOrdersCount + 1,
+              activeOrdersCount: Math.max(0, prev.activeOrdersCount + activeDelta),
+            }
+          : prev
+      );
+
+      setExecutiveData((prev) => {
+        if (!prev) return prev;
+        const nextTotal = prev.todayTotalOrders + orderDelta;
+        const nextGross = prev.todayGrossSales + amount;
+        return {
+          ...prev,
+          todayGrossSales: nextGross,
+          todayNetSales: prev.todayNetSales + amount,
+          todayTotalOrders: nextTotal,
+          todayCompletedOrders: prev.todayCompletedOrders + 1,
+          todayActiveOrders: Math.max(0, prev.todayActiveOrders + activeDelta),
+          todayAverageOrderValue: nextTotal > 0 ? Math.round(nextGross / nextTotal) : prev.todayAverageOrderValue,
+        };
+      });
+
+      if (amount > 0) {
+        const todayStr = new Date().toISOString().split('T')[0];
+        setSalesTrendSummary((prev) => {
+          if (!prev || !Array.isArray(prev.dailyBreakdown)) return prev;
+          const idx = prev.dailyBreakdown.findIndex((d) => (d.date || '').startsWith(todayStr));
+          const updatedBreakdown = [...prev.dailyBreakdown];
+          if (idx >= 0) {
+            const existing = updatedBreakdown[idx];
+            updatedBreakdown[idx] = {
+              ...existing,
+              grossSales: existing.grossSales + amount,
+              netSales: existing.netSales + amount,
+              totalOrders: existing.totalOrders + orderDelta,
+              completedOrders: existing.completedOrders + 1,
+            };
+          } else {
+            updatedBreakdown.push({
+              date: todayStr,
+              grossSales: amount,
+              netSales: amount,
+              taxAmount: 0,
+              discountAmount: 0,
+              commissionDeducted: 0,
+              totalOrders: 1,
+              completedOrders: 1,
+              cancelledOrders: 0,
+              averageOrderValue: amount,
+            });
+          }
+          return {
+            ...prev,
+            totalGrossSales: prev.totalGrossSales + amount,
+            totalNetSales: prev.totalNetSales + amount,
+            totalOrders: prev.totalOrders + orderDelta,
+            completedOrders: prev.completedOrders + 1,
+            dailyBreakdown: updatedBreakdown,
+          };
+        });
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isSuperAdmin || !currentRestId || currentRestId <= 0) return;
+
+    // Subscribe to immediate local POS / Settlement / Offline Sync order events
+    const unsubscribeLocalOrders = OrderEvents.subscribe((payload) => {
+      if (payload.restaurantId && payload.restaurantId !== currentRestId) return;
+      if (payload.type === 'ORDER_CREATED' || payload.type === 'ORDER_SETTLED') {
+        applyOptimisticOrderUpdate(payload);
+      }
+      if (!payload.isOffline) {
+        refreshDashboardMetrics(currentRestId);
+      }
+    });
+
+    return unsubscribeLocalOrders;
+  }, [currentRestId, isSuperAdmin, applyOptimisticOrderUpdate, refreshDashboardMetrics]);
+
+  // Refresh dashboard metrics immediately whenever returning to Dashboard tab (e.g. from POS Terminal or Tables)
+  useEffect(() => {
+    const prevTab = prevActiveTabRef.current;
+    prevActiveTabRef.current = activeTab;
+    if (
+      activeTab === 'dashboard' &&
+      prevTab !== 'dashboard' &&
+      !isSuperAdmin &&
+      currentRestId > 0
+    ) {
+      refreshDashboardMetrics(currentRestId);
+    }
+  }, [activeTab, currentRestId, isSuperAdmin, refreshDashboardMetrics]);
+
   useEffect(() => {
     if (isSuperAdmin || !currentRestId || currentRestId <= 0) return;
 
@@ -503,36 +772,35 @@ export const AdminDashboardScreen: React.FC = () => {
 
     // 4. Listen for real-time order creation (instantly refreshes metrics without redundant HTTP polling)
     const unsubscribeCreated = onPosOrderCreated(() => {
-      fetchTodayRevenueData(currentRestId, true);
+      refreshDashboardMetrics(currentRestId);
     });
 
     // 5. Listen for order settlement (immediately refreshes revenue & wallet balance)
     const unsubscribeSettled = onPosOrderSettled(() => {
-      fetchTodayRevenueData(currentRestId, true);
-      fetchWalletBalance(currentRestId);
+      refreshDashboardMetrics(currentRestId);
     });
 
     // 6. Listen for general order status updates (cooking, ready, delivered)
     const unsubscribeOrderStatus = onPosOrderStatusChanged(() => {
-      fetchTodayRevenueData(currentRestId, true);
+      refreshDashboardMetrics(currentRestId);
     });
 
     // 7. Auto Catch-Up Sync upon Network Reconnect (e.g. Wi-Fi drops & reconnects)
     const unsubscribeReconnect = onSignalRReconnected(() => {
-      fetchTodayRevenueData(currentRestId, true);
+      refreshDashboardMetrics(currentRestId);
       fetchOperatingStatus(currentRestId);
-      fetchWalletBalance(currentRestId);
-      pollRecentOrders(currentRestId);
     });
 
     return () => {
+      clearTimeout(t3);
+      clearTimeout(t4);
       unsubscribeStatus();
       unsubscribeCreated();
       unsubscribeSettled();
       unsubscribeOrderStatus();
       unsubscribeReconnect();
     };
-  }, [currentRestId, isSuperAdmin, fetchTodayRevenueData, fetchOperatingStatus, fetchWalletBalance, pollRecentOrders]);
+  }, [currentRestId, isSuperAdmin, fetchOperatingStatus, pollRecentOrders, refreshDashboardMetrics]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -543,10 +811,14 @@ export const AdminDashboardScreen: React.FC = () => {
         await fetchUserRestaurants();
         if (currentRestId > 0) {
           apiCacheManager.invalidate('/Subscription');
+          apiCacheManager.invalidateOrderRelatedCaches();
           await Promise.all([
             fetchSubscriptionData(currentRestId, true),
             fetchTodayRevenueData(currentRestId, true),
+            fetchExecutiveMetrics(currentRestId),
+            fetchSalesTrendData(currentRestId, salesTrendPeriod, true),
             fetchWalletBalance(currentRestId),
+            fetchInventoryPulse(currentRestId, isInventoryAllowedRef.current),
             fetchOperatingStatus(currentRestId),
             pollRecentOrders(currentRestId),
           ]);
@@ -557,7 +829,7 @@ export const AdminDashboardScreen: React.FC = () => {
     } finally {
       setRefreshing(false);
     }
-  }, [isSuperAdmin, fetchSuperAdminMetrics, currentRestId, fetchTodayRevenueData, fetchWalletBalance, pollRecentOrders]);
+  }, [isSuperAdmin, fetchSuperAdminMetrics, currentRestId, salesTrendPeriod, fetchTodayRevenueData, fetchExecutiveMetrics, fetchSalesTrendData, fetchWalletBalance, fetchInventoryPulse, fetchOperatingStatus, pollRecentOrders]);
 
   const fetchUserRestaurants = async () => {
     try {
@@ -868,6 +1140,14 @@ export const AdminDashboardScreen: React.FC = () => {
     return useSubscriptionStore.getState().isFeatureAllowed('inventory');
   }, [isSuperAdmin, activeSubscription, storeSubscription]);
   const isPosAndCounterOrderingAllowed = isPosBillingAllowed;
+  isInventoryAllowedRef.current = isInventoryAllowed;
+
+  // Sync live low-stock alerts & today's waste when inventory entitlement is active
+  useEffect(() => {
+    if (!isSuperAdmin && currentRestId > 0) {
+      fetchInventoryPulse(currentRestId, isInventoryAllowed);
+    }
+  }, [currentRestId, isSuperAdmin, isInventoryAllowed, fetchInventoryPulse]);
 
   // Strictly locked when no active subscription or expired beyond grace period
   const isStrictlyLocked = useMemo(() => {
@@ -1241,6 +1521,7 @@ export const AdminDashboardScreen: React.FC = () => {
             style={styles.settingsTileCard}
             onPress={() => {
               if (isInventoryAllowed) {
+                setInventoryInitialTab('scanner');
                 setInventoryModalVisible(true);
               } else {
                 Alert.alert(
@@ -1324,7 +1605,10 @@ export const AdminDashboardScreen: React.FC = () => {
           {/* Restaurant Configuration Tile */}
           <TouchableOpacity
             style={styles.settingsTileCard}
-            onPress={() => setActiveTab('config')}
+            onPress={() => {
+              setConfigInitialTab('identity');
+              setActiveTab('config');
+            }}
             activeOpacity={0.8}
           >
             <View style={styles.settingsTileIconBox}>
@@ -1343,6 +1627,27 @@ export const AdminDashboardScreen: React.FC = () => {
                 {isCashier
                   ? 'View store profile, GSTIN, tax rates, and address'
                   : 'Taxes, GSTIN, receipt templates, and kitchen notes'}
+              </Text>
+            </View>
+            <ChevronRight size={16} color="#8C7A6B" />
+          </TouchableOpacity>
+
+          {/* GPS Location & Home Delivery Tile */}
+          <TouchableOpacity
+            style={styles.settingsTileCard}
+            onPress={() => {
+              setConfigInitialTab('location');
+              setActiveTab('config');
+            }}
+            activeOpacity={0.8}
+          >
+            <View style={[styles.settingsTileIconBox, { backgroundColor: '#FFF7ED' }]}>
+              <Bike size={20} color="#DE8626" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.settingsTileTitle}>GPS Location & Home Delivery</Text>
+              <Text style={styles.settingsTileDesc}>
+                Pin outlet on map, set Veg/Non-Veg filter, radius, delivery fees & COD
               </Text>
             </View>
             <ChevronRight size={16} color="#8C7A6B" />
@@ -1749,10 +2054,10 @@ export const AdminDashboardScreen: React.FC = () => {
                 setSelectedTableForPos(null);
                 setActiveTab('dashboard');
               }}
-              isCounterOrderingAllowed={isCounterOrderingAllowed}
-              isSelfPickupAllowed={checkEntitlement('IsSelfPickupEnabled')}
-              isTableOrderingAllowed={isTableOrderingActive}
-              isDeliveryAllowed={checkEntitlement('IsDeliveryEnabled')}
+              isCounterOrderingAllowed={true}
+              isSelfPickupAllowed={true}
+              isTableOrderingAllowed={true}
+              isDeliveryAllowed={true}
               isKdsAllowed={isKdsAllowed}
               isSmsAllowed={isSmsAllowed}
               initialTableId={selectedTableForPos?.tableId}
@@ -1760,6 +2065,10 @@ export const AdminDashboardScreen: React.FC = () => {
               initialSectionName={selectedTableForPos?.sectionName}
               isTableLocked={!!selectedTableForPos?.tableNumber}
               onClearTableLock={() => setSelectedTableForPos(null)}
+              onOpenDeliverySettings={() => {
+                setConfigInitialTab('location');
+                setActiveTab('config');
+              }}
             />
           </View>
         )}
@@ -1817,7 +2126,10 @@ export const AdminDashboardScreen: React.FC = () => {
         {/* TAB 9: STORE CONFIGURATION & TAXES */}
         {activeTab === 'config' && (
           <View style={{ flex: 1 }}>
-            <RestaurantConfigScreen onClose={() => setActiveTab('more')} />
+            <RestaurantConfigScreen
+              onClose={() => setActiveTab('more')}
+              initialTab={configInitialTab}
+            />
           </View>
         )}
 
@@ -1852,81 +2164,44 @@ export const AdminDashboardScreen: React.FC = () => {
             <View style={styles.topHeader}>
               <View style={styles.headerLeftContainer}>
                 <TouchableOpacity
-                  style={styles.headerLogoWrapper}
+                  style={styles.headerLogoCircle}
                   onPress={() => !isSuperAdmin && setRestModalVisible(true)}
                   activeOpacity={0.85}
                   disabled={isSuperAdmin}
                 >
-                  <Image
-                    source={
-                      activeRestaurant?.logoUrl && activeRestaurant.logoUrl.trim().length > 0
-                        ? { uri: activeRestaurant.logoUrl.trim() }
-                        : (activeRestaurant as any)?.logo && (activeRestaurant as any).logo.trim().length > 0
-                        ? { uri: (activeRestaurant as any).logo.trim() }
-                        : require('../../../../assets/menza-logo.png')
-                    }
-                    style={styles.headerLogo}
-                    resizeMode="contain"
-                  />
+                  {activeRestaurant?.logoUrl && activeRestaurant.logoUrl.trim().length > 0 ? (
+                    <Image
+                      source={{ uri: activeRestaurant.logoUrl.trim() }}
+                      style={styles.headerLogoImg}
+                      resizeMode="cover"
+                    />
+                  ) : (activeRestaurant as any)?.logo && (activeRestaurant as any).logo.trim().length > 0 ? (
+                    <Image
+                      source={{ uri: (activeRestaurant as any).logo.trim() }}
+                      style={styles.headerLogoImg}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <UtensilsCrossed size={20} color="#FFFFFF" strokeWidth={2.4} />
+                  )}
                 </TouchableOpacity>
 
                 {!isSuperAdmin ? (
-                  <View style={styles.headerInfoBlock}>
-                    {/* Row 1: Outlet Name + Switch Chevron */}
-                    <TouchableOpacity
-                      style={styles.headerOutletSelector}
-                      onPress={() => setRestModalVisible(true)}
-                      activeOpacity={0.7}
-                    >
+                  <TouchableOpacity
+                    style={styles.headerInfoBlock}
+                    onPress={() => setRestModalVisible(true)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.headerOutletSelector}>
                       <Text style={styles.headerOutletTitle} numberOfLines={1}>
-                        {activeRestaurant?.restaurantName || (restaurants.length > 0 ? restaurants[0].restaurantName : 'Select Outlet')}
+                        {activeRestaurant?.restaurantName || (restaurants.length > 0 ? restaurants[0].restaurantName : 'Menza™')}
                       </Text>
-                      <ChevronDown size={13} color="#8C7A6B" style={{ marginTop: 1 }} />
-                    </TouchableOpacity>
-
-                    {/* Row 2: Status Pill & Role Details */}
-                    <View style={styles.headerSubtitleRow}>
-                      <TouchableOpacity
-                        onPress={() => setOperatingStatusModalVisible(true)}
-                        style={[
-                          styles.headerStatusMiniBadge,
-                          operatingStatus?.status === 'OPEN' && styles.headerStatusMiniBadgeOpen,
-                          operatingStatus?.status === 'PAUSED' && styles.headerStatusMiniBadgePaused,
-                          operatingStatus?.status === 'CLOSED' && styles.headerStatusMiniBadgeClosed,
-                        ]}
-                        activeOpacity={0.8}
-                      >
-                        <View
-                          style={[
-                            styles.headerStatusMiniDot,
-                            operatingStatus?.status === 'OPEN' && styles.headerStatusMiniDotOpen,
-                            operatingStatus?.status === 'PAUSED' && styles.headerStatusMiniDotPaused,
-                            operatingStatus?.status === 'CLOSED' && styles.headerStatusMiniDotClosed,
-                          ]}
-                        />
-                        <Text
-                          style={[
-                            styles.headerStatusMiniText,
-                            operatingStatus?.status === 'OPEN' && styles.headerStatusMiniTextOpen,
-                            operatingStatus?.status === 'PAUSED' && styles.headerStatusMiniTextPaused,
-                            operatingStatus?.status === 'CLOSED' && styles.headerStatusMiniTextClosed,
-                          ]}
-                        >
-                          {operatingStatus?.status === 'OPEN'
-                            ? 'OPEN'
-                            : operatingStatus?.status === 'PAUSED'
-                            ? 'PAUSED'
-                            : 'CLOSED'}
-                        </Text>
-                      </TouchableOpacity>
-
-                      <Text style={styles.headerSubtitleDot}>•</Text>
-
-                      <Text style={styles.headerOutletSubtitle} numberOfLines={1}>
-                        {displayName} ({roleName})
-                      </Text>
+                      <ChevronDown size={13} color="#64748B" style={{ marginTop: 1 }} />
                     </View>
-                  </View>
+                    <Text style={styles.headerOutletSubtitle} numberOfLines={1}>
+                      {displayName} • Smart Restaurant Management
+                    </Text>
+                  </TouchableOpacity>
                 ) : (
                   <View style={styles.headerInfoBlock}>
                     <Text style={styles.headerOutletTitle}>Menza Master</Text>
@@ -1936,23 +2211,60 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <View style={styles.headerRightRow}>
-                {/* Dynamic Real-time Network Strength Indicator */}
-                <NetworkStrengthIndicator size={16} />
+                {!isSuperAdmin && (
+                  <TouchableOpacity
+                    onPress={() => setOperatingStatusModalVisible(true)}
+                    style={[
+                      styles.headerStatusMiniBadge,
+                      operatingStatus?.status === 'OPEN' && styles.headerStatusMiniBadgeOpen,
+                      operatingStatus?.status === 'PAUSED' && styles.headerStatusMiniBadgePaused,
+                      operatingStatus?.status === 'CLOSED' && styles.headerStatusMiniBadgeClosed,
+                    ]}
+                    activeOpacity={0.8}
+                  >
+                    <View
+                      style={[
+                        styles.headerStatusMiniDot,
+                        operatingStatus?.status === 'OPEN' && styles.headerStatusMiniDotOpen,
+                        operatingStatus?.status === 'PAUSED' && styles.headerStatusMiniDotPaused,
+                        operatingStatus?.status === 'CLOSED' && styles.headerStatusMiniDotClosed,
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.headerStatusMiniText,
+                        operatingStatus?.status === 'OPEN' && styles.headerStatusMiniTextOpen,
+                        operatingStatus?.status === 'PAUSED' && styles.headerStatusMiniTextPaused,
+                        operatingStatus?.status === 'CLOSED' && styles.headerStatusMiniTextClosed,
+                      ]}
+                    >
+                      {operatingStatus?.status === 'OPEN'
+                        ? 'OPEN'
+                        : operatingStatus?.status === 'PAUSED'
+                        ? 'PAUSED'
+                        : 'CLOSED'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                <View style={styles.headerVerticalDivider} />
+
+                <NetworkStrengthIndicator size={13} />
 
                 {/* Order Notification Bell Button */}
                 <TouchableOpacity
                   onPress={() => setNotificationModalVisible(true)}
                   style={[
-                    styles.headerNotificationBellBtn,
-                    unreadCount > 0 && styles.headerNotificationBellBtnActive,
+                    styles.headerIconActionBtn,
+                    unreadCount > 0 && styles.headerIconActionBtnActive,
                   ]}
                   activeOpacity={0.8}
                   accessibilityLabel={`Order Notifications, ${unreadCount} unread`}
                 >
                   {unreadCount > 0 ? (
-                    <BellRing size={16} color="#DE8626" />
+                    <BellRing size={18} color="#EA580C" />
                   ) : (
-                    <Bell size={16} color="#7C6F62" />
+                    <Bell size={18} color="#334155" />
                   )}
                   {unreadCount > 0 && (
                     <View style={styles.headerBellBadge}>
@@ -1970,7 +2282,7 @@ export const AdminDashboardScreen: React.FC = () => {
                       style={styles.headerActionCircle}
                       activeOpacity={0.8}
                     >
-                      <Settings size={15} color="#7C6F62" />
+                      <Settings size={15} color="#475569" />
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => {
@@ -1991,11 +2303,11 @@ export const AdminDashboardScreen: React.FC = () => {
                     {/* Bluetooth Printer Status Button */}
                     <TouchableOpacity
                       onPress={() => setActiveTab('printer')}
-                      style={[styles.headerActionBtn, connectedDevice && styles.headerActionBtnConnected]}
+                      style={styles.headerIconActionBtn}
                       activeOpacity={0.8}
                       accessibilityLabel={connectedDevice ? 'Printer Connected' : 'Pair Bluetooth Printer'}
                     >
-                      <Printer size={16} color={connectedDevice ? '#16A34A' : '#78716C'} />
+                      <Printer size={18} color={connectedDevice ? '#16A34A' : '#334155'} />
                       <View
                         style={[
                           styles.headerActionStatusDot,
@@ -2017,14 +2329,15 @@ export const AdminDashboardScreen: React.FC = () => {
               <HomeDashboardSkeleton />
             ) : (
               <ScrollView
+                ref={homeScrollViewRef}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.scrollContent}
                 refreshControl={
                   <RefreshControl
                     refreshing={refreshing}
                     onRefresh={onRefresh}
-                    tintColor="#DE8626"
-                    colors={['#F59E0B', '#E58B24', '#DE8626', '#CB741B']}
+                    tintColor="#F97316"
+                    colors={['#F97316', '#EA580C', '#F59E0B']}
                   />
                 }
               >
@@ -2207,35 +2520,38 @@ export const AdminDashboardScreen: React.FC = () => {
                       </View>
                     )}
 
-                    {/* 1. EXECUTIVE HERO STORE METRICS CARD */}
-                    <TouchableOpacity
-                      style={styles.heroOverviewCard}
-                      activeOpacity={0.9}
-                      onPress={() => {
-                        setTodayOrdersModalVisible(true);
-                      }}
-                    >
-                      {(activeRestaurant?.imageUrl || activeRestaurant?.bannerUrl) ? (
-                        <Image
-                          source={{ uri: (activeRestaurant.imageUrl || activeRestaurant.bannerUrl)!.trim() }}
-                          style={styles.heroBannerBackground}
-                          resizeMode="cover"
-                        />
-                      ) : null}
-                      <LinearGradient
-                        colors={
-                          (activeRestaurant?.imageUrl || activeRestaurant?.bannerUrl)
-                            ? ['rgba(255, 255, 255, 0.94)', 'rgba(250, 247, 242, 0.96)']
-                            : ['#FFFFFF', '#FAF7F2']
-                        }
-                        style={styles.heroOverviewGradient}
+                    {/* ACTIVE SUBSCRIPTION GREEN STATUS BAR (MATCHING DESIGN) */}
+                    {hasActiveSub && (
+                      <TouchableOpacity
+                        style={styles.subGreenBannerCard}
+                        onPress={() => handleOpenSelectedSubscriptionDetails()}
+                        activeOpacity={0.85}
                       >
-                        {/* Header Row: Status badge & Tap Hint */}
-                        <View style={styles.heroHeaderRow}>
+                        <LinearGradient
+                          colors={['#E7F7EC', '#F1FBF4']}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 0 }}
+                          style={styles.subGreenBannerGradient}
+                        >
+                          <View style={styles.subGreenBannerLeft}>
+                            <View style={styles.subGreenCrownCircle}>
+                              <Crown size={14} color="#EA580C" />
+                            </View>
+                            <Text style={styles.subGreenBannerText} numberOfLines={1}>
+                              {`${activeSubscription?.planName || 'Pro Plan'} • ${
+                                activeSubscription?.hasQueuedRenewal
+                                  ? `${activeSubscription?.totalDaysRemaining ?? activeSubscription?.daysRemaining} Total Days`
+                                  : `${activeSubscription?.daysRemaining ?? 30} Days Left`
+                              }`}
+                            </Text>
+                          </View>
+
+                          <View style={styles.subGreenDivider} />
+
                           <TouchableOpacity
-                            style={styles.heroLivePill}
+                            style={styles.subGreenUpgradeBtn}
                             onPress={() => {
-                              if (activeSubscription) {
+                              if (isCashier) {
                                 handleOpenSelectedSubscriptionDetails();
                               } else {
                                 loadSubscriptionPlans();
@@ -2243,232 +2559,406 @@ export const AdminDashboardScreen: React.FC = () => {
                               }
                             }}
                             activeOpacity={0.8}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           >
-                            <View style={styles.heroLiveDot} />
-                            <Text
-                              style={styles.heroLivePillText}
-                              numberOfLines={1}
-                              ellipsizeMode="tail"
-                            >
-                              {hasActiveSub
-                                ? `${activeSubscription?.planName || 'Pro Plan'} • ${
-                                    activeSubscription?.hasQueuedRenewal
-                                      ? `${activeSubscription?.totalDaysRemaining ?? activeSubscription?.daysRemaining} Total Days`
-                                      : `${activeSubscription?.daysRemaining ?? 30} Days Left`
-                                  }`
-                                : 'No Active Plan'}
+                            <Text style={styles.subGreenUpgradeText}>
+                              {isCashier ? 'View Plan' : 'Upgrade Plan'}
                             </Text>
-                            <ChevronRight size={11} color="#17845A" style={{ marginLeft: 3 }} />
+                            <ArrowRight size={13} color="#EA580C" strokeWidth={2.5} />
                           </TouchableOpacity>
-                          <TouchableOpacity
-                            style={styles.heroViewOrdersHint}
-                            onPress={() => setTodayOrdersModalVisible(true)}
-                            activeOpacity={0.7}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          >
-                            <Text style={styles.heroViewOrdersHintText}>View Orders</Text>
-                            <ChevronRight size={13} color="#DE8626" />
-                          </TouchableOpacity>
-                        </View>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                    )}
 
-                        {/* Middle Row: Grand Today's Revenue */}
-                        <View style={styles.heroRevenueBlock}>
-                          <Text style={styles.heroRevenueLabel}>TODAY'S REVENUE</Text>
-                          <View style={styles.heroRevenueValueRow}>
-                            {loadingRevenue && !todayRevenueData ? (
-                              <SkeletonLoader width={160} height={36} borderRadius={8} />
-                            ) : (
+                    {/* 1. TODAY'S REVENUE & SETTLED HERO CARD (MATCHING DESIGN) */}
+                    {(() => {
+                      const settledCount =
+                        todayRevenueData?.completedOrdersCount ??
+                        executiveData?.todayCompletedOrders ??
+                        0;
+                      const ordersTodayCount =
+                        todayRevenueData?.todayOrdersCount ??
+                        executiveData?.todayTotalOrders ??
+                        totalOrdersCount ??
+                        0;
+                      const activeCount =
+                        todayRevenueData?.activeOrdersCount ??
+                        executiveData?.todayActiveOrders ??
+                        0;
+                      const avgBillVal =
+                        ordersTodayCount > 0
+                          ? Math.round(todayRevenue / (settledCount || ordersTodayCount))
+                          : Math.round(executiveData?.todayAverageOrderValue ?? 0);
+                      const growthPct = executiveData?.salesGrowthPercentage;
+                      const hasYesterdayData =
+                        executiveData !== null &&
+                        ((executiveData.yesterdayGrossSales || 0) > 0 || (growthPct !== undefined && growthPct !== 0));
+                      const roundedGrowth = growthPct ? Math.round(growthPct) : 0;
+
+                      return (
+                        <>
+                          <TouchableOpacity
+                            style={styles.heroOverviewCard}
+                            activeOpacity={0.92}
+                            onPress={() => setTodayOrdersModalVisible(true)}
+                          >
+                            {(activeRestaurant?.imageUrl || activeRestaurant?.bannerUrl) ? (
+                              <Image
+                                source={{ uri: (activeRestaurant.imageUrl || activeRestaurant.bannerUrl)!.trim() }}
+                                style={styles.heroBannerBackground}
+                                resizeMode="cover"
+                              />
+                            ) : null}
+                            <View style={styles.heroDesignInner}>
+                              <View style={styles.heroTwoColRow}>
+                                {/* Left Column: Today's Revenue + Giant Value + Comparison */}
+                                <View style={styles.heroLeftCol}>
+                                  <View style={styles.heroRevenueHeaderRow}>
+                                    <View style={styles.heroChartSquareBadge}>
+                                      <TrendingUp size={20} color="#F97316" strokeWidth={2.4} />
+                                    </View>
+                                    <Text style={styles.heroDesignTitle}>Today's Revenue</Text>
+                                  </View>
+
+                                  {loadingRevenue && !todayRevenueData ? (
+                                    <SkeletonLoader width={130} height={36} borderRadius={8} style={{ marginVertical: 4 }} />
+                                  ) : (
+                                    <Text
+                                      style={styles.heroRevenueValue}
+                                      numberOfLines={1}
+                                      adjustsFontSizeToFit
+                                      minimumFontScale={0.7}
+                                    >
+                                      {hasActiveSub ? `₹${todayRevenue.toLocaleString('en-IN')}` : '—'}
+                                    </Text>
+                                  )}
+
+                                  <View style={styles.heroGrowthRow}>
+                                    {!hasActiveSub ? (
+                                      <Text style={styles.heroGrowthMuted}>Activate plan to view live sales</Text>
+                                    ) : hasYesterdayData ? (
+                                      <>
+                                        <Text
+                                          style={[
+                                            styles.heroGrowthPctText,
+                                            { color: roundedGrowth >= 0 ? '#16A34A' : '#DC2626' },
+                                          ]}
+                                        >
+                                          {roundedGrowth >= 0 ? `↑ +${roundedGrowth}%` : `↓ ${roundedGrowth}%`}
+                                        </Text>
+                                        <Text style={styles.heroGrowthMuted}> vs yesterday</Text>
+                                      </>
+                                    ) : (
+                                      <Text style={styles.heroGrowthMuted}>
+                                        {ordersTodayCount > 0
+                                          ? `${ordersTodayCount} orders placed today`
+                                          : 'Ready for live billing'}
+                                      </Text>
+                                    )}
+                                  </View>
+                                </View>
+
+                                {/* Right Column: Settled Badge + Out of N Orders + View Details Pill */}
+                                <View style={styles.heroRightCol}>
+                                  <View style={styles.heroSettledHeaderRow}>
+                                    <View style={styles.heroSettledGreenCircle}>
+                                      <Check size={17} color="#FFFFFF" strokeWidth={3} />
+                                    </View>
+                                    <View style={{ flexShrink: 1 }}>
+                                      <Text style={styles.heroSettledCountText} numberOfLines={1}>
+                                        {settledCount} Settled
+                                      </Text>
+                                      <Text style={styles.heroOutOfOrdersText} numberOfLines={1}>
+                                        Out of {ordersTodayCount} Orders
+                                      </Text>
+                                    </View>
+                                  </View>
+
+                                  <TouchableOpacity
+                                    style={styles.heroViewDetailsBtn}
+                                    onPress={() => setTodayOrdersModalVisible(true)}
+                                    activeOpacity={0.82}
+                                  >
+                                    <Text style={styles.heroViewDetailsBtnText}>View Details</Text>
+                                    <ArrowRight size={13} color="#15803D" strokeWidth={2.5} />
+                                  </TouchableOpacity>
+                                </View>
+                              </View>
+                            </View>
+                          </TouchableOpacity>
+
+                          {/* 2. 4-COLUMN KPI SUMMARY STRIP CARD */}
+                          <TouchableOpacity
+                            style={styles.kpiStripCard}
+                            activeOpacity={0.9}
+                            onPress={() => setTodayOrdersModalVisible(true)}
+                          >
+                            {/* Total */}
+                            <View style={styles.kpiStripCol}>
+                              <View style={styles.kpiStripTopRow}>
+                                <ClipboardList size={14} color="#EA580C" />
+                                <Text style={styles.kpiStripLabel} numberOfLines={1}>Total</Text>
+                              </View>
+                              <Text style={styles.kpiStripValue}>{ordersTodayCount}</Text>
+                            </View>
+
+                            <View style={styles.kpiStripDivider} />
+
+                            {/* Active + Red Badge */}
+                            <View style={styles.kpiStripCol}>
+                              <View style={styles.kpiStripTopRow}>
+                                <Activity size={14} color="#EA580C" />
+                                <Text style={styles.kpiStripLabel} numberOfLines={1}>Active</Text>
+                                {activeCount > 0 && (
+                                  <View style={styles.kpiActiveRedBadge}>
+                                    <Text style={styles.kpiActiveRedBadgeText}>{activeCount}</Text>
+                                  </View>
+                                )}
+                              </View>
+                              <Text style={styles.kpiStripValue}>{activeCount}</Text>
+                            </View>
+
+                            <View style={styles.kpiStripDivider} />
+
+                            {/* Settled */}
+                            <View style={styles.kpiStripCol}>
+                              <View style={styles.kpiStripTopRow}>
+                                <CheckCircle2 size={14} color="#16A34A" />
+                                <Text style={styles.kpiStripLabel} numberOfLines={1}>Settled</Text>
+                              </View>
+                              <Text style={styles.kpiStripValue}>{settledCount}</Text>
+                            </View>
+
+                            <View style={styles.kpiStripDivider} />
+
+                            {/* Avg Bill */}
+                            <View style={styles.kpiStripCol}>
+                              <View style={styles.kpiStripTopRow}>
+                                <Star size={14} color="#D97706" />
+                                <Text style={styles.kpiStripLabel} numberOfLines={1}>Avg Bill</Text>
+                              </View>
                               <Text
-                                style={styles.heroRevenueValue}
+                                style={styles.kpiStripValue}
                                 numberOfLines={1}
                                 adjustsFontSizeToFit
                                 minimumFontScale={0.75}
                               >
-                                {hasActiveSub ? `₹${todayRevenue.toLocaleString('en-IN')}` : '—'}
+                                ₹{avgBillVal.toLocaleString('en-IN')}
                               </Text>
-                            )}
-                            {totalOrdersCount > 0 && (
-                              <View style={styles.heroOrdersCountBadge}>
-                                <ShoppingBag size={12} color="#17845A" />
-                                <Text style={styles.heroOrdersCountBadgeText} numberOfLines={1}>
-                                  {todayRevenueData?.completedOrdersCount ?? totalOrdersCount} Settled
-                                </Text>
-                              </View>
-                            )}
-                          </View>
-                          <Text style={styles.heroRevenueSub} numberOfLines={2}>
-                            {hasActiveSub
-                              ? totalOrdersCount > 0
-                                ? `Processed ${totalOrdersCount} orders today • Tap for detailed list`
-                                : 'No orders recorded yet today • Ready for billing'
-                              : 'Activate subscription plan to view live sales'}
-                          </Text>
-                        </View>
-
-                        {/* Divider */}
-                        <View style={styles.heroDivider} />
-
-                        {/* Bottom Row: 4 Quick Metric Pills */}
-                        <View style={styles.heroMetricsTripletRow}>
-                          {/* Total Orders Placed */}
-                          <View style={styles.heroTripletCol}>
-                            <View style={styles.heroTripletIconRow}>
-                              <ShoppingBag size={12} color="#DE8626" />
-                              <Text style={styles.heroTripletLabel} numberOfLines={1}>Total</Text>
                             </View>
-                            <Text
-                              style={styles.heroTripletValue}
-                              numberOfLines={1}
-                              adjustsFontSizeToFit
-                              minimumFontScale={0.8}
-                            >
-                              {todayRevenueData?.todayOrdersCount ?? 0}
-                            </Text>
-                          </View>
+                          </TouchableOpacity>
+                        </>
+                      );
+                    })()}
 
-                          <View style={styles.heroTripletDivider} />
-
-                          {/* Active / In-Progress */}
-                          <View style={styles.heroTripletCol}>
-                            <View style={styles.heroTripletIconRow}>
-                              <Activity size={12} color="#D96B14" />
-                              <Text style={styles.heroTripletLabel} numberOfLines={1}>Active</Text>
-                            </View>
-                            <Text
-                              style={styles.heroTripletValue}
-                              numberOfLines={1}
-                              adjustsFontSizeToFit
-                              minimumFontScale={0.8}
-                            >
-                              {todayRevenueData?.activeOrdersCount ?? 0}
-                            </Text>
-                          </View>
-
-                          <View style={styles.heroTripletDivider} />
-
-                          {/* Settled / Completed */}
-                          <View style={styles.heroTripletCol}>
-                            <View style={styles.heroTripletIconRow}>
-                              <BadgeCheck size={12} color="#17845A" />
-                              <Text style={styles.heroTripletLabel} numberOfLines={1}>Settled</Text>
-                            </View>
-                            <Text
-                              style={styles.heroTripletValue}
-                              numberOfLines={1}
-                              adjustsFontSizeToFit
-                              minimumFontScale={0.8}
-                            >
-                              {todayRevenueData?.completedOrdersCount ?? 0}
-                            </Text>
-                          </View>
-
-                          <View style={styles.heroTripletDivider} />
-
-                          {/* Avg Ticket (AOV) */}
-                          <View style={styles.heroTripletCol}>
-                            <View style={styles.heroTripletIconRow}>
-                              <Sparkles size={12} color="#8C7A6B" />
-                              <Text style={styles.heroTripletLabel} numberOfLines={1}>Avg Bill</Text>
-                            </View>
-                            <Text
-                              style={styles.heroTripletValue}
-                              numberOfLines={1}
-                              adjustsFontSizeToFit
-                              minimumFontScale={0.8}
-                            >
-                              ₹{(() => {
-                                const count = todayRevenueData?.completedOrdersCount || todayRevenueData?.todayOrdersCount || 0;
-                                return count > 0 ? Math.round(todayRevenue / count) : 0;
-                              })()}
-                            </Text>
-                          </View>
-                        </View>
-                      </LinearGradient>
-                    </TouchableOpacity>
-
-                    {/* 2. HIGH-IMPACT QUICK ACTIONS GRID (4 CARDS) */}
-                    <Text style={styles.sectionHeading}>QUICK ACCESS</Text>
-                    <View style={styles.quickGrid4}>
-                      {/* POS Terminal */}
+                    {/* 3. LOW STOCK ALERT & WASTE TODAY BAR */}
+                    <LinearGradient
+                      colors={['#FFF5EC', '#FDEEEE']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.stockWasteBarCard}
+                    >
                       <TouchableOpacity
-                        style={styles.quickCardAction}
+                        style={styles.stockWasteLeftBtn}
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          if (isInventoryAllowed) {
+                            setInventoryInitialTab('stock');
+                            setInventoryModalVisible(true);
+                          } else {
+                            Alert.alert(
+                              'Subscription Upgrade Required',
+                              'AI Inventory & Stock Management is a Pro feature. Upgrade your plan to monitor low stock and waste.',
+                              [
+                                { text: 'Cancel', style: 'cancel' },
+                                {
+                                  text: 'View Plans',
+                                  onPress: () => {
+                                    loadSubscriptionPlans();
+                                    setPlanSelectionModalVisible(true);
+                                  },
+                                },
+                              ]
+                            );
+                          }
+                        }}
+                      >
+                        <View style={styles.stockAlertBellBadge}>
+                          <BellRing size={12} color="#FFFFFF" />
+                        </View>
+                        <Text style={styles.stockAlertLabel} numberOfLines={1}>
+                          <Text style={{ color: '#EA580C', fontWeight: '800' }}>Low Stock Alert: </Text>
+                          <Text style={{ color: '#1E293B', fontWeight: '600' }}>
+                            {!isInventoryAllowed
+                              ? 'Pro Plan 🔒'
+                              : lowStockItems.length > 0
+                              ? lowStockItems.slice(0, 2).join(', ')
+                              : 'All Healthy'}
+                          </Text>
+                        </Text>
+                      </TouchableOpacity>
+
+                      <View style={styles.stockWasteDivider} />
+
+                      <TouchableOpacity
+                        style={styles.stockWasteRightBtn}
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          if (isInventoryAllowed) {
+                            setInventoryInitialTab('waste');
+                            setInventoryModalVisible(true);
+                          } else {
+                            loadSubscriptionPlans();
+                            setPlanSelectionModalVisible(true);
+                          }
+                        }}
+                      >
+                        <Text style={styles.wasteTodayText} numberOfLines={1}>
+                          Waste Today: ₹{wasteTodayAmount.toLocaleString('en-IN')}
+                        </Text>
+                        <ChevronRight size={14} color="#DC2626" />
+                      </TouchableOpacity>
+                    </LinearGradient>
+
+                    {/* 4. SALES TREND AREA CHART CARD */}
+                    <View style={styles.salesTrendCard}>
+                      <View style={styles.salesTrendHeaderRow}>
+                        <View style={styles.salesTrendTitleRow}>
+                          <BarChart3 size={16} color="#2563EB" />
+                          <Text style={styles.salesTrendTitle}>Sales Trend</Text>
+                        </View>
+
+                        <View style={styles.salesPeriodTabsWrap}>
+                          {(
+                            [
+                              { key: '7days', label: '7 Days' },
+                              { key: '30days', label: '30 Days' },
+                              { key: 'month', label: 'Month' },
+                            ] as const
+                          ).map((tabOpt) => {
+                            const active = salesTrendPeriod === tabOpt.key;
+                            return (
+                              <TouchableOpacity
+                                key={tabOpt.key}
+                                style={[
+                                  styles.salesPeriodPill,
+                                  active && styles.salesPeriodPillActive,
+                                ]}
+                                onPress={() => setSalesTrendPeriod(tabOpt.key)}
+                                activeOpacity={0.8}
+                              >
+                                <Text
+                                  style={[
+                                    styles.salesPeriodPillText,
+                                    active && styles.salesPeriodPillTextActive,
+                                  ]}
+                                >
+                                  {tabOpt.label}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+
+                      <SalesTrendAreaChart
+                        data={salesTrendSummary?.dailyBreakdown || []}
+                        period={salesTrendPeriod}
+                        loading={loadingSalesTrend}
+                      />
+                    </View>
+
+                    {/* 5. QUICK ACCESS 2x3 PASTEL BENTO GRID (MATCHING DESIGN) */}
+                    <View style={styles.quickAccessHeaderRow}>
+                      <Text style={styles.quickAccessHeading}>Quick Access</Text>
+                      <TouchableOpacity
+                        style={styles.quickAccessSeeAllBtn}
+                        onPress={() => {
+                          if (storeOpsY > 0 && homeScrollViewRef.current) {
+                            homeScrollViewRef.current.scrollTo({ y: storeOpsY, animated: true });
+                          } else {
+                            setActiveTab('more');
+                          }
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={styles.quickAccessSeeAllText}>See All</Text>
+                        <ArrowRight size={14} color="#EA580C" strokeWidth={2.4} />
+                      </TouchableOpacity>
+                    </View>
+
+                    <View style={styles.quickGrid4}>
+                      {/* 1. POS Terminal */}
+                      <TouchableOpacity
+                        style={[styles.quickBentoTile, { backgroundColor: '#FFF5EB', borderColor: '#FDE0C2' }]}
                         onPress={() => handleModulePress('pos', isPosBillingAllowed)}
                         activeOpacity={0.85}
                       >
-                        <LinearGradient
-                          colors={['#FFF8F0', '#FFFFFF']}
-                          style={styles.quickCardInner}
-                        >
-                          <View style={[styles.quickCardIconCircle, { backgroundColor: '#FFF0DE' }]}>
-                            <ShoppingBag size={20} color="#D96B14" strokeWidth={2.4} />
-                          </View>
-                          <Text style={styles.quickCardTitle}>POS Terminal</Text>
-                          <Text style={styles.quickCardDesc}>New Order & Billing</Text>
-                        </LinearGradient>
+                        <View style={[styles.quickBentoIconWrap, { backgroundColor: '#FFFFFF' }]}>
+                          <Calculator size={20} color="#F97316" strokeWidth={2.2} />
+                        </View>
+                        <View style={styles.quickBentoTextCol}>
+                          <Text style={styles.quickCardTitle} numberOfLines={1}>POS Terminal</Text>
+                          <Text style={styles.quickCardDesc} numberOfLines={1}>New Order & Billing</Text>
+                        </View>
+                        <ChevronRight size={15} color="#475569" />
                       </TouchableOpacity>
 
-                      {/* Floor Tables */}
+                      {/* 2. Floor Tables */}
                       {isTableOrderingActive && (
                         <TouchableOpacity
-                          style={styles.quickCardAction}
+                          style={[styles.quickBentoTile, { backgroundColor: '#EAF8EE', borderColor: '#C4EED0' }]}
                           onPress={() => handleModulePress('tables', isTableOrderingActive)}
                           activeOpacity={0.85}
                         >
-                          <LinearGradient
-                            colors={['#FFF8F0', '#FFFFFF']}
-                            style={styles.quickCardInner}
-                          >
-                            <View style={[styles.quickCardIconCircle, { backgroundColor: '#E4F5EC' }]}>
-                              <Table size={20} color="#17845A" strokeWidth={2.4} />
-                            </View>
-                            <Text style={styles.quickCardTitle}>Floor Tables</Text>
-                            <Text style={styles.quickCardDesc}>Table Seating</Text>
-                          </LinearGradient>
+                          <View style={[styles.quickBentoIconWrap, { backgroundColor: '#FFFFFF' }]}>
+                            <Table size={20} color="#16A34A" strokeWidth={2.2} />
+                          </View>
+                          <View style={styles.quickBentoTextCol}>
+                            <Text style={styles.quickCardTitle} numberOfLines={1}>Floor Tables</Text>
+                            <Text style={styles.quickCardDesc} numberOfLines={1}>Table Seating</Text>
+                          </View>
+                          <ChevronRight size={15} color="#475569" />
                         </TouchableOpacity>
                       )}
 
-                      {/* Menu Catalog */}
+                      {/* 3. Menu Catalog */}
                       <TouchableOpacity
-                        style={styles.quickCardAction}
+                        style={[styles.quickBentoTile, { backgroundColor: '#F3EEFE', borderColor: '#DFD2FD' }]}
                         onPress={() => handleModulePress('catalog', true)}
                         activeOpacity={0.85}
                       >
-                        <LinearGradient
-                          colors={['#FFF8F0', '#FFFFFF']}
-                          style={styles.quickCardInner}
-                        >
-                          <View style={[styles.quickCardIconCircle, { backgroundColor: '#FFF0DE' }]}>
-                            <UtensilsCrossed size={20} color="#DE8626" strokeWidth={2.4} />
-                          </View>
-                          <Text style={styles.quickCardTitle}>Menu Catalog</Text>
-                          <Text style={styles.quickCardDesc}>Dishes & Prices</Text>
-                        </LinearGradient>
+                        <View style={[styles.quickBentoIconWrap, { backgroundColor: '#FFFFFF' }]}>
+                          <UtensilsCrossed size={20} color="#7C3AED" strokeWidth={2.2} />
+                        </View>
+                        <View style={styles.quickBentoTextCol}>
+                          <Text style={styles.quickCardTitle} numberOfLines={1}>Menu Catalog</Text>
+                          <Text style={styles.quickCardDesc} numberOfLines={1}>Dishes & Prices</Text>
+                        </View>
+                        <ChevronRight size={15} color="#475569" />
                       </TouchableOpacity>
 
-                      {/* Business Analytics */}
+                      {/* 4. Reports & BI */}
                       <TouchableOpacity
-                        style={styles.quickCardAction}
+                        style={[styles.quickBentoTile, { backgroundColor: '#ECF4FF', borderColor: '#C6DFFE' }]}
                         onPress={() => handleModulePress('reports', isReportsAllowed)}
                         activeOpacity={0.85}
                       >
-                        <LinearGradient
-                          colors={['#FFF8F0', '#FFFFFF']}
-                          style={styles.quickCardInner}
-                        >
-                          <View style={[styles.quickCardIconCircle, { backgroundColor: '#EBF4FF' }]}>
-                            <BarChart3 size={20} color="#2563EB" strokeWidth={2.4} />
-                          </View>
-                          <Text style={styles.quickCardTitle}>Reports & BI</Text>
-                          <Text style={styles.quickCardDesc}>Sales Trends</Text>
-                        </LinearGradient>
+                        <View style={[styles.quickBentoIconWrap, { backgroundColor: '#FFFFFF' }]}>
+                          <BarChart3 size={20} color="#2563EB" strokeWidth={2.2} />
+                        </View>
+                        <View style={styles.quickBentoTextCol}>
+                          <Text style={styles.quickCardTitle} numberOfLines={1}>Reports & BI</Text>
+                          <Text style={styles.quickCardDesc} numberOfLines={1}>Sales Trends</Text>
+                        </View>
+                        <ChevronRight size={15} color="#475569" />
                       </TouchableOpacity>
 
-                      {/* AI Inventory */}
+                      {/* 5. Inventory */}
                       <TouchableOpacity
-                        style={styles.quickCardAction}
+                        style={[styles.quickBentoTile, { backgroundColor: '#E9FAEE', borderColor: '#BDEECC' }]}
                         onPress={() => {
                           if (isInventoryAllowed) {
+                            setInventoryInitialTab('scanner');
                             setInventoryModalVisible(true);
                           } else {
                             Alert.alert(
@@ -2489,32 +2979,55 @@ export const AdminDashboardScreen: React.FC = () => {
                         }}
                         activeOpacity={0.85}
                       >
-                        <LinearGradient
-                          colors={['#FFF8F0', '#FFFFFF']}
-                          style={styles.quickCardInner}
-                        >
-                          <View style={[styles.quickCardIconCircle, { backgroundColor: isInventoryAllowed ? '#E4F5EC' : '#FFF0DE' }]}>
-                            <Boxes size={20} color={isInventoryAllowed ? '#16A34A' : '#DE8626'} strokeWidth={2.4} />
+                        <View style={[styles.quickBentoIconWrap, { backgroundColor: '#FFFFFF' }]}>
+                          <Boxes size={20} color="#16A34A" strokeWidth={2.2} />
+                        </View>
+                        <View style={styles.quickBentoTextCol}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                            <Text style={styles.quickCardTitle} numberOfLines={1}>Inventory</Text>
+                            {!isInventoryAllowed && <Lock size={10} color="#EA580C" />}
                           </View>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <Text style={styles.quickCardTitle}>AI Inventory</Text>
-                            {!isInventoryAllowed && <Lock size={11} color="#D96B14" />}
-                          </View>
-                          <Text style={styles.quickCardDesc}>
-                            {isInventoryAllowed ? 'Stock & Recipes' : 'Pro Feature 🔒'}
+                          <Text style={styles.quickCardDesc} numberOfLines={1}>
+                            {isInventoryAllowed ? 'Stock & Purchase' : 'Pro Feature 🔒'}
                           </Text>
-                        </LinearGradient>
+                        </View>
+                        <ChevronRight size={15} color="#475569" />
+                      </TouchableOpacity>
+
+                      {/* 6. Store Config / Team */}
+                      <TouchableOpacity
+                        style={[styles.quickBentoTile, { backgroundColor: '#F3EEFE', borderColor: '#DFD2FD' }]}
+                        onPress={() => {
+                          setConfigInitialTab('identity');
+                          handleModulePress('config', true);
+                        }}
+                        activeOpacity={0.85}
+                      >
+                        <View style={[styles.quickBentoIconWrap, { backgroundColor: '#FFFFFF' }]}>
+                          <Store size={20} color="#7C3AED" strokeWidth={2.2} />
+                        </View>
+                        <View style={styles.quickBentoTextCol}>
+                          <Text style={styles.quickCardTitle} numberOfLines={1}>Store Setup</Text>
+                          <Text style={styles.quickCardDesc} numberOfLines={1}>Taxes & Settings</Text>
+                        </View>
+                        <ChevronRight size={15} color="#475569" />
                       </TouchableOpacity>
                     </View>
 
-                    {/* 3. STORE MANAGEMENT SHORTCUTS */}
-                    <Text style={styles.sectionHeading}>STORE OPERATIONS</Text>
+                    {/* 7. STORE MANAGEMENT SHORTCUTS (PRESERVED BELOW) */}
+                    <Text
+                      style={styles.sectionHeading}
+                      onLayout={(e) => setStoreOpsY(e.nativeEvent.layout.y)}
+                    >
+                      STORE OPERATIONS
+                    </Text>
                     <View style={styles.managementCardContainer}>
                       {/* AI Inventory & Stock Management */}
                       <TouchableOpacity
                         style={styles.mgmtRowItem}
                         onPress={() => {
                           if (isInventoryAllowed) {
+                            setInventoryInitialTab('scanner');
                             setInventoryModalVisible(true);
                           } else {
                             Alert.alert(
@@ -3425,6 +3938,7 @@ export const AdminDashboardScreen: React.FC = () => {
           isInventoryAllowed={isInventoryAllowed}
           restaurantName={activeRestaurant?.restaurantName}
           restaurantId={activeRestaurant?.restaurantId || currentRestId}
+          initialTab={inventoryInitialTab}
           onUpgradePlan={() => {
             loadSubscriptionPlans();
             setPlanSelectionModalVisible(true);
@@ -3503,11 +4017,11 @@ export const AdminDashboardScreen: React.FC = () => {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#FAF7F2',
+    backgroundColor: '#FAF7F4',
   },
   container: {
     flex: 1,
-    backgroundColor: '#FAF7F2',
+    backgroundColor: '#FAF7F4',
   },
   topHeader: {
     flexDirection: 'row',
@@ -3515,22 +4029,36 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingVertical: 10,
-    backgroundColor: '#FAF7F2',
+    backgroundColor: '#FAF7F4',
     borderBottomWidth: 1,
-    borderBottomColor: '#EBE4DC',
-    shadowColor: '#2B1A09',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 2,
+    borderBottomColor: '#EFECE7',
   },
   headerLeftContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 9,
     flex: 1,
     minWidth: 0,
-    marginRight: 8,
+    marginRight: 6,
+  },
+  headerLogoCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#F97316',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    shadowColor: '#EA580C',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  headerLogoImg: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
   },
   headerLogoWrapper: {
     shadowColor: '#2B1A09',
@@ -3555,14 +4083,14 @@ const styles = StyleSheet.create({
   headerOutletSelector: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
     maxWidth: '100%',
   },
   headerOutletTitle: {
-    color: '#1C1917',
-    fontSize: 14.5,
-    fontWeight: '800',
-    letterSpacing: -0.2,
+    color: '#0F172A',
+    fontSize: 15.5,
+    fontWeight: '900',
+    letterSpacing: -0.3,
     flexShrink: 1,
   },
   headerSubtitleRow: {
@@ -3577,15 +4105,31 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   headerOutletSubtitle: {
-    color: '#78716C',
-    fontSize: 11,
-    fontWeight: '500',
+    color: '#64748B',
+    fontSize: 9.5,
+    fontWeight: '600',
     flexShrink: 1,
   },
   headerRightRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  headerVerticalDivider: {
+    width: 1,
+    height: 20,
+    backgroundColor: '#E5E7EB',
+    marginHorizontal: 1,
+  },
+  headerIconActionBtn: {
+    width: 28,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  headerIconActionBtnActive: {
+    transform: [{ scale: 1.04 }],
   },
   headerNotificationBellBtn: {
     width: 34,
@@ -3666,17 +4210,17 @@ const styles = StyleSheet.create({
   headerStatusMiniBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3.5,
+    gap: 4,
     backgroundColor: '#F3EFEA',
-    paddingHorizontal: 5.5,
-    paddingVertical: 1.5,
-    borderRadius: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: '#E7E0D6',
   },
   headerStatusMiniBadgeOpen: {
-    backgroundColor: '#EBF8F1',
-    borderColor: '#A4E8C2',
+    backgroundColor: '#EAF8EE',
+    borderColor: '#CBEAD4',
   },
   headerStatusMiniBadgePaused: {
     backgroundColor: '#FFF8EB',
@@ -3687,8 +4231,8 @@ const styles = StyleSheet.create({
     borderColor: '#FECACA',
   },
   headerStatusMiniDot: {
-    width: 5.5,
-    height: 5.5,
+    width: 6,
+    height: 6,
     borderRadius: 3,
     backgroundColor: '#8C7A6B',
   },
@@ -3702,7 +4246,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#EF4444',
   },
   headerStatusMiniText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     color: '#6B5E51',
     letterSpacing: 0.3,
@@ -3760,23 +4304,77 @@ const styles = StyleSheet.create({
     borderColor: '#FECACA',
   },
   scrollContent: {
-    paddingHorizontal: Spacing.md,
-    paddingTop: 12,
+    paddingHorizontal: 14,
+    paddingTop: 10,
     paddingBottom: 24,
   },
 
-  /* 1. EXECUTIVE HERO STORE METRICS CARD */
-  heroOverviewCard: {
-    borderRadius: 18,
+  /* GREEN SUBSCRIPTION STATUS STRIP (DESIGN TOP PILL) */
+  subGreenBannerCard: {
+    borderRadius: 14,
     overflow: 'hidden',
-    borderWidth: 1.2,
-    borderColor: '#E7E1DA',
-    marginBottom: 14,
-    shadowColor: '#3C2F00',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.07,
+    borderWidth: 1,
+    borderColor: '#CBEAD4',
+    marginBottom: 10,
+  },
+  subGreenBannerGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  subGreenBannerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+  },
+  subGreenCrownCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#FFF3E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subGreenBannerText: {
+    color: '#0F172A',
+    fontSize: 12.5,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  subGreenDivider: {
+    width: 1,
+    height: 20,
+    backgroundColor: '#CBEAD4',
+    marginHorizontal: 10,
+  },
+  subGreenUpgradeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
+  },
+  subGreenUpgradeText: {
+    color: '#EA580C',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+
+  /* 1. TODAY'S REVENUE & SETTLED HERO CARD (DESIGN PARITY) */
+  heroOverviewCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#EAE4DC',
+    marginBottom: 10,
+    shadowColor: '#1E293B',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
     shadowRadius: 10,
-    elevation: 3,
+    elevation: 2,
     position: 'relative',
   },
   heroBannerBackground: {
@@ -3787,7 +4385,109 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: '100%',
     height: '100%',
-    opacity: 0.12,
+    opacity: 0.07,
+  },
+  heroDesignInner: {
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+  },
+  heroTwoColRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  heroLeftCol: {
+    flex: 1.15,
+    minWidth: 0,
+  },
+  heroRevenueHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 4,
+  },
+  heroChartSquareBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#FFF3E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroDesignTitle: {
+    color: '#0F172A',
+    fontSize: 13.5,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  heroRevenueValue: {
+    color: '#0B132B',
+    fontSize: 32,
+    fontWeight: '900',
+    letterSpacing: -0.8,
+    marginTop: 2,
+  },
+  heroGrowthRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  heroGrowthPctText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  heroGrowthMuted: {
+    color: '#64748B',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  heroRightCol: {
+    flex: 0.95,
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  heroSettledHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  heroSettledGreenCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#16A34A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroSettledCountText: {
+    color: '#0F172A',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  heroOutOfOrdersText: {
+    color: '#64748B',
+    fontSize: 11.5,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  heroViewDetailsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#EAF8EE',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#CBEAD4',
+  },
+  heroViewDetailsBtnText: {
+    color: '#15803D',
+    fontSize: 12.5,
+    fontWeight: '800',
   },
   heroOverviewGradient: {
     padding: 16,
@@ -3850,13 +4550,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  heroRevenueValue: {
-    color: '#1F2937',
-    fontSize: 28,
-    fontWeight: '900',
-    letterSpacing: -0.5,
-    flexShrink: 1,
-  },
   heroOrdersCountBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3917,6 +4610,174 @@ const styles = StyleSheet.create({
     backgroundColor: '#E7E1DA',
   },
 
+  /* 2. 4-COLUMN KPI SUMMARY STRIP */
+  kpiStripCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#EAE4DC',
+    paddingVertical: 11,
+    paddingHorizontal: 6,
+    marginBottom: 10,
+    shadowColor: '#1E293B',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  kpiStripCol: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 4,
+  },
+  kpiStripTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    position: 'relative',
+  },
+  kpiStripLabel: {
+    color: '#475569',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  kpiStripValue: {
+    color: '#0F172A',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  kpiActiveRedBadge: {
+    backgroundColor: '#EF4444',
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    marginLeft: 2,
+  },
+  kpiActiveRedBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '900',
+  },
+  kpiStripDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: '#EFECE7',
+  },
+
+  /* 3. LOW STOCK ALERT & WASTE TODAY BAR */
+  stockWasteBarCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#FAD7C4',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    marginBottom: 10,
+  },
+  stockWasteLeftBtn: {
+    flex: 1.25,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minWidth: 0,
+  },
+  stockAlertBellBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#F97316',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  stockAlertLabel: {
+    fontSize: 11.5,
+    flexShrink: 1,
+  },
+  stockWasteDivider: {
+    width: 1,
+    height: 18,
+    backgroundColor: '#F3D2C1',
+    marginHorizontal: 8,
+  },
+  stockWasteRightBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    flexShrink: 0,
+  },
+  wasteTodayText: {
+    color: '#DC2626',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+
+  /* 4. SALES TREND AREA CHART CARD */
+  salesTrendCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#EAE4DC',
+    padding: 14,
+    marginBottom: 14,
+    shadowColor: '#1E293B',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  salesTrendHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+    gap: 8,
+  },
+  salesTrendTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  salesTrendTitle: {
+    color: '#0F172A',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  salesPeriodTabsWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F3F4F6',
+    borderRadius: 999,
+    padding: 3,
+    gap: 2,
+  },
+  salesPeriodPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  salesPeriodPillActive: {
+    backgroundColor: '#F97316',
+  },
+  salesPeriodPillText: {
+    color: '#475569',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  salesPeriodPillTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+
   /* SECTION HEADINGS */
   sectionHeading: {
     color: '#78716C',
@@ -3924,16 +4785,65 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.8,
     marginBottom: 8,
-    marginTop: 4,
+    marginTop: 6,
   },
 
-  /* 2. HIGH-IMPACT QUICK ACCESS 4-GRID */
+  /* 5. QUICK ACCESS 2x3 PASTEL BENTO GRID */
+  quickAccessHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  quickAccessHeading: {
+    color: '#0F172A',
+    fontSize: 17,
+    fontWeight: '900',
+    letterSpacing: -0.3,
+  },
+  quickAccessSeeAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  quickAccessSeeAllText: {
+    color: '#EA580C',
+    fontSize: 13,
+    fontWeight: '800',
+  },
   quickGrid4: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     gap: 10,
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  quickBentoTile: {
+    width: (SCREEN_WIDTH - 28 - 10) / 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 11,
+    gap: 9,
+    shadowColor: '#1E293B',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  quickBentoIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  quickBentoTextCol: {
+    flex: 1,
+    minWidth: 0,
   },
   quickCardAction: {
     width: (SCREEN_WIDTH - 32 - 10) / 2,
@@ -3960,14 +4870,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   quickCardTitle: {
-    color: '#1F2937',
+    color: '#0F172A',
     fontSize: 13,
     fontWeight: '800',
   },
   quickCardDesc: {
-    color: '#78716C',
+    color: '#64748B',
     fontSize: 11,
     lineHeight: 14,
+    marginTop: 1,
   },
 
   /* 3. STORE MANAGEMENT SHORTCUTS CONTAINER */

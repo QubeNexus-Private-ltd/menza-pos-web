@@ -149,6 +149,8 @@ export const PlanCreatorScreen: React.FC<PlanCreatorScreenProps> = ({ onClose })
   const [subscriptionName, setSubscriptionName] = useState('');
   const [description, setDescription] = useState('');
   const [selectedCycle, setSelectedCycle] = useState<BillingCycle>('MONTHLY');
+  const [isTrial, setIsTrial] = useState(false);
+  const [trialDays, setTrialDays] = useState('14');
   const [price, setPrice] = useState('');
   const [discountAmount, setDiscountAmount] = useState('0');
   const [includedWalletCredit, setIncludedWalletCredit] = useState('0');
@@ -319,13 +321,16 @@ export const PlanCreatorScreen: React.FC<PlanCreatorScreenProps> = ({ onClose })
       return;
     }
 
-    const durationDays = DURATION_MAP[selectedCycle].days;
+    const durationDays = isTrial ? Math.max(1, Math.round(parseNumber(trialDays) || 14)) : DURATION_MAP[selectedCycle].days;
 
     const payload: Partial<SubscriptionPlan> = {
       subscriptionCode: subscriptionCode.trim().toUpperCase(),
       subscriptionName: subscriptionName.trim(),
       description: description.trim(),
       billingCycle: selectedCycle,
+      subscriptionType: isTrial ? 'FREE_TRIAL' : 'STANDARD',
+      isTrial,
+      isOneTimePerRestaurant: isTrial,
       durationInDays: durationDays,
       price: parsedPrice,
       discountAmount: parsedDiscount,
@@ -362,6 +367,8 @@ export const PlanCreatorScreen: React.FC<PlanCreatorScreenProps> = ({ onClose })
             setSubscriptionCode('');
             setSubscriptionName('');
             setDescription('');
+            setIsTrial(false);
+            setTrialDays('14');
             setPrice('');
             setDiscountAmount('0');
             setBaseCommissionPercentage('0');
@@ -600,6 +607,59 @@ export const PlanCreatorScreen: React.FC<PlanCreatorScreenProps> = ({ onClose })
 
                     {/* Inputs */}
                     <View style={styles.formFieldsStack}>
+                      {/* One-Time Trial Toggle */}
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          backgroundColor: isTrial ? '#FFFBEB' : '#F9FAFB',
+                          borderWidth: 1,
+                          borderColor: isTrial ? '#F59E0B' : '#E5E7EB',
+                          borderRadius: 12,
+                          paddingHorizontal: 12,
+                          paddingVertical: 10,
+                          marginBottom: 4,
+                        }}
+                      >
+                        <View style={{ flex: 1, paddingRight: 10 }}>
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#1F2937' }}>
+                            One-Time Free Trial Plan
+                          </Text>
+                          <Text style={{ fontSize: 10.5, color: '#6B7280', marginTop: 2 }}>
+                            Once accepted by a restaurant, it can never be selected or renewed again.
+                          </Text>
+                        </View>
+                        <Switch
+                          value={isTrial}
+                          onValueChange={(val) => {
+                            setIsTrial(val);
+                            if (val) {
+                              if (!subscriptionCode.trim()) setSubscriptionCode('FREE_TRIAL');
+                              if (!subscriptionName.trim()) setSubscriptionName('14-Day Free Trial');
+                              setPrice('0');
+                              setDiscountAmount('0');
+                            }
+                          }}
+                          trackColor={{ false: '#D1D5DB', true: '#F59E0B' }}
+                          thumbColor="#FFFFFF"
+                        />
+                      </View>
+
+                      {isTrial && (
+                        <View style={styles.fieldBox}>
+                          <Text style={styles.fieldLabel}>TRIAL DURATION (DAYS) *</Text>
+                          <TextInput
+                            style={styles.fieldInput}
+                            placeholder="14"
+                            placeholderTextColor="#9CA3AF"
+                            keyboardType="numeric"
+                            value={trialDays}
+                            onChangeText={setTrialDays}
+                          />
+                        </View>
+                      )}
+
                       <View style={styles.fieldBox}>
                         <Text style={styles.fieldLabel}>PLAN CODE *</Text>
                         <TextInput

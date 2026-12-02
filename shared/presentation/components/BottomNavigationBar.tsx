@@ -8,10 +8,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  LayoutDashboard,
+  Home,
   UtensilsCrossed,
-  ShoppingBag,
-  Table,
+  ClipboardCheck,
+  LayoutGrid,
   Settings,
   Building2,
   Store,
@@ -51,16 +51,16 @@ export const BottomNavigationBar: React.FC<BottomNavigationBarProps> = ({
   const { theme, isDark } = useTheme();
 
   const standardTabs = [
-    { key: 'dashboard' as NavTabKey, label: 'Home', icon: LayoutDashboard },
+    { key: 'dashboard' as NavTabKey, label: 'Home', icon: Home },
     { key: 'catalog' as NavTabKey, label: 'Menu', icon: UtensilsCrossed },
-    { key: 'pos' as NavTabKey, label: 'POS Terminal', icon: ShoppingBag },
-    ...(isTableOrderingAllowed ? [{ key: 'tables' as NavTabKey, label: 'Tables', icon: Table }] : []),
+    { key: 'pos' as NavTabKey, label: 'POS Terminal', icon: ClipboardCheck },
+    ...(isTableOrderingAllowed ? [{ key: 'tables' as NavTabKey, label: 'Tables', icon: LayoutGrid }] : []),
     { key: 'more' as NavTabKey, label: 'Settings', icon: Settings },
   ];
 
   const tabs = isSuperAdmin
     ? [
-        { key: 'dashboard' as NavTabKey, label: 'Overview', icon: LayoutDashboard },
+        { key: 'dashboard' as NavTabKey, label: 'Overview', icon: Home },
         { key: 'directory' as NavTabKey, label: 'Outlets', icon: Building2 },
         { key: 'superadmin' as NavTabKey, label: 'Onboard', icon: Store },
         { key: 'planCreator' as NavTabKey, label: 'Plans', icon: Crown },
@@ -68,15 +68,17 @@ export const BottomNavigationBar: React.FC<BottomNavigationBarProps> = ({
       ]
     : standardTabs;
 
-  const bottomPadding = Math.max(insets.bottom, Platform.OS === 'ios' ? 16 : 8);
+  const bottomPadding = Math.max(insets.bottom, Platform.OS === 'ios' ? 14 : 8);
+  const accentColor = isDark ? theme.gold : '#F97316';
+  const inactiveColor = isDark ? theme.inactiveTabIcon : '#4B5563';
 
   return (
     <View
       style={[
         styles.navContainer,
         {
-          backgroundColor: theme.dockBg,
-          borderTopColor: theme.border,
+          backgroundColor: isDark ? theme.dockBg : '#FFFFFF',
+          borderTopColor: isDark ? theme.border : '#EAE4DC',
           paddingBottom: bottomPadding,
         },
       ]}
@@ -85,7 +87,7 @@ export const BottomNavigationBar: React.FC<BottomNavigationBarProps> = ({
         {tabs.map((tab) => {
           const isActive =
             activeTab === tab.key ||
-            (tab.key === 'more' && ['roles', 'config', 'reports', 'printer'].includes(activeTab));
+            (tab.key === 'more' && ['roles', 'config', 'reports', 'printer', 'bankAccount'].includes(activeTab));
           const IconComponent = tab.icon;
 
           return (
@@ -95,32 +97,30 @@ export const BottomNavigationBar: React.FC<BottomNavigationBarProps> = ({
               onPress={() => onTabChange(tab.key)}
               activeOpacity={0.75}
             >
-              <View
-                style={[
-                  styles.iconWrapper,
-                  isActive && {
-                    backgroundColor: theme.activeTabBg,
-                    shadowColor: theme.gold,
-                  },
-                ]}
-              >
+              <View style={styles.iconWrapper}>
                 <IconComponent
-                  size={20}
-                  color={isActive ? theme.activeTabIcon : theme.inactiveTabIcon}
-                  strokeWidth={isActive ? 2.5 : 2}
+                  size={22}
+                  color={isActive ? accentColor : inactiveColor}
+                  strokeWidth={isActive ? 2.4 : 1.9}
                 />
               </View>
 
               <Text
                 style={[
                   styles.tabLabel,
-                  { color: isActive ? theme.gold : theme.inactiveTabIcon },
+                  { color: isActive ? accentColor : inactiveColor },
                   isActive && styles.tabLabelActive,
                 ]}
                 numberOfLines={1}
               >
                 {tab.label}
               </Text>
+
+              {isActive ? (
+                <View style={[styles.activeIndicatorBar, { backgroundColor: accentColor }]} />
+              ) : (
+                <View style={styles.activeIndicatorSpacer} />
+              )}
             </TouchableOpacity>
           );
         })}
@@ -133,17 +133,17 @@ const styles = StyleSheet.create({
   navContainer: {
     borderTopWidth: 1,
     paddingTop: 8,
-    shadowColor: '#3C2F00',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
+    shadowColor: '#1E293B',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
     elevation: 8,
   },
   tabRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
   },
   tabItem: {
     alignItems: 'center',
@@ -152,19 +152,29 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   iconWrapper: {
-    width: 38,
-    height: 28,
-    borderRadius: 14,
+    width: 34,
+    height: 26,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 3,
+    marginBottom: 2,
   },
   tabLabel: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: '600',
-    letterSpacing: 0.2,
+    letterSpacing: 0.1,
   },
   tabLabelActive: {
     fontWeight: '800',
+  },
+  activeIndicatorBar: {
+    width: 34,
+    height: 3,
+    borderRadius: 2,
+    marginTop: 4,
+  },
+  activeIndicatorSpacer: {
+    width: 34,
+    height: 3,
+    marginTop: 4,
   },
 });

@@ -41,12 +41,17 @@ import {
   Bell,
   BellRing,
   Flame,
+  MapPin,
 } from 'lucide-react-native';
 import { TablePickerModal } from '../../components/TablePickerModal';
+import { MapLocationPickerModal } from '../../components/MapLocationPickerModal';
+import { isValidCoordinates } from '../../../domain/utils/locationUtils';
 import { TableMaster } from '../../../domain/models/Table';
 import { Spacing } from '../../../core/theme/spacing';
 import { WalletBalanceWidget } from '../../components/WalletBalanceWidget';
 import { WalletEvents } from '../../../core/utils/walletEvents';
+import { OrderEvents } from '../../../core/utils/orderEvents';
+import { apiCacheManager } from '../../../core/network/apiClient';
 import { getSanitizedErrorMessage } from '../../../core/utils/errorSanitizer';
 import { SkeletonLoader } from '../../components/SkeletonLoader';
 import { GildedAlertModal, GildedAlertConfig } from '../../components/GildedAlertModal';
@@ -113,6 +118,7 @@ interface OrderPosScreenProps {
   initialSectionName?: string;
   isTableLocked?: boolean;
   onClearTableLock?: () => void;
+  onOpenDeliverySettings?: () => void;
 }
 
 const PosMenuSkeleton: React.FC = () => (
@@ -146,6 +152,7 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
   initialSectionName,
   isTableLocked = false,
   onClearTableLock,
+  onOpenDeliverySettings,
 }) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -174,6 +181,11 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
   const [notificationModalVisible, setNotificationModalVisible] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryNotes, setDeliveryNotes] = useState('');
+  const [customerLatitude, setCustomerLatitude] = useState<number | null>(null);
+  const [customerLongitude, setCustomerLongitude] = useState<number | null>(null);
+  const [deliveryMapPickerVisible, setDeliveryMapPickerVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isKotLoading, setIsKotLoading] = useState(false);
 
@@ -224,15 +236,15 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
     }
   }, [initialTableId, initialTableNumber, initialSectionName]);
 
-  // Dynamic active order types resolved from backend API
+  // Dynamic active order types resolved from backend API (1 = Dine-in, 2 = Takeaway, 3 = Delivery)
   const [orderTypes, setOrderTypes] = useState<ActiveOrderType[]>([
-    { id: 4, code: 'COUNTER', typeName: 'Counter', configKey: 'IsCounterOrderingEnabled', isAllowedByPlan: isCounterOrderingAllowed, isEnabledByStore: true, isActive: isCounterOrderingAllowed, displayOrder: 1 },
-    { id: 1, code: 'DINE_IN', typeName: 'Dine-in', configKey: 'IsTableOrderingEnabled', isAllowedByPlan: isTableOrderingAllowed, isEnabledByStore: true, isActive: isTableOrderingAllowed, displayOrder: 2 },
-    { id: 2, code: 'TAKEAWAY', typeName: 'Takeaway', configKey: 'IsSelfPickupEnabled', isAllowedByPlan: isSelfPickupAllowed, isEnabledByStore: true, isActive: isSelfPickupAllowed, displayOrder: 3 },
+    { id: 1, code: 'DINE_IN', typeName: 'Dine-in', configKey: 'IsTableOrderingEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 1 },
+    { id: 2, code: 'TAKEAWAY', typeName: 'Takeaway', configKey: 'IsSelfPickupEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 2 },
+    { id: 3, code: 'DELIVERY', typeName: 'Delivery', configKey: 'IsDeliveryEnabled', isAllowedByPlan: true, isEnabledByStore: isDeliveryAllowed, isActive: isDeliveryAllowed, displayOrder: 3 },
   ]);
 
   const [selectedOrderType, setSelectedOrderType] = useState<number>(
-    isTableLocked || initialTableNumber || selectedTable ? 1 : 4
+    isTableLocked || initialTableNumber || selectedTable ? 1 : 2
   );
 
   const isTableAssigned = Boolean(selectedTable?.tableNumber || selectedTable?.id);
@@ -282,7 +294,7 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
       setDineInPaymentFlow('pay_later');
     } else {
       if (selectedOrderType === 1 && !isTableOrderingAllowed) {
-        setSelectedOrderType(4);
+        setSelectedOrderType(2);
       }
       setDineInPaymentFlow('pay_now');
     }
@@ -420,8 +432,11 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
 
   const loadOrderTypes = async () => {
     try {
-      const types = await orderRemoteDataSource.getActiveOrderTypes(activeRestId);
-      if (Array.isArray(types) && types.length > 0) {
+      const rawTypes = await orderRemoteDataSource.getActiveOrderTypes(activeRestId);
+      const types = Array.isArray(rawTypes)
+        ? rawTypes.filter((t) => t.id !== 4 && t.code !== 'COUNTER')
+        : [];
+      if (types.length > 0) {
         setOrderTypes(types);
         if (isTableLocked || initialTableNumber) {
           setSelectedOrderType(1);
@@ -648,6 +663,8 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
   const clearCart = () => {
     setCartItems([]);
     setPosTenderedText('');
+    setCustomerLatitude(null);
+    setCustomerLongitude(null);
   };
 
   const calculateSubtotal = () => cartItems.reduce((acc, curr) => acc + curr.quantity * curr.price, 0);
@@ -829,7 +846,16 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
           billingMode: BillingModes.PRE_PAID,
           orderStatus: 'Settled',
         });
+        apiCacheManager.invalidateOrderRelatedCaches();
         WalletEvents.emit();
+        OrderEvents.emit({
+          restaurantId: activeRestId,
+          type: 'ORDER_SETTLED',
+          orderId: activeTableOrder.id,
+          amount: payableGrandTotal,
+          isNewOrder: false,
+          isSettled: true,
+        });
 
         if (effectiveTableId) {
           orderRemoteDataSource.settleTable(effectiveTableId).catch((err) =>
@@ -937,6 +963,18 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
         tableNumber: isTableOrder ? effectiveTableNumber : undefined,
         sectionName: isTableOrder ? selectedTable?.sectionName : undefined,
         orderTypeId: isTableOrder ? 1 : selectedOrderType,
+        isHomeDelivery: !isTableOrder && selectedOrderType === 3,
+        deliveryAddress: !isTableOrder && selectedOrderType === 3 ? (deliveryAddress.trim() || undefined) : undefined,
+        deliveryInstructions: !isTableOrder && selectedOrderType === 3 ? (deliveryNotes.trim() || undefined) : undefined,
+        remarks: !isTableOrder && selectedOrderType === 3 ? (deliveryNotes.trim() || undefined) : undefined,
+        customerLatitude:
+          !isTableOrder && selectedOrderType === 3 && isValidCoordinates(customerLatitude, customerLongitude)
+            ? (customerLatitude ?? undefined)
+            : undefined,
+        customerLongitude:
+          !isTableOrder && selectedOrderType === 3 && isValidCoordinates(customerLatitude, customerLongitude)
+            ? (customerLongitude ?? undefined)
+            : undefined,
         orderStatus: 'Confirmed',
         paymentStatus: isPostPaid ? 'Pending' : 'Paid',
         billingMode: isPostPaid ? BillingModes.POST_PAID : BillingModes.PRE_PAID,
@@ -1009,12 +1047,12 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
         ? 'Dine-in'
         : fetchedOrder?.orderTypeName ||
           selectedTypeObj?.typeName ||
-          (selectedOrderType === 2 ? 'Takeaway' : selectedOrderType === 3 ? 'Delivery' : selectedOrderType === 4 ? 'Counter' : 'Dine-in');
+          (selectedOrderType === 2 ? 'Takeaway' : selectedOrderType === 3 ? 'Delivery' : 'Dine-in');
 
       const effectiveTableName = isTableOrder
         ? `Table ${effectiveTableNumber}`
         : fetchedOrder?.tableName ||
-          (selectedOrderType === 4 ? 'Counter' : selectedOrderType === 2 ? 'Takeaway Counter' : selectedOrderType === 3 ? 'Delivery' : 'Dine-in');
+          (selectedOrderType === 2 ? 'Takeaway' : selectedOrderType === 3 ? 'Delivery' : 'Dine-in');
 
       const effectiveSectionName = isTableOrder ? (selectedTable?.sectionName || undefined) : undefined;
       const effectiveReceiptSource = isTableOrder
@@ -1057,6 +1095,13 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
         tableName: effectiveTableName,
         sectionName: effectiveSectionName,
         orderType: effectiveOrderType,
+        ...(!isTableOrder && selectedOrderType === 3
+          ? {
+              deliveryAddress: deliveryAddress.trim() || undefined,
+              deliveryInstructions: deliveryNotes.trim() || undefined,
+              isCod: isPostPaid || selectedPaymentMode === 'CASH',
+            }
+          : {}),
         items: cartItems.map((item) => ({
           itemName: item.itemName,
           quantity: item.quantity,
@@ -1117,7 +1162,23 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
 
       let printStatusNote = '';
 
+      const hadExistingTableOrder = Boolean(activeTableOrder);
+
       if (mode === PosCheckoutModes.KOT_PAY_LATER) {
+        if (!isOfflineOrder) {
+          apiCacheManager.invalidateOrderRelatedCaches();
+          WalletEvents.emit();
+        }
+        OrderEvents.emit({
+          restaurantId: activeRestId,
+          type: 'ORDER_CREATED',
+          orderId: orderId || undefined,
+          amount: grandTotal,
+          isNewOrder: !hadExistingTableOrder,
+          isSettled: false,
+          isOffline: isOfflineOrder,
+        });
+
         // Mode 1: Send to Kitchen (Pay Later / Unsettled)
         const kdsNote = (!isOfflineOrder && isKdsAllowed) ? ' & KDS' : '';
         if (connectedDevice) {
@@ -1154,6 +1215,10 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
             clearCart();
             setCustomerName('');
             setCustomerPhone('');
+            setDeliveryAddress('');
+            setDeliveryNotes('');
+            setCustomerLatitude(null);
+            setCustomerLongitude(null);
             setMenuSearchQuery('');
             setCartDrawerVisible(false);
             if (effectiveTableId) {
@@ -1163,6 +1228,7 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
         );
       } else {
         // Mode 2: Pay & Settle (Pre-Paid / Instant POS Settle)
+        let settledSuccessfully = false;
         if (!isOfflineOrder && orderId && orderId > 0) {
           try {
             await orderRemoteDataSource.settleOrder(orderId, {
@@ -1174,7 +1240,18 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
               billingMode: BillingModes.PRE_PAID,
               orderStatus: 'Settled',
             });
+            settledSuccessfully = true;
+            apiCacheManager.invalidateOrderRelatedCaches();
             WalletEvents.emit();
+            OrderEvents.emit({
+              restaurantId: activeRestId,
+              type: 'ORDER_SETTLED',
+              orderId,
+              amount: hadExistingTableOrder ? payableGrandTotal : receiptData.grandTotal,
+              isNewOrder: !hadExistingTableOrder,
+              isSettled: true,
+              isOffline: false,
+            });
 
             if (effectiveTableId) {
               orderRemoteDataSource.settleTable(effectiveTableId).catch((err) =>
@@ -1184,6 +1261,20 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
           } catch (settleErr: any) {
             console.warn('Settle order call warning:', settleErr?.message);
           }
+        }
+        if (!settledSuccessfully) {
+          if (!isOfflineOrder) {
+            apiCacheManager.invalidateOrderRelatedCaches();
+          }
+          OrderEvents.emit({
+            restaurantId: activeRestId,
+            type: isOfflineOrder ? 'ORDER_SETTLED' : 'ORDER_CREATED',
+            orderId: orderId || undefined,
+            amount: hadExistingTableOrder ? payableGrandTotal : receiptData.grandTotal,
+            isNewOrder: !hadExistingTableOrder,
+            isSettled: isOfflineOrder,
+            isOffline: isOfflineOrder,
+          });
         }
 
         if (connectedDevice) {
@@ -1247,6 +1338,10 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
             clearCart();
             setCustomerName('');
             setCustomerPhone('');
+            setDeliveryAddress('');
+            setDeliveryNotes('');
+            setCustomerLatitude(null);
+            setCustomerLongitude(null);
             setMenuSearchQuery('');
             setCartDrawerVisible(false);
             if (effectiveTableId) {
@@ -1630,7 +1725,6 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
           <View>
             <View style={styles.orderTypeRow}>
               {orderTypes
-                .filter((ot) => ot.code !== 'DINE_IN' || isTableOrderingAllowed)
                 .map((ot) => {
                   const isSelected = selectedOrderType === ot.id;
                   const isAllowed = ot.isAllowedByPlan;
@@ -1671,11 +1765,25 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                           return;
                         }
                         if (!isStoreEnabled) {
-                          showAlert(
-                            'Channel Disabled ⚙️',
-                            `${ot.typeName} ordering is currently disabled in your Store Settings. Enable it under Order Configuration.`,
-                            'warning'
-                          );
+                          if (ot.code === 'DELIVERY' && onOpenDeliverySettings) {
+                            showAlert(
+                              'Home Delivery Disabled ⚙️',
+                              'Enable Home Delivery and set store GPS coordinates under Location & Delivery Settings.',
+                              'warning',
+                              'Open Settings',
+                              'Cancel',
+                              () => {
+                                setAlertConfig((prev) => ({ ...prev, visible: false }));
+                                onOpenDeliverySettings();
+                              }
+                            );
+                          } else {
+                            showAlert(
+                              'Channel Disabled ⚙️',
+                              `${ot.typeName} ordering is currently disabled in your Store Settings. Enable it under Order Configuration.`,
+                              'warning'
+                            );
+                          }
                           return;
                         }
                         setSelectedOrderType(ot.id);
@@ -2042,7 +2150,7 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                               <Store size={10} color="#D96B14" strokeWidth={2.4} />
                             )}
                             <Text style={styles.floatingCartTypeBadgeText}>
-                              {activeTypeObj?.typeName || 'Counter'}
+                              {activeTypeObj?.typeName || 'Takeaway'}
                             </Text>
                           </View>
                         );
@@ -2119,7 +2227,7 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                     const activeTypeObj = orderTypes.find((t) => t.id === selectedOrderType);
                     return (
                       <Text style={styles.cartActiveOrderTypeHint}>
-                        Selected: {activeTypeObj?.typeName || 'Counter'}
+                        Selected: {activeTypeObj?.typeName || 'Takeaway'}
                       </Text>
                     );
                   })()
@@ -2181,11 +2289,26 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                             return;
                           }
                           if (!ot.isEnabledByStore) {
-                            showAlert(
-                              'Channel Disabled ⚙️',
-                              `${ot.typeName} ordering is currently disabled in your Store Settings.`,
-                              'warning'
-                            );
+                            if (ot.code === 'DELIVERY' && onOpenDeliverySettings) {
+                              showAlert(
+                                'Home Delivery Disabled ⚙️',
+                                'Enable Home Delivery and set store GPS coordinates under Location & Delivery Settings.',
+                                'warning',
+                                'Open Settings',
+                                'Cancel',
+                                () => {
+                                  setAlertConfig((prev) => ({ ...prev, visible: false }));
+                                  setCartDrawerVisible(false);
+                                  onOpenDeliverySettings();
+                                }
+                              );
+                            } else {
+                              showAlert(
+                                'Channel Disabled ⚙️',
+                                `${ot.typeName} ordering is currently disabled in your Store Settings.`,
+                                'warning'
+                              );
+                            }
                             return;
                           }
                           setSelectedOrderType(ot.id);
@@ -2244,6 +2367,63 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                   />
                 </View>
               </View>
+
+              {!isTableAssigned && selectedOrderType === 3 && (
+                <View style={styles.cartDeliveryBox}>
+                  <View style={styles.cartCustomerInputRow}>
+                    <MapPin size={13} color="#7E22CE" />
+                    <TextInput
+                      style={styles.cartCustomerInput}
+                      placeholder="Doorstep Delivery Address (House/Flat, Street, Landmark)"
+                      placeholderTextColor="#9CA3AF"
+                      maxLength={200}
+                      value={deliveryAddress}
+                      onChangeText={setDeliveryAddress}
+                    />
+                  </View>
+                  <View style={styles.cartCustomerInputRow}>
+                    <ReceiptText size={13} color="#7E22CE" />
+                    <TextInput
+                      style={styles.cartCustomerInput}
+                      placeholder="Delivery Instructions (Optional, e.g. Ring bell twice)"
+                      placeholderTextColor="#9CA3AF"
+                      maxLength={120}
+                      value={deliveryNotes}
+                      onChangeText={setDeliveryNotes}
+                    />
+                  </View>
+                  <View style={styles.cartDeliveryPinRow}>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      style={styles.cartDeliveryPinBtn}
+                      onPress={() => setDeliveryMapPickerVisible(true)}
+                    >
+                      <MapPin size={13} color="#7E22CE" />
+                      <Text style={styles.cartDeliveryPinBtnText}>
+                        {isValidCoordinates(customerLatitude, customerLongitude)
+                          ? 'Update Delivery Pin'
+                          : 'Pin Customer Location on Map'}
+                      </Text>
+                    </TouchableOpacity>
+                    {isValidCoordinates(customerLatitude, customerLongitude) && (
+                      <View style={styles.cartDeliveryPinBadge}>
+                        <Text style={styles.cartDeliveryPinCoords}>
+                          {customerLatitude!.toFixed(5)}, {customerLongitude!.toFixed(5)}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setCustomerLatitude(null);
+                            setCustomerLongitude(null);
+                          }}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <X size={12} color="#7E22CE" />
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                </View>
+              )}
 
               {/* Active Table Running Tab (Previous Rounds) */}
               {activeTableOrder && (
@@ -2772,6 +2952,23 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
       <GildedAlertModal
         {...alertConfig}
         onClose={() => setAlertConfig((prev) => ({ ...prev, visible: false }))}
+      />
+
+      {/* CUSTOMER DELIVERY MAP PICKER MODAL */}
+      <MapLocationPickerModal
+        visible={deliveryMapPickerVisible}
+        onClose={() => setDeliveryMapPickerVisible(false)}
+        title="Pick Customer Delivery Location"
+        initialLatitude={customerLatitude}
+        initialLongitude={customerLongitude}
+        addressHint={deliveryAddress.trim() || [restaurantConfig?.city, restaurantConfig?.state].filter(Boolean).join(', ') || undefined}
+        onConfirm={({ latitude, longitude, resolvedAddress }) => {
+          setCustomerLatitude(latitude);
+          setCustomerLongitude(longitude);
+          if (!deliveryAddress.trim() && resolvedAddress?.displayName) {
+            setDeliveryAddress(resolvedAddress.displayName.slice(0, 200));
+          }
+        }}
       />
 
       {/* TABLE PICKER MODAL */}
@@ -4052,6 +4249,54 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
     marginBottom: 12,
+  },
+  cartDeliveryBox: {
+    gap: 8,
+    marginBottom: 12,
+    padding: 8,
+    borderRadius: 10,
+    backgroundColor: '#FAF5FF',
+    borderWidth: 1,
+    borderColor: '#E9D5FF',
+  },
+  cartDeliveryPinRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  cartDeliveryPinBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D8B4FE',
+  },
+  cartDeliveryPinBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#7E22CE',
+  },
+  cartDeliveryPinBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: '#F3E8FF',
+    borderWidth: 1,
+    borderColor: '#D8B4FE',
+  },
+  cartDeliveryPinCoords: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#6B21A8',
   },
   cartCustomerInputRow: {
     flex: 1,

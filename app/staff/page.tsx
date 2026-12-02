@@ -452,15 +452,15 @@ export default function StaffPage() {
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                   Staff Roles & Permissions
                 </h1>
-                <span className="rounded-full bg-amber-500/10 px-3 py-0.5 text-xs font-bold text-[#DE8626]">
+                <span className="rounded-full bg-[#FFEBD6] dark:bg-[#E87916]/20 border border-[#E87916]/20 px-3 py-0.5 text-xs font-bold text-[#E87916] tabular-nums">
                   {staffList.length} Team Members
                 </span>
               </div>
-              <p className="mt-1 text-xs sm:text-sm text-[#667085] dark:text-[#94A3B8]">
+              <p className="mt-1 text-xs sm:text-sm text-[#64748B] dark:text-[#94A3B8]">
                 Control role-based access for Owners, Managers, Cashiers, Waiters, and Kitchen Chefs
               </p>
             </div>
@@ -469,22 +469,22 @@ export default function StaffPage() {
               <button
                 onClick={loadData}
                 disabled={loading}
-                className="flex items-center gap-2 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3.5 py-2 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                className="flex items-center gap-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3.5 py-2 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F8F7F4] dark:hover:bg-[#1D242E] shadow-2xs transition-colors"
               >
-                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`h-4 w-4 text-[#64748B] ${loading ? 'animate-spin' : ''}`} />
                 <span>Sync</span>
               </button>
 
               {canManage ? (
                 <button
                   onClick={() => handleOpenAddModal()}
-                  className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#F59E0B] via-[#DE8626] to-[#CB741B] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#DE8626]/20 hover:brightness-105 transition-all"
+                  className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#E87916]/20 hover:opacity-95 transition-opacity"
                 >
                   <UserPlus className="h-4 w-4" />
                   <span>+ Add Staff</span>
                 </button>
               ) : (
-                <div className="flex items-center gap-1.5 rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-500/10 px-3 py-2 text-xs font-bold text-[#DE8626]">
+                <div className="flex items-center gap-1.5 rounded-xl border border-[#E87916]/30 bg-[#FFEBD6] dark:bg-[#E87916]/15 px-3 py-2 text-xs font-bold text-[#E87916]">
                   <Lock className="h-3.5 w-3.5" />
                   <span>VIEW ONLY</span>
                 </div>
@@ -494,13 +494,13 @@ export default function StaffPage() {
 
           {/* Cashier View-Only Warning Banner */}
           {!canManage && (
-            <div className="flex items-start gap-3 rounded-2xl border border-amber-300 dark:border-amber-700/60 bg-amber-50/80 dark:bg-amber-950/20 p-4">
-              <div className="rounded-xl bg-[#DE8626] p-2 text-white">
+            <div className="flex items-start gap-3 rounded-2xl border border-[#E87916]/30 bg-[#FFEBD6]/40 dark:bg-amber-950/20 p-4">
+              <div className="rounded-xl bg-[#E87916] p-2 text-white">
                 <Lock className="h-4 w-4" />
               </div>
               <div className="flex-1 text-xs">
-                <h4 className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">Owner & Admin Staff Directory</h4>
-                <p className="mt-0.5 text-[#667085] dark:text-[#94A3B8]">
+                <h4 className="font-bold text-[#172033] dark:text-[#F8FAFC]">Owner & Admin Staff Directory</h4>
+                <p className="mt-0.5 text-[#64748B] dark:text-[#94A3B8]">
                   You have view-only access. Registering, editing, and managing staff active status is strictly restricted to the Restaurant Owner or Admin of this outlet.
                 </p>
               </div>
@@ -508,20 +508,20 @@ export default function StaffPage() {
           )}
 
           {/* Tab Switcher: Staff Directory vs Roles Hierarchy */}
-          <div className="flex items-center gap-2 border-b border-[#E7E1DA] dark:border-[#2B3540] pb-2">
+          <div className="flex items-center gap-2 border-b border-[#E8E5DF] dark:border-[#26323E] pb-2">
             <button
               onClick={() => setActiveTab('directory')}
               className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
                 activeTab === 'directory'
-                  ? 'bg-[#DE8626] text-white shadow-sm'
-                  : 'text-[#667085] dark:text-[#94A3B8] hover:bg-black/5 dark:hover:bg-white/5'
+                  ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-sm'
+                  : 'text-[#64748B] dark:text-[#94A3B8] hover:bg-white dark:hover:bg-white/5'
               }`}
             >
               <Users className="h-4 w-4" />
               <span>Staff Directory</span>
               <span
-                className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                  activeTab === 'directory' ? 'bg-white/20 text-white' : 'bg-black/10 dark:bg-white/10 text-[#667085]'
+                className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                  activeTab === 'directory' ? 'bg-white/20 text-white' : 'bg-[#F8F7F4] dark:bg-white/10 text-[#64748B]'
                 }`}
               >
                 {staffList.length}
@@ -532,15 +532,15 @@ export default function StaffPage() {
               onClick={() => setActiveTab('roles')}
               className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
                 activeTab === 'roles'
-                  ? 'bg-[#DE8626] text-white shadow-sm'
-                  : 'text-[#667085] dark:text-[#94A3B8] hover:bg-black/5 dark:hover:bg-white/5'
+                  ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-sm'
+                  : 'text-[#64748B] dark:text-[#94A3B8] hover:bg-white dark:hover:bg-white/5'
               }`}
             >
               <ShieldCheck className="h-4 w-4" />
               <span>Roles & Permissions Hierarchy</span>
               <span
-                className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                  activeTab === 'roles' ? 'bg-white/20 text-white' : 'bg-black/10 dark:bg-white/10 text-[#667085]'
+                className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                  activeTab === 'roles' ? 'bg-white/20 text-white' : 'bg-[#F8F7F4] dark:bg-white/10 text-[#64748B]'
                 }`}
               >
                 {roles.length}
@@ -552,58 +552,58 @@ export default function StaffPage() {
             <>
               {/* Bento Metric Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-                <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-4 shadow-sm">
-                  <div className="flex items-center justify-between text-[#667085] dark:text-[#94A3B8] mb-1">
-                    <span className="text-xs font-bold uppercase">Total Team</span>
-                    <Users className="h-4 w-4 text-[#DE8626]" />
+                <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] p-4 shadow-card">
+                  <div className="flex items-center justify-between text-[#64748B] dark:text-[#94A3B8] mb-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider">Total Team</span>
+                    <Users className="h-4 w-4 text-[#E87916]" />
                   </div>
-                  <div className="text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6]">{staffList.length}</div>
+                  <div className="text-2xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">{staffList.length}</div>
                 </div>
 
-                <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-4 shadow-sm">
-                  <div className="flex items-center justify-between text-[#667085] dark:text-[#94A3B8] mb-1">
-                    <span className="text-xs font-bold uppercase">Active Staff</span>
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <div className="rounded-2xl border border-[#CBEAD4] dark:border-emerald-800/40 bg-[#EDF9F0]/60 dark:bg-emerald-950/20 p-4 shadow-card">
+                  <div className="flex items-center justify-between text-[#087A50] dark:text-emerald-400 mb-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider">Active Staff</span>
+                    <span className="h-2 w-2 rounded-full bg-[#16A34A]" />
                   </div>
-                  <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                  <div className="text-2xl font-extrabold text-[#087A50] dark:text-emerald-400 tabular-nums">
                     {staffList.filter((s) => s.isActive).length}
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-4 shadow-sm">
-                  <div className="flex items-center justify-between text-[#667085] dark:text-[#94A3B8] mb-1">
-                    <span className="text-xs font-bold uppercase">Inactive Staff</span>
-                    <span className="h-2 w-2 rounded-full bg-neutral-400" />
+                <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] p-4 shadow-card">
+                  <div className="flex items-center justify-between text-[#64748B] dark:text-[#94A3B8] mb-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider">Inactive Staff</span>
+                    <span className="h-2 w-2 rounded-full bg-[#94A3B8]" />
                   </div>
-                  <div className="text-2xl font-black text-[#667085]">
+                  <div className="text-2xl font-extrabold text-[#64748B] tabular-nums">
                     {staffList.filter((s) => !s.isActive).length}
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-4 shadow-sm">
-                  <div className="flex items-center justify-between text-[#667085] dark:text-[#94A3B8] mb-1">
-                    <span className="text-xs font-bold uppercase">Role Types</span>
-                    <ShieldCheck className="h-4 w-4 text-[#DE8626]" />
+                <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] p-4 shadow-card">
+                  <div className="flex items-center justify-between text-[#64748B] dark:text-[#94A3B8] mb-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider">Role Types</span>
+                    <ShieldCheck className="h-4 w-4 text-[#E87916]" />
                   </div>
-                  <div className="text-2xl font-black text-[#DE8626]">{roles.length}</div>
+                  <div className="text-2xl font-extrabold text-[#E87916] tabular-nums">{roles.length}</div>
                 </div>
               </div>
 
               {/* Search & Role Filter Pills */}
               <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
                 <div className="relative flex-1 max-w-md">
-                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#DE8626]" />
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#E87916]" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search staff by name, mobile, code..."
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] pl-10 pr-9 py-2 text-xs font-medium text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] pl-10 pr-9 py-2 text-xs font-medium text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916] shadow-2xs"
                   />
                   {searchQuery && (
                     <button
                       onClick={() => setSearchQuery('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#667085] hover:text-[#1E2930]"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#172033]"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -617,10 +617,10 @@ export default function StaffPage() {
                       <button
                         key={`rf-${rf}`}
                         onClick={() => setRoleFilter(rf)}
-                        className={`rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
+                        className={`rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-all ${
                           isSel
-                            ? 'bg-[#DE8626] text-white shadow-sm'
-                            : 'border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] text-[#667085] dark:text-[#94A3B8] hover:bg-black/5 dark:hover:bg-white/5'
+                            ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                            : 'border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] text-[#64748B] dark:text-[#94A3B8] hover:border-[#E87916]/40'
                         }`}
                       >
                         {rf === 'all' ? 'All Roles' : rf}
@@ -631,14 +631,14 @@ export default function StaffPage() {
               </div>
 
               {/* Staff Members Table */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] shadow-sm overflow-hidden">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] shadow-card overflow-hidden">
                 {loading && staffList.length === 0 ? (
                   <StaffListSkeleton count={5} />
                 ) : filteredStaff.length === 0 ? (
-                  <div className="py-20 text-center text-xs text-[#667085] flex flex-col items-center justify-center gap-2">
-                    <Users className="h-10 w-10 text-[#667085]/40" />
-                    <p className="font-bold text-sm text-[#1E2930] dark:text-[#F3F4F6]">No Staff Members Found</p>
-                    <p className="text-xs text-[#667085] max-w-sm">
+                  <div className="py-20 text-center text-xs text-[#64748B] flex flex-col items-center justify-center gap-2">
+                    <Users className="h-10 w-10 text-[#94A3B8]/50" />
+                    <p className="font-bold text-sm text-[#172033] dark:text-[#F8FAFC]">No Staff Members Found</p>
+                    <p className="text-xs text-[#64748B] max-w-sm">
                       {searchQuery || roleFilter !== 'all'
                         ? 'No staff members match the current search query or role filter.'
                         : 'Register team members to grant POS, KDS, & Manager access credentials.'}
@@ -647,7 +647,7 @@ export default function StaffPage() {
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#667085] dark:text-[#94A3B8]">
+                      <thead className="border-b border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] dark:text-[#94A3B8]">
                         <tr>
                           <th className="py-3.5 px-4 font-semibold">Staff Member</th>
                           <th className="py-3.5 px-4 font-semibold">Mobile Phone</th>
@@ -657,7 +657,7 @@ export default function StaffPage() {
                           <th className="py-3.5 px-4 font-semibold text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#E7E1DA]/60 dark:divide-[#2B3540]/60">
+                      <tbody className="divide-y divide-[#E8E5DF] dark:divide-[#26323E]">
                         {filteredStaff.map((member) => {
                           const roleDisplay =
                             member.roleName || roles.find((r) => r.id === member.roleId)?.roleName || 'Staff';
@@ -667,8 +667,8 @@ export default function StaffPage() {
                           return (
                             <tr
                               key={member.id}
-                              className={`hover:bg-black/5 dark:hover:bg-white/5 transition-colors ${
-                                !member.isActive ? 'opacity-70 bg-black/[0.02] dark:bg-white/[0.02]' : ''
+                              className={`hover:bg-[#F8F7F4]/70 dark:hover:bg-white/5 transition-colors ${
+                                !member.isActive ? 'opacity-70 bg-[#F8F7F4]/40 dark:bg-white/[0.02]' : ''
                               }`}
                             >
                               <td className="py-3.5 px-4">
@@ -679,11 +679,11 @@ export default function StaffPage() {
                                     {member.name ? member.name.slice(0, 2).toUpperCase() : 'ST'}
                                   </div>
                                   <div>
-                                    <p className="font-bold text-sm text-[#1E2930] dark:text-[#F3F4F6] flex items-center gap-1.5">
+                                    <p className="font-bold text-sm text-[#172033] dark:text-[#F8FAFC] flex items-center gap-1.5">
                                       {member.name}
                                     </p>
                                     {member.email && (
-                                      <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] flex items-center gap-1 mt-0.5">
+                                      <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] flex items-center gap-1 mt-0.5">
                                         <Mail className="h-3 w-3 shrink-0" />
                                         <span>{member.email}</span>
                                       </p>
@@ -692,9 +692,9 @@ export default function StaffPage() {
                                 </div>
                               </td>
 
-                              <td className="py-3.5 px-4 font-medium text-[#1E2930] dark:text-[#F3F4F6]">
+                              <td className="py-3.5 px-4 font-medium text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                                 <span className="inline-flex items-center gap-1 text-xs">
-                                  <Phone className="h-3 w-3 text-[#667085]" />
+                                  <Phone className="h-3 w-3 text-[#64748B]" />
                                   <span>+91 {member.mobile}</span>
                                 </span>
                               </td>
@@ -711,15 +711,15 @@ export default function StaffPage() {
                               <td className="py-3.5 px-4">
                                 <div className="flex flex-col gap-1">
                                   {member.employeeCode ? (
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#667085] dark:text-[#94A3B8]">
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
                                       <IdCard className="h-3 w-3" />
                                       <span>{member.employeeCode}</span>
                                     </span>
                                   ) : (
-                                    <span className="text-[11px] text-[#667085]/60">—</span>
+                                    <span className="text-[11px] text-[#94A3B8]">—</span>
                                   )}
                                   {member.shift && (
-                                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-700 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded-md w-fit">
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#E87916] bg-[#FFEBD6] dark:bg-[#E87916]/15 px-1.5 py-0.5 rounded-md w-fit">
                                       <Clock className="h-2.5 w-2.5" />
                                       <span>{member.shift}</span>
                                     </span>
@@ -741,7 +741,7 @@ export default function StaffPage() {
                                         : 'Click to Activate'
                                     }
                                     className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                                      member.isActive ? 'bg-[#DE8626]' : 'bg-neutral-300 dark:bg-neutral-700'
+                                      member.isActive ? 'bg-[#087A50]' : 'bg-neutral-300 dark:bg-neutral-700'
                                     } ${!canManage ? 'opacity-50 cursor-not-allowed' : ''}`}
                                   >
                                     <span
@@ -753,8 +753,8 @@ export default function StaffPage() {
                                   <span
                                     className={`text-[11px] font-bold ${
                                       member.isActive
-                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                        : 'text-neutral-500 dark:text-neutral-400'
+                                        ? 'text-[#087A50] dark:text-emerald-400'
+                                        : 'text-[#64748B] dark:text-neutral-400'
                                     }`}
                                   >
                                     {member.isActive ? 'Active' : 'Inactive'}
@@ -769,27 +769,27 @@ export default function StaffPage() {
                                     <button
                                       onClick={() => handleOpenPinModal(member)}
                                       title="Set 4-Digit PIN"
-                                      className="rounded-lg p-1.5 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition-colors"
+                                      className="rounded-lg p-1.5 text-[#E87916] hover:bg-[#FFEBD6] dark:hover:bg-[#E87916]/15 transition-colors"
                                     >
                                       <KeyRound className="h-4 w-4" />
                                     </button>
                                     <button
                                       onClick={() => handleOpenEditModal(member)}
                                       title="Edit Details"
-                                      className="rounded-lg p-1.5 text-[#DE8626] hover:bg-[#DE8626]/10 transition-colors"
+                                      className="rounded-lg p-1.5 text-[#E87916] hover:bg-[#FFEBD6] dark:hover:bg-[#E87916]/15 transition-colors"
                                     >
                                       <Edit2 className="h-4 w-4" />
                                     </button>
                                     <button
                                       onClick={() => handleOpenDeleteModal(member)}
                                       title="Remove Staff"
-                                      className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-500/10 transition-colors"
+                                      className="rounded-lg p-1.5 text-[#DC2626] hover:bg-[#FEF2F2] dark:hover:bg-rose-950/40 transition-colors"
                                     >
                                       <Trash2 className="h-4 w-4" />
                                     </button>
                                   </div>
                                 ) : (
-                                  <span className="text-[11px] text-[#667085] italic">Locked</span>
+                                  <span className="text-[11px] text-[#64748B] italic">Locked</span>
                                 )}
                               </td>
                             </tr>
@@ -806,10 +806,10 @@ export default function StaffPage() {
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">
                     Access Roles & Permissions Hierarchy
                   </h3>
-                  <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                     Overview of all system role tiers and active staff member count
                   </p>
                 </div>
@@ -824,7 +824,7 @@ export default function StaffPage() {
                   return (
                     <div
                       key={`role-card-${r.id}`}
-                      className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-5 shadow-sm space-y-3"
+                      className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] p-5 shadow-card space-y-3"
                     >
                       <div className="flex items-center gap-3">
                         <div
@@ -833,22 +833,22 @@ export default function StaffPage() {
                           <IconComp className="h-5 w-5" />
                         </div>
                         <div className="flex-1">
-                          <h4 className="font-extrabold text-sm text-[#1E2930] dark:text-[#F3F4F6]">{r.roleName}</h4>
-                          <span className="text-[11px] font-semibold text-[#DE8626]">
+                          <h4 className="font-extrabold text-sm text-[#172033] dark:text-[#F8FAFC]">{r.roleName}</h4>
+                          <span className="text-[11px] font-semibold text-[#E87916] tabular-nums">
                             {assignedCount} {assignedCount === 1 ? 'member' : 'members'} assigned
                           </span>
                         </div>
                       </div>
 
-                      <p className="text-xs text-[#667085] dark:text-[#94A3B8] leading-relaxed">
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
                         {r.description || 'Standard access tier for restaurant floor and kitchen staff.'}
                       </p>
 
                       {canManage && (
-                        <div className="pt-2 border-t border-[#E7E1DA]/60 dark:border-[#2B3540]/60 flex justify-end">
+                        <div className="pt-2 border-t border-[#E8E5DF] dark:border-[#26323E] flex justify-end">
                           <button
                             onClick={() => handleOpenAddModal(r.id)}
-                            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#DE8626] hover:text-[#C4721C]"
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E87916] hover:opacity-80"
                           >
                             <UserPlus className="h-3.5 w-3.5" />
                             <span>+ Assign {r.roleName}</span>
@@ -866,17 +866,17 @@ export default function StaffPage() {
         {/* Add / Edit Staff Modal */}
         {modalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-            <div className="w-full max-w-lg rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-6 shadow-2xl my-8">
-              <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#E7E1DA] dark:border-[#2B3540]">
+            <div className="w-full max-w-lg rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] p-6 shadow-2xl my-8">
+              <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#E8E5DF] dark:border-[#26323E]">
                 <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#DE8626]/10 text-[#DE8626]">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
                     {isEditing ? <Edit2 className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">
                       {isEditing ? 'Edit Staff Member' : 'Register New Staff Member'}
                     </h3>
-                    <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                       {isEditing
                         ? 'Update staff profile, assigned role tier, or PIN'
                         : 'Grant POS, KDS, & floor credentials to a new teammate'}
@@ -886,7 +886,7 @@ export default function StaffPage() {
                 <button
                   onClick={() => setModalOpen(false)}
                   disabled={savingStaff}
-                  className="rounded-lg p-1.5 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5"
+                  className="rounded-lg p-1.5 text-[#64748B] hover:bg-black/5 dark:hover:bg-white/5"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -894,11 +894,11 @@ export default function StaffPage() {
 
               <form onSubmit={handleSaveStaff} className="space-y-4 text-xs">
                 <div>
-                  <label className="block font-bold text-[#1E2930] dark:text-[#F3F4F6] uppercase mb-1">
+                  <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] uppercase mb-1">
                     Mobile Number (10 digits) *
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#667085]">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#64748B]">
                       +91
                     </span>
                     <input
@@ -908,19 +908,19 @@ export default function StaffPage() {
                       value={formMobile}
                       onChange={(e) => handleStaffMobileChange(e.target.value)}
                       placeholder="9876543210"
-                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] pl-12 pr-10 py-2.5 font-medium text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                      className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] pl-12 pr-10 py-2.5 font-medium text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                     />
                     {staffLookupLoading && (
-                      <RefreshCw className="absolute right-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-[#DE8626]" />
+                      <RefreshCw className="absolute right-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-[#E87916]" />
                     )}
                   </div>
-                  <p className="mt-1 text-[10px] text-[#667085]">
+                  <p className="mt-1 text-[10px] text-[#64748B]">
                     Entering an existing user mobile number will automatically link their profile.
                   </p>
                 </div>
 
                 <div>
-                  <label className="block font-bold text-[#1E2930] dark:text-[#F3F4F6] uppercase mb-1">
+                  <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] uppercase mb-1">
                     Staff Full Name *
                   </label>
                   <input
@@ -929,19 +929,19 @@ export default function StaffPage() {
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
                     placeholder="e.g. Ramesh Kumar"
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 font-medium text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 font-medium text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold text-[#1E2930] dark:text-[#F3F4F6] uppercase mb-1">
+                    <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] uppercase mb-1">
                       Assigned Role Tier *
                     </label>
                     <select
                       value={formRoleId}
                       onChange={(e) => setFormRoleId(Number(e.target.value))}
-                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 font-medium text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                      className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 font-medium text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                     >
                       {roles.map((r) => (
                         <option key={r.id} value={r.id}>
@@ -952,7 +952,7 @@ export default function StaffPage() {
                   </div>
 
                   <div>
-                    <label className="block font-bold text-[#1E2930] dark:text-[#F3F4F6] uppercase mb-1">
+                    <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] uppercase mb-1">
                       Employee Code (optional)
                     </label>
                     <input
@@ -960,14 +960,14 @@ export default function StaffPage() {
                       value={formEmployeeCode}
                       onChange={(e) => setFormEmployeeCode(e.target.value)}
                       placeholder="e.g. EMP-101"
-                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 font-medium text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                      className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 font-medium text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold text-[#1E2930] dark:text-[#F3F4F6] uppercase mb-1">
+                    <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] uppercase mb-1">
                       Email Address (optional)
                     </label>
                     <input
@@ -975,12 +975,12 @@ export default function StaffPage() {
                       value={formEmail}
                       onChange={(e) => setFormEmail(e.target.value)}
                       placeholder="staff@restaurant.com"
-                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 font-medium text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                      className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 font-medium text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-[#1E2930] dark:text-[#F3F4F6] uppercase mb-1">
+                    <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] uppercase mb-1">
                       Shift Timing (optional)
                     </label>
                     <input
@@ -988,13 +988,13 @@ export default function StaffPage() {
                       value={formShift}
                       onChange={(e) => setFormShift(e.target.value)}
                       placeholder="e.g. Morning (9AM - 5PM)"
-                      className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 font-medium text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                      className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 font-medium text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block font-bold text-[#1E2930] dark:text-[#F3F4F6] uppercase mb-1">
+                  <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] uppercase mb-1">
                     {isEditing ? 'Update 4-Digit PIN (optional)' : 'Initial 4-Digit Unlock PIN (optional)'}
                   </label>
                   <input
@@ -1003,23 +1003,23 @@ export default function StaffPage() {
                     value={formPin}
                     onChange={(e) => setFormPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
                     placeholder={isEditing ? 'Leave blank to preserve existing PIN' : 'e.g. 1234 (default is 1234)'}
-                    className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 font-medium text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 font-medium text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
 
-                <div className="pt-3 flex items-center gap-2.5 border-t border-[#E7E1DA] dark:border-[#2B3540]">
+                <div className="pt-3 flex items-center gap-2.5 border-t border-[#E8E5DF] dark:border-[#26323E]">
                   <button
                     type="button"
                     onClick={() => setModalOpen(false)}
                     disabled={savingStaff}
-                    className="flex-1 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] py-2.5 font-semibold text-[#667085] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                    className="flex-1 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] py-2.5 font-semibold text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5 transition-colors"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={savingStaff}
-                    className="flex-1 rounded-xl bg-gradient-to-r from-[#F59E0B] via-[#DE8626] to-[#CB741B] py-2.5 font-bold text-white shadow-md shadow-[#DE8626]/20 hover:brightness-105 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
+                    className="flex-1 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] py-2.5 font-bold text-white shadow-md shadow-[#E87916]/20 hover:opacity-95 disabled:opacity-50 transition-opacity flex items-center justify-center gap-2"
                   >
                     {savingStaff ? (
                       <>
@@ -1042,32 +1042,32 @@ export default function StaffPage() {
         {/* Quick Staff PIN Modal */}
         {pinModalOpen && targetStaffForPin && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="w-full max-w-sm rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-6 shadow-2xl">
+            <div className="w-full max-w-sm rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] p-6 shadow-2xl">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
                     <KeyRound className="h-4 w-4" />
                   </div>
-                  <h3 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">Set Staff PIN</h3>
+                  <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">Set Staff PIN</h3>
                 </div>
                 <button
                   onClick={() => setPinModalOpen(false)}
                   disabled={savingStaffPin}
-                  className="rounded-lg p-1.5 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5"
+                  className="rounded-lg p-1.5 text-[#64748B] hover:bg-black/5 dark:hover:bg-white/5"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <p className="text-xs text-[#667085] dark:text-[#94A3B8] mb-4">
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mb-4">
                 Set a 4-digit POS unlock PIN for{' '}
-                <strong className="text-[#1E2930] dark:text-[#F3F4F6]">{targetStaffForPin.name}</strong> (
+                <strong className="text-[#172033] dark:text-[#F8FAFC]">{targetStaffForPin.name}</strong> (
                 {targetStaffForPin.roleName}).
               </p>
 
               <form onSubmit={handleSaveStaffPin} className="space-y-4 text-xs">
                 <div>
-                  <label className="block font-bold text-[#1E2930] dark:text-[#F3F4F6] uppercase mb-1.5 text-center">
+                  <label className="block font-bold text-[#172033] dark:text-[#F8FAFC] uppercase mb-1.5 text-center">
                     New 4-Digit Numeric PIN
                   </label>
                   <input
@@ -1078,7 +1078,7 @@ export default function StaffPage() {
                     value={staffNewPin}
                     onChange={(e) => setStaffNewPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
                     placeholder="••••"
-                    className="w-full text-center text-2xl tracking-[0.5em] rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] py-3 font-bold text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                    className="w-full text-center text-2xl tracking-[0.5em] rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] py-3 font-bold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
 
@@ -1087,14 +1087,14 @@ export default function StaffPage() {
                     type="button"
                     onClick={() => setPinModalOpen(false)}
                     disabled={savingStaffPin}
-                    className="flex-1 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] py-2.5 font-semibold text-[#667085]"
+                    className="flex-1 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] py-2.5 font-semibold text-[#64748B]"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={savingStaffPin || staffNewPin.length !== 4}
-                    className="flex-1 rounded-xl bg-gradient-to-r from-[#F59E0B] via-[#DE8626] to-[#CB741B] py-2.5 font-bold text-white shadow-md shadow-[#DE8626]/20 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
+                    className="flex-1 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] py-2.5 font-bold text-white shadow-md shadow-[#E87916]/20 disabled:opacity-50 transition-opacity flex items-center justify-center gap-2"
                   >
                     {savingStaffPin ? (
                       <>
@@ -1117,20 +1117,20 @@ export default function StaffPage() {
         {/* Delete Confirmation Modal */}
         {deleteModalOpen && targetStaffForDelete && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="w-full max-w-sm rounded-3xl border border-rose-200 dark:border-rose-800 bg-[#FFFFFF] dark:bg-[#1B2127] p-6 shadow-2xl">
+            <div className="w-full max-w-sm rounded-3xl border border-[#FECACA] dark:border-rose-800 bg-[#FFFFFF] dark:bg-[#161B22] p-6 shadow-2xl">
               <div className="flex items-center gap-3 mb-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-600">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#FEF2F2] text-[#DC2626]">
                   <AlertTriangle className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">Remove Staff Member?</h3>
-                  <p className="text-[11px] text-[#667085]">This action revokes all POS and floor access</p>
+                  <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">Remove Staff Member?</h3>
+                  <p className="text-[11px] text-[#64748B]">This action revokes all POS and floor access</p>
                 </div>
               </div>
 
-              <p className="text-xs text-[#667085] dark:text-[#94A3B8] mb-5">
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mb-5">
                 Are you sure you want to remove{' '}
-                <strong className="text-rose-600 dark:text-rose-400">{targetStaffForDelete.name}</strong> from{' '}
+                <strong className="text-[#DC2626] dark:text-rose-400">{targetStaffForDelete.name}</strong> from{' '}
                 {activeRestaurant?.restaurantName || 'this outlet'}?
               </p>
 
@@ -1139,7 +1139,7 @@ export default function StaffPage() {
                   type="button"
                   onClick={() => setDeleteModalOpen(false)}
                   disabled={deletingStaff}
-                  className="flex-1 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] py-2.5 font-semibold text-[#667085]"
+                  className="flex-1 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] py-2.5 font-semibold text-[#64748B]"
                 >
                   Cancel
                 </button>
@@ -1147,7 +1147,7 @@ export default function StaffPage() {
                   type="button"
                   onClick={handleConfirmDelete}
                   disabled={deletingStaff}
-                  className="flex-1 rounded-xl bg-rose-600 py-2.5 font-bold text-white shadow-md shadow-rose-600/20 hover:bg-rose-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+                  className="flex-1 rounded-xl bg-[#DC2626] py-2.5 font-bold text-white shadow-md shadow-rose-600/20 hover:bg-rose-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
                 >
                   {deletingStaff ? (
                     <>

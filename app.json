@@ -13,7 +13,8 @@
         "NSCameraUsageDescription": "Menza requires camera access to capture menu item photos.",
         "NSPhotoLibraryUsageDescription": "Menza requires photo library access to upload restaurant logos and dish images.",
         "NSBluetoothAlwaysUsageDescription": "Menza requires Bluetooth to connect to thermal receipt printers.",
-        "NSBluetoothPeripheralUsageDescription": "Menza requires Bluetooth to connect to thermal receipt printers."
+        "NSBluetoothPeripheralUsageDescription": "Menza requires Bluetooth to connect to thermal receipt printers.",
+        "NSLocationWhenInUseUsageDescription": "Menza uses your store location to set accurate restaurant GPS coordinates for customer nearby discovery and home delivery distance calculation."
       }
     },
     "android": {
@@ -58,6 +59,12 @@
     },
     "plugins": [
       "expo-sharing",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Menza POS to access your device GPS to capture accurate restaurant coordinates for nearby customer discovery and delivery."
+        }
+      ],
       [
         "expo-image-picker",
         {

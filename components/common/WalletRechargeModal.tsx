@@ -240,33 +240,33 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-      <div className="relative w-full max-w-2xl max-h-[90vh] overflow-hidden rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] shadow-2xl flex flex-col">
+      <div className="relative w-full max-w-2xl max-h-[90vh] overflow-hidden rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] shadow-2xl flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#E7E1DA] dark:border-[#2B3540] px-6 py-5 bg-[#FAF7F2] dark:bg-[#151A20]">
+        <div className="flex items-center justify-between border-b border-[#E8E5DF] dark:border-[#26323E] px-6 py-5 bg-[#F8F7F4] dark:bg-[#11151B]">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/10 text-[#DE8626]">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
               <Wallet className="h-6 w-6" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                <h2 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                   Prepaid Platform Wallet
                 </h2>
                 {isLowBalance && (
-                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[#DE8626]">
+                  <span className="rounded-full bg-[#FFEBD6] border border-[#E87916]/25 px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
                     Low Balance
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
-                {activeRestaurant?.restaurantName || 'Active Restaurant'} • Live Balance: <strong>₹{balance.toLocaleString('en-IN')}</strong>
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                {activeRestaurant?.restaurantName || 'Active Restaurant'} • Live Balance: <strong className="tabular-nums">₹{balance.toLocaleString('en-IN')}</strong>
               </p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="rounded-full p-2 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            className="rounded-full p-2 text-[#64748B] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
             aria-label="Close"
           >
             <X className="h-5 w-5" />
@@ -274,13 +274,13 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex border-b border-[#E7E1DA] dark:border-[#2B3540] px-6 bg-white dark:bg-[#1B2127]">
+        <div className="flex border-b border-[#E8E5DF] dark:border-[#26323E] px-6 bg-white dark:bg-[#161B22]">
           <button
             onClick={() => setActiveTab('recharge')}
             className={`flex items-center gap-2 border-b-2 py-3 text-xs font-bold transition-colors ${
               activeTab === 'recharge'
-                ? 'border-[#DE8626] text-[#DE8626]'
-                : 'border-transparent text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                ? 'border-[#E87916] text-[#E87916]'
+                : 'border-transparent text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
             }`}
           >
             <Plus className="h-4 w-4" />
@@ -290,8 +290,8 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
             onClick={() => setActiveTab('history')}
             className={`flex items-center gap-2 border-b-2 py-3 px-4 text-xs font-bold transition-colors ${
               activeTab === 'history'
-                ? 'border-[#DE8626] text-[#DE8626]'
-                : 'border-transparent text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                ? 'border-[#E87916] text-[#E87916]'
+                : 'border-transparent text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
             }`}
           >
             <History className="h-4 w-4" />
@@ -306,8 +306,8 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
             <div
               className={`rounded-2xl p-3.5 text-xs font-medium flex items-center gap-2.5 ${
                 statusMessage.type === 'success'
-                  ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                  : 'bg-red-500/10 text-red-600 border border-red-500/20'
+                  ? 'bg-[#EDF9F0] text-[#087A50] border border-[#CBEAD4]'
+                  : 'bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]'
               }`}
             >
               {statusMessage.type === 'success' ? (
@@ -322,24 +322,24 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
           {activeTab === 'recharge' ? (
             <div className="space-y-5">
               {/* Wallet Balance Hero Card */}
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 flex items-center justify-between">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 flex items-center justify-between">
                 <div>
-                  <span className="text-[11px] font-medium text-[#667085] dark:text-[#94A3B8]">
+                  <span className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
                     Current Usable Balance
                   </span>
-                  <p className="text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6] mt-0.5">
+                  <p className="text-2xl font-black text-[#172033] dark:text-[#F8FAFC] mt-0.5 tabular-nums">
                     ₹{balance.toLocaleString('en-IN')}
                   </p>
                 </div>
-                <div className="text-right text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                <div className="text-right text-[11px] text-[#64748B] dark:text-[#94A3B8] tabular-nums">
                   <span>Threshold: </span>
-                  <span className="font-bold text-[#DE8626]">₹{lowThreshold}</span>
+                  <span className="font-bold text-[#E87916]">₹{lowThreshold}</span>
                 </div>
               </div>
 
               {/* Preset Amounts Grid */}
               <div>
-                <label className="block text-xs font-bold text-[#667085] uppercase tracking-wider mb-2">
+                <label className="block text-xs font-bold text-[#64748B] uppercase tracking-wider mb-2">
                   Select Recharge Amount
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -350,10 +350,10 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
                         key={amt}
                         type="button"
                         onClick={() => handleSelectPreset(amt)}
-                        className={`rounded-xl border py-3 text-center text-sm font-extrabold transition-all ${
+                        className={`rounded-xl border py-3 text-center text-sm font-extrabold transition-all tabular-nums ${
                           isSelected
-                            ? 'border-[#DE8626] bg-[#DE8626] text-white shadow-md shadow-[#DE8626]/20'
-                            : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] text-[#1E2930] dark:text-[#F3F4F6] hover:border-[#DE8626]'
+                            ? 'border-transparent bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-md shadow-[#E87916]/25'
+                            : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]'
                         }`}
                       >
                         ₹{amt.toLocaleString('en-IN')}
@@ -365,26 +365,26 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
 
               {/* Custom Amount Field */}
               <div>
-                <label className="block text-xs font-bold text-[#667085] uppercase tracking-wider mb-2">
+                <label className="block text-xs font-bold text-[#64748B] uppercase tracking-wider mb-2">
                   Or Custom Amount (₹)
                 </label>
-                <div className="relative flex items-center rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-4 py-3 focus-within:border-[#DE8626] focus-within:ring-2 focus-within:ring-[#DE8626]/20 transition-all">
-                  <span className="text-base font-bold text-[#DE8626] mr-2">₹</span>
+                <div className="relative flex items-center rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-4 py-3 focus-within:border-[#E87916] focus-within:ring-2 focus-within:ring-[#E87916]/20 transition-all">
+                  <span className="text-base font-bold text-[#E87916] mr-2">₹</span>
                   <input
                     type="text"
                     value={customAmountText}
                     onChange={handleCustomChange}
                     placeholder="Enter amount (Min ₹100)"
-                    className="w-full bg-transparent text-lg font-bold text-[#1E2930] dark:text-[#F3F4F6] outline-none"
+                    className="w-full bg-transparent text-lg font-bold text-[#172033] dark:text-[#F8FAFC] outline-none tabular-nums"
                   />
                 </div>
-                <p className="mt-1.5 text-[11px] text-[#667085]">
+                <p className="mt-1.5 text-[11px] text-[#64748B]">
                   Minimum recharge is ₹100. Money is credited instantly upon payment confirmation.
                 </p>
               </div>
 
               {/* Reassurances */}
-              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-2.5">
+              <div className="rounded-xl border border-[#CBEAD4] dark:border-emerald-900/40 bg-[#EDF9F0] dark:bg-emerald-950/30 p-3 text-xs text-[#087A50] dark:text-emerald-400 flex items-center gap-2.5">
                 <ShieldCheck className="h-4 w-4 shrink-0" />
                 <span>Supports UPI, Cards, NetBanking, and Wallets with 100% Secure Payment Gateways.</span>
               </div>
@@ -393,7 +393,7 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
             /* History / Ledger Tab */
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#667085] uppercase tracking-wider">
+                <span className="text-xs font-bold text-[#64748B] uppercase tracking-wider">
                   Recent Ledger Transactions
                 </span>
                 {transactions.length > 0 && (
@@ -401,7 +401,7 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
                     type="button"
                     onClick={handleExportCsv}
                     disabled={exportingCsv}
-                    className="flex items-center gap-1.5 rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-2.5 py-1 text-xs font-semibold text-[#667085] hover:text-[#DE8626] hover:border-[#DE8626] transition-colors"
+                    className="flex items-center gap-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-2.5 py-1 text-xs font-semibold text-[#64748B] hover:text-[#E87916] hover:border-[#E87916] transition-colors"
                   >
                     <Download className="h-3.5 w-3.5" />
                     <span>Download CSV</span>
@@ -410,24 +410,24 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
               </div>
 
               {loading ? (
-                <div className="py-12 text-center text-xs text-[#667085]">
-                  <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2 text-[#DE8626]" />
+                <div className="py-12 text-center text-xs text-[#64748B]">
+                  <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2 text-[#E87916]" />
                   <span>Loading ledger statements...</span>
                 </div>
               ) : transactions.length === 0 ? (
-                <div className="py-12 text-center text-xs text-[#667085]">
+                <div className="py-12 text-center text-xs text-[#64748B]">
                   No wallet transactions recorded yet.
                 </div>
               ) : (
-                <div className="divide-y divide-[#E7E1DA]/60 dark:divide-[#2B3540]/60 max-h-72 overflow-y-auto rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540]">
+                <div className="divide-y divide-[#E8E5DF] dark:divide-[#26323E] max-h-72 overflow-y-auto rounded-2xl border border-[#E8E5DF] dark:border-[#26323E]">
                   {transactions.map((tx) => {
                     const isCredit = tx.direction === 'CREDIT';
                     return (
-                      <div key={tx.id} className="p-3.5 flex items-center justify-between text-xs hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
+                      <div key={tx.id} className="p-3.5 flex items-center justify-between text-xs hover:bg-[#F8F7F4] dark:hover:bg-[#11151B] transition-colors">
                         <div className="flex items-center gap-3 min-w-0">
                           <div
                             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                              isCredit ? 'bg-emerald-500/10 text-emerald-600' : 'bg-red-500/10 text-red-600'
+                              isCredit ? 'bg-[#EDF9F0] text-[#087A50]' : 'bg-[#FEF2F2] text-[#DC2626]'
                             }`}
                           >
                             {isCredit ? (
@@ -437,10 +437,10 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
                             )}
                           </div>
                           <div className="min-w-0">
-                            <p className="font-bold text-[#1E2930] dark:text-[#F3F4F6] truncate">
+                            <p className="font-bold text-[#172033] dark:text-[#F8FAFC] truncate">
                               {tx.description || (isCredit ? 'Wallet Top-Up' : 'Platform Fee Deduction')}
                             </p>
-                            <p className="text-[10px] text-[#667085] mt-0.5">
+                            <p className="text-[10px] text-[#64748B] mt-0.5">
                               {new Date(tx.createdAt).toLocaleDateString('en-IN', {
                                 day: 'numeric',
                                 month: 'short',
@@ -452,17 +452,17 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
                           </div>
                         </div>
 
-                        <div className="text-right shrink-0 ml-3">
+                        <div className="text-right shrink-0 ml-3 tabular-nums">
                           <p
                             className={`font-black ${
-                              isCredit ? 'text-emerald-600' : 'text-red-600'
+                              isCredit ? 'text-[#087A50]' : 'text-[#DC2626]'
                             }`}
                           >
                             {isCredit ? '+' : '-'}₹{Number(tx.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </p>
-                          <p className="text-[10px] text-[#667085]">
+                          <p className="text-[10px] text-[#64748B]">
                             ₹{Number(tx.balanceBefore || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} →{' '}
-                            <strong className="text-[#1E2930] dark:text-[#F3F4F6]">
+                            <strong className="text-[#172033] dark:text-[#F8FAFC]">
                               ₹{Number(tx.balanceAfter || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </strong>
                           </p>
@@ -478,10 +478,10 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
 
         {/* Footer Actions */}
         {activeTab === 'recharge' && (
-          <div className="border-t border-[#E7E1DA] dark:border-[#2B3540] px-6 py-4 bg-[#FAF7F2] dark:bg-[#151A20] flex items-center justify-between">
-            <div className="text-xs text-[#667085]">
+          <div className="border-t border-[#E8E5DF] dark:border-[#26323E] px-6 py-4 bg-[#F8F7F4] dark:bg-[#11151B] flex items-center justify-between">
+            <div className="text-xs text-[#64748B]">
               <span>Recharge Amount: </span>
-              <strong className="text-sm font-black text-[#1E2930] dark:text-[#F3F4F6]">
+              <strong className="text-sm font-black text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                 ₹{selectedAmount.toLocaleString('en-IN')}
               </strong>
             </div>
@@ -490,7 +490,7 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
               type="button"
               disabled={submitting || selectedAmount < 100}
               onClick={handleInitiateRecharge}
-              className="inline-flex items-center gap-2 rounded-2xl bg-[#DE8626] px-6 py-3 text-xs font-bold text-white shadow-md shadow-[#DE8626]/20 hover:bg-[#C4721C] disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[0.99]"
+              className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-6 py-3 text-xs font-bold text-white shadow-md shadow-[#E87916]/25 disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[0.99]"
             >
               {submitting ? (
                 <>

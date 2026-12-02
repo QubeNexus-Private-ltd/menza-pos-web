@@ -1,7 +1,7 @@
 import { RestaurantSubscriptionHistory, SubscriptionPlan, UserSubscriptionStatus } from '../models/Subscription';
 
 export interface ISubscriptionRepository {
-  getPlans(): Promise<SubscriptionPlan[]>;
+  getPlans(restaurantId?: number): Promise<SubscriptionPlan[]>;
   getMySubscription(): Promise<UserSubscriptionStatus | null>;
   getRestaurantSubscription(restaurantId: number, bypassCache?: boolean): Promise<UserSubscriptionStatus | null>;
   createPaymentOrder(planId: number): Promise<{ cfOrderId: string; paymentSessionId: string }>;

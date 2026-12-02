@@ -35,6 +35,7 @@ import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { SubscriptionPlan } from '@/types/subscription';
 import { PaymentGatewayService } from '@/payments/paymentGatewayService.web';
 import { WalletEvents } from '@shared/core/utils/walletEvents';
+import { hasRestaurantClaimedPlan, isOneTimeTrialPlan } from '@shared/core/utils/trialEligibility';
 import { TaxInvoiceModal, TaxInvoiceItem } from '@/components/invoice/TaxInvoiceModal';
 import {
   getSubscriptionFeatureList,
@@ -200,9 +201,10 @@ export const SubscriptionBlockerModal: React.FC = () => {
   useEffect(() => {
     if (plans.length > 0 && (selectedPlanId === null || !plans.some((p) => p.id === selectedPlanId))) {
       const currentPlanMatch = plans.find((p) => isMatchingPlan(p));
-      setSelectedPlanId(currentPlanMatch ? currentPlanMatch.id : plans[0].id);
+      const firstEligible = plans.find((p) => !hasRestaurantClaimedPlan(p, subscription, history));
+      setSelectedPlanId(currentPlanMatch ? currentPlanMatch.id : (firstEligible?.id ?? plans[0].id));
     }
-  }, [plans, selectedPlanId, subscription]);
+  }, [plans, selectedPlanId, subscription, history]);
 
   const handleSelectOutlet = async (restId: number) => {
     const target = restaurants.find((r) => r.restaurantId === restId);
@@ -453,6 +455,14 @@ export const SubscriptionBlockerModal: React.FC = () => {
       return;
     }
 
+    if (hasRestaurantClaimedPlan(plan, subscription, history)) {
+      setStatusMessage({
+        type: 'error',
+        text: `Trial plan "${plan.subscriptionName || plan.planName}" has already been accepted by this restaurant and cannot be selected again.`,
+      });
+      return;
+    }
+
     try {
       setSubmitting(true);
       setStatusMessage(null);
@@ -481,8 +491,15 @@ export const SubscriptionBlockerModal: React.FC = () => {
             closeRenewalModal();
             setSubmitting(false);
           }, 1200);
-          return;
+        } else {
+          setStatusMessage({
+            type: 'error',
+            text: res.message || 'This free/trial plan cannot be activated again.',
+          });
+          await fetchSubscriptionHistory(currentRestId);
+          setSubmitting(false);
         }
+        return;
       }
 
       // 1. Initiate Payment Order (checks Razorpay vs Cashfree)
@@ -1095,27 +1112,39 @@ export const SubscriptionBlockerModal: React.FC = () => {
 
                   {isOwner && (
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => handlePayAndActivate(currentPlan, true)}
-                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#DE8626] to-[#CB741B] py-4 px-5 text-sm font-extrabold text-white shadow-xl shadow-[#DE8626]/25 hover:from-[#C4721C] hover:to-[#B66415] disabled:opacity-50 transition-all hover:scale-[1.01] active:scale-[0.99]"
-                      >
-                        {submitting ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            <span>Processing Renewal...</span>
-                          </>
-                        ) : (
-                          <>
-                            <CreditCard className="h-4 w-4" />
-                            <span>
-                              Renew {subscription.planName || currentPlan.subscriptionName || currentPlan.planName} Now (₹{Number(currentPlan.finalPrice ?? currentPlan.price ?? 0).toLocaleString('en-IN')})
-                            </span>
-                            <ArrowRight className="h-4 w-4" />
-                          </>
-                        )}
-                      </button>
+                      {!isOneTimeTrialPlan(currentPlan) ? (
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => handlePayAndActivate(currentPlan, true)}
+                          className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#DE8626] to-[#CB741B] py-4 px-5 text-sm font-extrabold text-white shadow-xl shadow-[#DE8626]/25 hover:from-[#C4721C] hover:to-[#B66415] disabled:opacity-50 transition-all hover:scale-[1.01] active:scale-[0.99]"
+                        >
+                          {submitting ? (
+                            <>
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              <span>Processing Renewal...</span>
+                            </>
+                          ) : (
+                            <>
+                              <CreditCard className="h-4 w-4" />
+                              <span>
+                                Renew {subscription.planName || currentPlan.subscriptionName || currentPlan.planName} Now (₹{Number(currentPlan.finalPrice ?? currentPlan.price ?? 0).toLocaleString('en-IN')})
+                              </span>
+                              <ArrowRight className="h-4 w-4" />
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setModalTab('explore')}
+                          className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#DE8626] to-[#CB741B] py-4 px-5 text-sm font-extrabold text-white shadow-xl shadow-[#DE8626]/25 hover:from-[#C4721C] hover:to-[#B66415] transition-all hover:scale-[1.01] active:scale-[0.99]"
+                        >
+                          <Sparkles className="h-4 w-4" />
+                          <span>Upgrade to a Paid Plan (Trial is One-Time Only)</span>
+                          <ArrowRight className="h-4 w-4" />
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -1159,22 +1188,31 @@ export const SubscriptionBlockerModal: React.FC = () => {
                   const originalPrice = Number(plan.price ?? price);
                   const duration = plan.durationInDays || plan.durationDays || 30;
                   const isCurrent = isMatchingPlan(plan);
+                  const trialAlreadyUsed = hasRestaurantClaimedPlan(plan, subscription, history);
 
                   return (
                     <div
                       key={plan.id}
-                      onClick={() => setSelectedPlanId(plan.id)}
-                      className={`relative flex flex-col justify-between rounded-2xl border p-5 cursor-pointer transition-all ${
-                        isSelected
-                          ? 'border-[#DE8626] bg-amber-500/5 shadow-md shadow-amber-500/10 ring-2 ring-[#DE8626]'
-                          : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2]/50 dark:bg-[#151A20] hover:border-[#DE8626]/50'
+                      onClick={() => {
+                        if (!trialAlreadyUsed) setSelectedPlanId(plan.id);
+                      }}
+                      className={`relative flex flex-col justify-between rounded-2xl border p-5 transition-all ${
+                        trialAlreadyUsed
+                          ? 'border-stone-200 dark:border-stone-800 bg-stone-100/70 dark:bg-stone-900/50 opacity-65 cursor-not-allowed'
+                          : isSelected
+                          ? 'border-[#DE8626] bg-amber-500/5 shadow-md shadow-amber-500/10 ring-2 ring-[#DE8626] cursor-pointer'
+                          : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2]/50 dark:bg-[#151A20] hover:border-[#DE8626]/50 cursor-pointer'
                       }`}
                     >
-                      {isCurrent && (
+                      {trialAlreadyUsed ? (
+                        <div className="absolute top-3 right-3 rounded-full bg-stone-500/15 border border-stone-500/30 px-2 py-0.5 text-[9px] font-extrabold text-stone-600 dark:text-stone-300 uppercase">
+                          Trial Used
+                        </div>
+                      ) : isCurrent ? (
                         <div className="absolute top-3 right-3 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[9px] font-extrabold text-emerald-600 uppercase">
                           Current Tier
                         </div>
-                      )}
+                      ) : null}
 
                       <div>
                         <div className="flex items-center gap-1.5 mb-1">
@@ -1271,12 +1309,14 @@ export const SubscriptionBlockerModal: React.FC = () => {
                       <div className="mt-5 pt-3 border-t border-[#E7E1DA]/40 dark:border-[#2B3540]/40">
                         <span
                           className={`block w-full text-center text-xs font-bold py-2 rounded-xl transition-colors ${
-                            isSelected
+                            trialAlreadyUsed
+                              ? 'bg-stone-200 dark:bg-stone-800 text-stone-500'
+                              : isSelected
                               ? 'bg-[#DE8626] text-white shadow-sm'
                               : 'bg-black/5 dark:bg-white/5 text-[#667085] hover:text-[#1E2930]'
                           }`}
                         >
-                          {isSelected ? '✓ Selected Tier' : 'Select Plan'}
+                          {trialAlreadyUsed ? 'Trial Already Used' : isSelected ? '✓ Selected Tier' : 'Select Plan'}
                         </span>
                       </div>
                     </div>
@@ -1417,14 +1457,19 @@ export const SubscriptionBlockerModal: React.FC = () => {
                   {isOwner ? (
                     <button
                       type="button"
-                      disabled={submitting}
+                      disabled={submitting || hasRestaurantClaimedPlan(selectedPlan, subscription, history)}
                       onClick={() => handlePayAndActivate(selectedPlan, isMatchingPlan(selectedPlan))}
-                      className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#DE8626] px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-[#DE8626]/20 hover:bg-[#C4721C] disabled:opacity-50 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#DE8626] px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-[#DE8626]/20 hover:bg-[#C4721C] disabled:opacity-50 disabled:cursor-not-allowed transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
                     >
                       {submitting ? (
                         <>
                           <Loader2 className="h-4 w-4 animate-spin" />
                           <span>Processing...</span>
+                        </>
+                      ) : hasRestaurantClaimedPlan(selectedPlan, subscription, history) ? (
+                        <>
+                          <Lock className="h-4 w-4" />
+                          <span>Trial Already Used</span>
                         </>
                       ) : (
                         <>

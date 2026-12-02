@@ -6,6 +6,7 @@ import {
   SubscriptionLifecycleState,
   PlanChangeType,
   extractTableOrderFlag,
+  extractAdvanceBookingFlag,
   isTruthyFlag,
   extractFeatureFlag,
   extractApplicationFlag,
@@ -15,6 +16,7 @@ import {
 import { SubscriptionRemoteDataSource } from '../../data/datasources/SubscriptionRemoteDataSource';
 import { SubscriptionRepositoryImpl } from '../../data/repositories/SubscriptionRepositoryImpl';
 import { SubscriptionEvents } from '../../core/utils/subscriptionEvents';
+import { isOneTimeTrialPlan } from '../../core/utils/trialEligibility';
 import { apiCacheManager } from '../../core/network/apiClient';
 import { useAuthStore } from './useAuthStore';
 
@@ -67,6 +69,7 @@ interface SubscriptionStoreState {
   hasEntitlement: (configKey: string) => boolean;
   canTakeOrders: () => boolean;
   isZeroCommission: () => boolean;
+  isAdvanceBookingAllowed: () => boolean;
   isAppAllowed: (appKey: MenzaApplicationKey | string) => boolean;
   isFeatureAllowed: (featureKey: MenzaFeatureKey | string) => boolean;
   reset: () => void;
@@ -243,7 +246,11 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
     fetchPlans: async () => {
       try {
         set({ isLoading: true });
-        const plans = await subscriptionRepo.getPlans();
+        const activeRestId =
+          useAuthStore.getState().activeRestaurant?.restaurantId ||
+          (globalThis as any).__MENZA_ACTIVE_REST_ID__ ||
+          0;
+        const plans = await subscriptionRepo.getPlans(activeRestId > 0 ? activeRestId : undefined);
         set({ plans: plans || [], isLoading: false });
         return plans || [];
       } catch (err: any) {
@@ -294,8 +301,8 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
 
       const isSamePlan = subscription.subscriptionConfigurationId === targetPlan.id;
 
-      // Scenario 2: Renewing same plan - extension from current end date
-      if (isSamePlan) {
+      // Scenario 2: Renewing same plan - extension from current end date (disallowed for one-time/trial plans)
+      if (isSamePlan && !isOneTimeTrialPlan(targetPlan)) {
         const currentEnd = new Date(subscription.endDate);
         const newEnd = new Date(currentEnd.getTime() + durationDays * 24 * 60 * 60 * 1000);
         return {
@@ -408,6 +415,12 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
       return isTableOrderSubscriptionAllowed(subscription, plans);
     },
 
+    isAdvanceBookingAllowed: (): boolean => {
+      const { subscription, plans, hasLoaded } = get();
+      if (!hasLoaded) return false;
+      return isAdvanceBookingSubscriptionAllowed(subscription, plans);
+    },
+
     isAppAllowed: (appKey: MenzaApplicationKey | string): boolean => {
       const { subscription, lifecycleState, isExpired, isInGracePeriod, hasLoaded } = get();
       if (!hasLoaded) return true;
@@ -418,12 +431,22 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
     },
 
     isFeatureAllowed: (featureKey: MenzaFeatureKey | string): boolean => {
-      const { subscription, lifecycleState, isExpired, isInGracePeriod, hasLoaded } = get();
+      const { subscription, plans, lifecycleState, isExpired, isInGracePeriod, hasLoaded } = get();
       if (!hasLoaded) return true;
       if (!subscription || lifecycleState === 'NONE' || lifecycleState === 'EXPIRED' || lifecycleState === 'INACTIVE' || (isExpired && !isInGracePeriod)) {
         return false;
       }
       const k = String(featureKey).toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (
+        k === 'advancereservation' ||
+        k === 'advancebooking' ||
+        k === 'reservation' ||
+        k === 'isreservationenabled' ||
+        k === 'istablebookingenabled' ||
+        k === 'isadvancebookingenabled'
+      ) {
+        return isAdvanceBookingSubscriptionAllowed(subscription, plans);
+      }
       if (k === 'inventory' || k === 'isinventory' || k === 'isinventoryenabled' || k === 'aiinventory') {
         if (
           subscription.isInventory === true ||
@@ -524,5 +547,50 @@ export const isTableOrderSubscriptionAllowed = (
   return false;
 };
 
-export { extractTableOrderFlag, isTruthyFlag };
+/**
+ * Validates whether the active subscription explicitly enables Advance Table Bookings / Reservations.
+ * Defaults to false if no explicit entitlement/flag enables advance bookings.
+ */
+export const isAdvanceBookingSubscriptionAllowed = (
+  subscription: UserSubscriptionStatus | null | undefined,
+  plans?: SubscriptionPlan[]
+): boolean => {
+  if (!subscription) return false;
+
+  if (
+    subscription.isActive === false ||
+    subscription.status?.toUpperCase() === 'INACTIVE' ||
+    subscription.lifecycleState === 'INACTIVE' ||
+    (subscription.isExpired && !subscription.isInGracePeriod)
+  ) {
+    return false;
+  }
+
+  const directFlag = extractAdvanceBookingFlag(subscription);
+  if (directFlag !== undefined) {
+    return directFlag;
+  }
+
+  if (Array.isArray(plans) && plans.length > 0) {
+    const raw: any = subscription;
+    const plan: any =
+      plans.find((p) => p.id === raw.subscriptionConfigurationId) ||
+      plans.find(
+        (p) =>
+          (p.subscriptionCode && p.subscriptionCode.toLowerCase() === (raw.subscriptionCode || '').toLowerCase()) ||
+          (p.subscriptionName && p.subscriptionName.toLowerCase() === (raw.planName || '').toLowerCase()) ||
+          (p.planName && p.planName.toLowerCase() === (raw.planName || '').toLowerCase())
+      );
+    if (plan) {
+      const planFlag = extractAdvanceBookingFlag(plan);
+      if (planFlag !== undefined) {
+        return planFlag;
+      }
+    }
+  }
+
+  return false;
+};
+
+export { extractTableOrderFlag, extractAdvanceBookingFlag, isTruthyFlag };
 

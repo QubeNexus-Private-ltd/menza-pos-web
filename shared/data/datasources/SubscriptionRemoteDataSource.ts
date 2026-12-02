@@ -4,14 +4,24 @@ import {
   SubscriptionPlan,
   UserSubscriptionStatus,
   extractTableOrderFlag,
+  extractAdvanceBookingFlag,
 } from '../../domain/models/Subscription';
 import { useAuthStore } from '../../presentation/state/useAuthStore';
 import { SubscriptionEvents } from '../../core/utils/subscriptionEvents';
 
 export class SubscriptionRemoteDataSource {
-  async getPlans(): Promise<SubscriptionPlan[]> {
+  async getPlans(restaurantId?: number): Promise<SubscriptionPlan[]> {
     try {
-      const response = await apiClient.get('/Subscription/Configuration?includeInactive=true');
+      let response: any;
+      if (restaurantId && restaurantId > 0) {
+        try {
+          response = await apiClient.get(`/Subscription/Configuration/Restaurant/${restaurantId}?includeInactive=true`);
+        } catch {
+          response = await apiClient.get('/Subscription/Configuration?includeInactive=true');
+        }
+      } else {
+        response = await apiClient.get('/Subscription/Configuration?includeInactive=true');
+      }
       const data = response.data;
       const list = Array.isArray(data) ? data : (data?.items || data?.data || []);
       return list.map((item: any) => {
@@ -25,9 +35,21 @@ export class SubscriptionRemoteDataSource {
           extractTableOrderFlag(item) ??
           extractTableOrderFlag({ entitlements }) ??
           checkEntitlement('IsTableOrderingEnabled', false);
+        const subCode = item.subscriptionCode || item.SubscriptionCode || '';
+        const subType = item.subscriptionType || item.SubscriptionType || 'STANDARD';
+        const isTrial = Boolean(
+          item.isTrial ??
+            item.IsTrial ??
+            (String(subType).toUpperCase() === 'TRIAL' ||
+              String(subType).toUpperCase() === 'FREE_TRIAL' ||
+              String(subCode).toUpperCase() === 'FREE_TRIAL')
+        );
+        const isOneTime = Boolean(item.isOneTimePerRestaurant ?? item.IsOneTimePerRestaurant ?? isTrial);
+        const isAlreadyClaimed = Boolean(item.isAlreadyClaimed ?? item.IsAlreadyClaimed ?? false);
+        const canSelect = item.canSelect !== undefined ? Boolean(item.canSelect) : item.CanSelect !== undefined ? Boolean(item.CanSelect) : !isAlreadyClaimed;
         return {
           id: item.id || item.Id || 0,
-          subscriptionCode: item.subscriptionCode || item.SubscriptionCode || '',
+          subscriptionCode: subCode,
           subscriptionName: item.subscriptionName || item.SubscriptionName || item.planName || 'Plan',
           planName: item.subscriptionName || item.SubscriptionName || item.planName || 'Plan',
           price: Number(item.price ?? item.Price ?? 0),
@@ -36,6 +58,11 @@ export class SubscriptionRemoteDataSource {
           durationInDays: Number(item.durationInDays ?? item.DurationInDays ?? 30),
           durationDays: Number(item.durationInDays ?? item.DurationInDays ?? 30),
           billingCycle: item.billingCycle || item.BillingCycle || (item.durationInDays === 365 ? 'ANNUALLY' : item.durationInDays === 180 ? 'HALFYEARLY' : item.durationInDays === 90 ? 'QUARTERLY' : 'MONTHLY'),
+          subscriptionType: subType,
+          isTrial,
+          isOneTimePerRestaurant: isOneTime,
+          isAlreadyClaimed,
+          canSelect,
           description: item.description || item.Description || '',
           commissionType: item.commissionType || item.CommissionType || 'PERCENTAGE',
           baseCommissionPercentage: Number(item.baseCommissionPercentage ?? item.BaseCommissionPercentage ?? 0),
@@ -52,6 +79,8 @@ export class SubscriptionRemoteDataSource {
           allowOnlinePayment: checkEntitlement('AllowOnlinePayment', true),
           isInventory: Boolean(item.isInventory ?? item.IsInventory ?? checkEntitlement('IsInventoryEnabled', false)),
           isInventoryEnabled: Boolean(item.isInventoryEnabled ?? item.IsInventoryEnabled ?? item.isInventory ?? item.IsInventory ?? checkEntitlement('IsInventoryEnabled', false)),
+          isReservationEnabled: extractAdvanceBookingFlag(item) ?? extractAdvanceBookingFlag({ entitlements }) ?? false,
+          isAdvanceBookingEnabled: extractAdvanceBookingFlag(item) ?? extractAdvanceBookingFlag({ entitlements }) ?? false,
           isActive: Boolean(item.isActive ?? item.IsActive ?? true),
           entitlements: entitlements.map((e: any) => ({
             id: e.id || e.Id,
@@ -95,6 +124,12 @@ export class SubscriptionRemoteDataSource {
         DurationInDays: plan.durationInDays || plan.durationDays || 30,
         billingCycle: plan.billingCycle || 'MONTHLY',
         BillingCycle: plan.billingCycle || 'MONTHLY',
+        subscriptionType: plan.subscriptionType || (plan.isTrial ? 'FREE_TRIAL' : 'STANDARD'),
+        SubscriptionType: plan.subscriptionType || (plan.isTrial ? 'FREE_TRIAL' : 'STANDARD'),
+        isTrial: Boolean(plan.isTrial ?? false),
+        IsTrial: Boolean(plan.isTrial ?? false),
+        isOneTimePerRestaurant: Boolean(plan.isOneTimePerRestaurant ?? plan.isTrial ?? false),
+        IsOneTimePerRestaurant: Boolean(plan.isOneTimePerRestaurant ?? plan.isTrial ?? false),
         price: plan.price,
         Price: plan.price,
         discountAmount: plan.discountAmount || 0,
@@ -172,6 +207,12 @@ export class SubscriptionRemoteDataSource {
         DurationInDays: plan.durationInDays || plan.durationDays || 30,
         billingCycle: plan.billingCycle || 'MONTHLY',
         BillingCycle: plan.billingCycle || 'MONTHLY',
+        subscriptionType: plan.subscriptionType || (plan.isTrial ? 'FREE_TRIAL' : 'STANDARD'),
+        SubscriptionType: plan.subscriptionType || (plan.isTrial ? 'FREE_TRIAL' : 'STANDARD'),
+        isTrial: Boolean(plan.isTrial ?? false),
+        IsTrial: Boolean(plan.isTrial ?? false),
+        isOneTimePerRestaurant: Boolean(plan.isOneTimePerRestaurant ?? plan.isTrial ?? false),
+        IsOneTimePerRestaurant: Boolean(plan.isOneTimePerRestaurant ?? plan.isTrial ?? false),
         price: plan.price,
         Price: plan.price,
         discountAmount: plan.discountAmount || 0,
@@ -585,6 +626,12 @@ export class SubscriptionRemoteDataSource {
             ? activeItem.entitlements
             : [];
 
+        const reservationFlag =
+          (matchedPlan ? extractAdvanceBookingFlag(matchedPlan) : undefined) ??
+          extractAdvanceBookingFlag(activeItem) ??
+          extractAdvanceBookingFlag({ entitlements: resolvedEntitlements }) ??
+          false;
+
         return {
           subscriptionId: getRecordId(activeItem) || configId || 1,
           subscriptionConfigurationId: configId,
@@ -612,6 +659,8 @@ export class SubscriptionRemoteDataSource {
           queuedRenewalDays,
           isTableOrder: tableOrderFlag,
           allowTableOrdering: tableOrderFlag,
+          isReservationEnabled: reservationFlag,
+          isAdvanceBookingEnabled: reservationFlag,
           isInventory: Boolean(
             activeItem.isInventory ??
             activeItem.IsInventory ??
@@ -651,6 +700,8 @@ export class SubscriptionRemoteDataSource {
               matchedPlan?.isInventory ??
               false
             ),
+            advanceReservation: reservationFlag,
+            isReservationEnabled: reservationFlag,
           },
           applications: activeItem.applications || activeItem.Applications || matchedPlan?.applications || {},
         };

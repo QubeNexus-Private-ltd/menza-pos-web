@@ -103,6 +103,7 @@ interface InventoryModalProps {
   onUpgradePlan?: () => void;
   restaurantName?: string;
   restaurantId?: number;
+  initialTab?: InventoryTab;
 }
 
 export const InventoryModal: React.FC<InventoryModalProps> = ({
@@ -112,9 +113,16 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   onUpgradePlan,
   restaurantName,
   restaurantId = 0,
+  initialTab = 'scanner',
 }) => {
   const insets = useSafeAreaInsets();
-  const [activeTab, setActiveTab] = useState<InventoryTab>('scanner');
+  const [activeTab, setActiveTab] = useState<InventoryTab>(initialTab);
+
+  useEffect(() => {
+    if (visible) {
+      setActiveTab(initialTab || 'scanner');
+    }
+  }, [visible, initialTab]);
 
   // Fallback to active restaurant from auth store if restaurantId prop is not provided
   const authActiveRestaurant = useAuthStore((s) => s.activeRestaurant);

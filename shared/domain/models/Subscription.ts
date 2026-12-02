@@ -37,7 +37,12 @@ export interface SubscriptionPlan {
   durationInDays?: number;
   durationDays?: number;
   billingCycle?: 'MONTHLY' | 'QUARTERLY' | 'HALFYEARLY' | 'ANNUALLY' | string;
+  subscriptionType?: 'FREE_TRIAL' | 'TRIAL' | 'STANDARD' | 'STARTER' | 'PRO' | 'PREMIUM' | 'ENTERPRISE' | string;
   description?: string;
+  isTrial?: boolean;
+  isOneTimePerRestaurant?: boolean;
+  isAlreadyClaimed?: boolean;
+  canSelect?: boolean;
   commissionType?: 'PERCENTAGE' | 'FLAT_PER_ORDER' | 'HYBRID' | 'FEATURE_DRIVEN' | string;
   baseCommissionPercentage?: number;
   baseFlatCommissionPerOrder?: number;
@@ -64,6 +69,7 @@ export interface SubscriptionPlan {
   isPosTerminalEnabled?: boolean;
   isTableConfigurationEnabled?: boolean;
   isReservationEnabled?: boolean;
+  isAdvanceBookingEnabled?: boolean;
   isMenuOrderingEnabled?: boolean;
   isStaffPinLockEnabled?: boolean;
   isReportsEnabled?: boolean;
@@ -120,6 +126,7 @@ export interface UserSubscriptionStatus {
   isPosTerminalEnabled?: boolean;
   isTableConfigurationEnabled?: boolean;
   isReservationEnabled?: boolean;
+  isAdvanceBookingEnabled?: boolean;
   isMenuOrderingEnabled?: boolean;
   isStaffPinLockEnabled?: boolean;
   isReportsEnabled?: boolean;
@@ -252,6 +259,114 @@ export const extractTableOrderFlag = (obj: any): boolean | undefined => {
 };
 
 /**
+ * Searches an object (and its nested configuration / plan / entitlements / features)
+ * for any advance booking / table reservation flag across backend naming conventions.
+ */
+export const extractAdvanceBookingFlag = (obj: any): boolean | undefined => {
+  if (!obj || typeof obj !== 'object') return undefined;
+
+  const directCandidates = [
+    obj.isReservationEnabled,
+    obj.IsReservationEnabled,
+    obj.isAdvanceBookingEnabled,
+    obj.IsAdvanceBookingEnabled,
+    obj.isAdvanceReservationEnabled,
+    obj.IsAdvanceReservationEnabled,
+    obj.isTableBookingEnabled,
+    obj.IsTableBookingEnabled,
+    obj.allowReservation,
+    obj.AllowReservation,
+    obj.allowReservations,
+    obj.AllowReservations,
+    obj.allowAdvanceBooking,
+    obj.AllowAdvanceBooking,
+    obj.allowTableBooking,
+    obj.AllowTableBooking,
+    obj.advanceReservation,
+    obj.AdvanceReservation,
+  ];
+
+  for (const c of directCandidates) {
+    if (isTruthyFlag(c)) return true;
+    if (isExplicitlyFalseFlag(c)) return false;
+  }
+
+  // Check features dictionary if present
+  const feats = obj.features || obj.Features;
+  if (feats && typeof feats === 'object' && !Array.isArray(feats)) {
+    for (const [key, val] of Object.entries(feats)) {
+      const nk = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (
+        nk === 'advancereservation' ||
+        nk === 'advancebooking' ||
+        nk === 'reservation' ||
+        nk === 'reservations' ||
+        nk === 'tablebooking' ||
+        nk === 'tablereservation' ||
+        nk === 'isreservationenabled' ||
+        nk === 'isadvancebookingenabled' ||
+        nk === 'isadvancereservationenabled' ||
+        nk === 'istablebookingenabled'
+      ) {
+        if (isTruthyFlag(val)) return true;
+        if (isExplicitlyFalseFlag(val)) return false;
+      }
+    }
+  }
+
+  // Check nested plan, configuration, or subscription objects
+  const nested =
+    obj.plan ||
+    obj.Plan ||
+    obj.configuration ||
+    obj.Configuration ||
+    obj.subscriptionConfiguration ||
+    obj.SubscriptionConfiguration ||
+    obj.subscriptionPlan ||
+    obj.SubscriptionPlan ||
+    obj.activePlan ||
+    obj.ActivePlan;
+
+  if (nested && typeof nested === 'object' && nested !== obj) {
+    const nestedRes = extractAdvanceBookingFlag(nested);
+    if (nestedRes !== undefined) return nestedRes;
+  }
+
+  // Check entitlements array if present
+  const entitlements = obj.entitlements || obj.Entitlements || [];
+  if (Array.isArray(entitlements) && entitlements.length > 0) {
+    const validKeys = new Set([
+      'isadvancereservationenabled',
+      'advancereservation',
+      'isadvancebookingenabled',
+      'advancebooking',
+      'advancebookings',
+      'allowadvancebooking',
+      'isreservationenabled',
+      'reservation',
+      'reservations',
+      'allowreservation',
+      'allowreservations',
+      'istablebookingenabled',
+      'tablebooking',
+      'allowtablebooking',
+      'istablereservationenabled',
+      'tablereservation',
+    ]);
+    for (const e of entitlements) {
+      const k = (e.configKey || e.ConfigKey || e.key || e.Key || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (validKeys.has(k) || k.includes('reservation') || k.includes('advancebooking') || k.includes('tablebooking')) {
+        const val = e.isAllowed ?? e.IsAllowed ?? e.value ?? e.Value;
+        if (isTruthyFlag(val)) return true;
+        if (isExplicitlyFalseFlag(val)) return false;
+      }
+    }
+  }
+
+  return undefined;
+};
+
+/**
  * Resolves whether a specific functional feature is enabled in a subscription status or plan.
  * Checks features dictionary, convenience boolean flags, and entitlements array with smart fallbacks.
  */
@@ -259,6 +374,17 @@ export const extractFeatureFlag = (obj: any, featureKey: string): boolean => {
   if (!obj || typeof obj !== 'object') return false;
 
   const k = featureKey.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  if (
+    k === 'advancereservation' ||
+    k === 'advancebooking' ||
+    k === 'reservation' ||
+    k === 'isreservationenabled' ||
+    k === 'istablebookingenabled' ||
+    k === 'isadvancebookingenabled'
+  ) {
+    return extractAdvanceBookingFlag(obj) ?? false;
+  }
 
   // 1. Direct dictionary check
   const feats = obj.features || obj.Features;

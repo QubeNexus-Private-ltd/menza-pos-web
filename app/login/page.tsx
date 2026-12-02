@@ -19,6 +19,7 @@ import {
   Smartphone,
   Clock,
   HelpCircle,
+  LayoutGrid,
 } from 'lucide-react';
 import { AuthRemoteDataSource } from '@shared/data/datasources/AuthRemoteDataSource';
 import { AuthRepositoryImpl } from '@shared/data/repositories/AuthRepositoryImpl';
@@ -26,6 +27,8 @@ import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { RestaurantDetail } from '@shared/domain/models/Restaurant';
 import { isSalesPersonUser } from '@/lib/auth/permissions';
 import { PinLockView } from '@/components/auth/PinLockView';
+import { PosLoginShell } from '@/components/auth/PosLoginShell';
+import { MenzaLogo } from '@/components/common/MenzaLogo';
 import { extractApiErrorMessage } from '@shared/core/utils/errorSanitizer';
 
 const authRepository = new AuthRepositoryImpl(new AuthRemoteDataSource());
@@ -38,6 +41,8 @@ function LoginContent() {
 
   const {
     setAuthData,
+    isHydrating,
+    hydrateSession,
     isAuthenticated,
     isPinLocked,
     authMode,
@@ -114,6 +119,30 @@ function LoginContent() {
   const [currentTime, setCurrentTime] = useState<string>('');
   const otpInputRef = useRef<HTMLInputElement>(null);
   const isVerifyingRef = useRef(false);
+  const hasRedirectedRef = useRef(false);
+  const pendingPinSetupRef = useRef(false);
+
+  const redirectToLanding = (rolesOverride?: string[]) => {
+    if (hasRedirectedRef.current) return;
+    hasRedirectedRef.current = true;
+    const effectiveRoles = rolesOverride ?? useAuthStore.getState().user?.roles;
+    if (isSalesPersonUser(effectiveRoles)) {
+      router.replace('/sales/earnings');
+    } else {
+      router.replace('/dashboard');
+    }
+  };
+
+  // Ensure auth store finishes hydration when opening /login directly
+  useEffect(() => {
+    hydrateSession();
+  }, [hydrateSession]);
+
+  useEffect(() => {
+    if (activeMode === 'setup-pin') {
+      pendingPinSetupRef.current = false;
+    }
+  }, [activeMode]);
 
   useEffect(() => {
     const updateTime = () => {
@@ -137,14 +166,11 @@ function LoginContent() {
 
   // Redirect if already authenticated and unlocked (unless in setup-pin flow)
   useEffect(() => {
+    if (isHydrating || pendingPinSetupRef.current) return;
     if (isAuthenticated && !isPinLocked && activeMode !== 'setup-pin') {
-      if (isSalesPersonUser(user?.roles)) {
-        router.replace('/sales/earnings');
-      } else {
-        router.replace('/dashboard');
-      }
+      redirectToLanding(user?.roles);
     }
-  }, [isAuthenticated, isPinLocked, activeMode, user?.roles, router]);
+  }, [isHydrating, isAuthenticated, isPinLocked, activeMode, user?.roles]);
 
   // Resend OTP countdown timer for OTP login
   useEffect(() => {
@@ -317,6 +343,8 @@ function LoginContent() {
   };
 
   const completeLogin = (res: any, activeRestId?: number) => {
+    pendingPinSetupRef.current = !res.isPinConfigured;
+
     setAuthData(
       res.token,
       res.refreshToken,
@@ -339,13 +367,8 @@ function LoginContent() {
       return;
     }
 
-    useAuthStore.setState({ isPinLocked: false });
-
-    if (isSalesPersonUser(res.roles)) {
-      router.replace('/sales/earnings');
-    } else {
-      router.replace('/dashboard');
-    }
+    useAuthStore.setState({ isHydrating: false, isPinLocked: false });
+    redirectToLanding(res.roles);
   };
 
   const handleBackToMobile = () => {
@@ -375,11 +398,8 @@ function LoginContent() {
       setSetupLoading(true);
       setSetupError(null);
       await completePinSetup(setupPin);
-      if (isSalesPersonUser(user?.roles)) {
-        router.replace('/sales/earnings');
-      } else {
-        router.replace('/dashboard');
-      }
+      pendingPinSetupRef.current = false;
+      redirectToLanding();
     } catch (err: any) {
       setSetupError(err?.message || 'Failed to save PIN.');
     } finally {
@@ -388,12 +408,9 @@ function LoginContent() {
   };
 
   const handleSkipPinSetup = () => {
-    useAuthStore.setState({ isPinLocked: false, isPinConfigured: true, authMode: 'pin' });
-    if (isSalesPersonUser(user?.roles)) {
-      router.replace('/sales/earnings');
-    } else {
-      router.replace('/dashboard');
-    }
+    pendingPinSetupRef.current = false;
+    useAuthStore.setState({ isHydrating: false, isPinLocked: false, isPinConfigured: true, authMode: 'pin' });
+    redirectToLanding();
   };
 
   // --- FORGOT PIN HANDLERS ---
@@ -446,11 +463,8 @@ function LoginContent() {
       setResetError(null);
       const result = await resetPinWithOtp(resetMobile, resetOtp, newPin);
       if (result.success) {
-        if (isSalesPersonUser(user?.roles)) {
-          router.replace('/sales/earnings');
-        } else {
-          router.replace('/dashboard');
-        }
+        useAuthStore.setState({ isHydrating: false });
+        redirectToLanding();
       } else {
         setResetError(result.message || 'Failed to reset PIN. Invalid or expired OTP.');
       }
@@ -466,11 +480,7 @@ function LoginContent() {
     return (
       <PinLockView
         onSuccess={() => {
-          if (isSalesPersonUser(user?.roles)) {
-            router.replace('/sales/earnings');
-          } else {
-            router.replace('/dashboard');
-          }
+          redirectToLanding();
         }}
         onForgotPin={(prefilledMobile) => {
           if (prefilledMobile) {
@@ -487,41 +497,27 @@ function LoginContent() {
   }
 
   const restName = activeRestaurant?.restaurantName || 'Menza Restaurant POS';
+  const restSubtitle = activeRestaurant?.city || activeRestaurant?.address || 'Terminal Active';
 
   // 2. FIRST-TIME PIN SETUP VIEW
   if (activeMode === 'setup-pin') {
     return (
-      <div className="flex min-h-screen w-screen items-center justify-center bg-[#FAF7F2] dark:bg-[#111418] p-3 sm:p-5 transition-colors select-none">
-        <div className="fixed -top-36 left-1/2 -translate-x-1/2 h-[420px] w-[650px] rounded-full bg-gradient-to-b from-[#FEA619]/25 via-[#DE8626]/12 to-transparent blur-3xl pointer-events-none" />
-        <div className="fixed -bottom-40 -left-40 h-[380px] w-[380px] rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 w-full max-w-[390px] sm:max-w-[420px] rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF]/95 dark:bg-[#1B2127]/95 backdrop-blur-2xl p-5 sm:p-7 shadow-2xl shadow-amber-950/10 flex flex-col items-center transition-all">
-          {/* Prominent Menza Cloche Logo */}
-          <div className="relative mb-3 flex flex-col items-center">
-            <div className="relative group">
-              <div className="absolute inset-0 rounded-full bg-gradient-to-t from-[#FEA619]/35 via-[#DE8626]/20 to-transparent blur-xl transform scale-125 pointer-events-none" />
-              <img
-                src="/brand/menza_logo_clean.png"
-                alt="Menza"
-                className="relative h-15 sm:h-17 w-auto object-contain drop-shadow-md"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col items-center text-center mb-4">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#DE8626] to-[#B7791F] text-white shadow-lg shadow-[#DE8626]/25 mb-2.5">
+      <PosLoginShell
+        restaurantName={restName}
+        restaurantSubtitle={restSubtitle}
+        currentTime={currentTime}
+        title="Set Up Staff PIN"
+        subtitle="Create your personal 4-digit PIN for rapid counter unlocking"
+      >
+        <div className="w-full space-y-4">
+          <div className="flex flex-col items-center">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FF7E0F] to-[#E86D00] text-white shadow-md shadow-[#E87916]/25">
               <KeyRound className="h-5 w-5 stroke-[2.2]" />
             </div>
-            <h1 className="text-xl font-black tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
-              Set Up Staff PIN
-            </h1>
-            <p className="mt-0.5 text-xs font-medium text-[#667085] dark:text-[#94A3B8] max-w-xs">
-              Create your personal 4-digit PIN for rapid counter unlocking
-            </p>
           </div>
 
           {setupError && (
-            <div className="mb-4 w-full flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 dark:border-red-900/40 dark:bg-red-950/20 p-2.5 text-xs text-red-700 dark:text-red-400">
+            <div className="w-full flex items-start gap-2.5 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] dark:border-red-900/40 dark:bg-red-950/20 p-2.5 text-xs text-[#DC2626] dark:text-red-400">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <p className="font-bold">{setupError}</p>
             </div>
@@ -529,7 +525,7 @@ function LoginContent() {
 
           <form onSubmit={handleSavePinSetup} className="w-full space-y-3.5">
             <div>
-              <label className="block text-[11px] font-extrabold text-[#8C7A6B] uppercase tracking-wider mb-1.5">
+              <label className="block text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider mb-1.5">
                 New 4-Digit PIN
               </label>
               <input
@@ -540,12 +536,12 @@ function LoginContent() {
                 value={setupPin}
                 onChange={(e) => setSetupPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
                 placeholder="••••"
-                className="w-full rounded-2xl border-2 border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-4 py-2.5 text-center text-2xl font-black tracking-[0.5em] text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626] focus:ring-2 focus:ring-[#DE8626]/20 transition-all placeholder:text-[#667085]/40"
+                className="w-full rounded-2xl border-2 border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-4 py-2.5 text-center text-2xl font-black tracking-[0.5em] text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916] focus:ring-2 focus:ring-[#E87916]/20 transition-all placeholder:text-[#64748B]/40"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-extrabold text-[#8C7A6B] uppercase tracking-wider mb-1.5">
+              <label className="block text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider mb-1.5">
                 Confirm 4-Digit PIN
               </label>
               <input
@@ -555,14 +551,14 @@ function LoginContent() {
                 value={confirmPin}
                 onChange={(e) => setConfirmPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
                 placeholder="••••"
-                className="w-full rounded-2xl border-2 border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-4 py-2.5 text-center text-2xl font-black tracking-[0.5em] text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626] focus:ring-2 focus:ring-[#DE8626]/20 transition-all placeholder:text-[#667085]/40"
+                className="w-full rounded-2xl border-2 border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-4 py-2.5 text-center text-2xl font-black tracking-[0.5em] text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916] focus:ring-2 focus:ring-[#E87916]/20 transition-all placeholder:text-[#64748B]/40"
               />
             </div>
 
             <button
               type="submit"
               disabled={setupLoading || setupPin.length !== 4 || confirmPin.length !== 4}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#DE8626] via-[#D96B14] to-[#B7791F] py-3 text-sm font-black text-white shadow-lg shadow-[#DE8626]/30 hover:from-[#C4721C] hover:to-[#A86414] disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[0.99] mt-1"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] py-3 text-sm font-black text-white shadow-lg shadow-[#E87916]/30 hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[0.99]"
             >
               {setupLoading ? (
                 <>
@@ -580,64 +576,48 @@ function LoginContent() {
             <button
               type="button"
               onClick={handleSkipPinSetup}
-              className="w-full text-center text-xs font-bold text-[#8C7A6B] hover:text-[#DE8626] transition-colors py-1.5"
+              className="w-full text-center text-xs font-bold text-[#64748B] hover:text-[#E87916] transition-colors py-1.5"
             >
               Skip for now (Use default master PIN 1234)
             </button>
           </form>
         </div>
-      </div>
+      </PosLoginShell>
     );
   }
 
   // 3. FORGOT PIN / OTP RECOVERY VIEW
   if (activeMode === 'forgot-pin') {
     return (
-      <div className="flex min-h-screen w-screen items-center justify-center bg-[#FAF7F2] dark:bg-[#111418] p-3 sm:p-5 transition-colors select-none">
-        <div className="fixed -top-36 left-1/2 -translate-x-1/2 h-[420px] w-[650px] rounded-full bg-gradient-to-b from-[#FEA619]/25 via-[#DE8626]/12 to-transparent blur-3xl pointer-events-none" />
-        <div className="fixed -bottom-40 -left-40 h-[380px] w-[380px] rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 w-full max-w-[390px] sm:max-w-[420px] rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF]/95 dark:bg-[#1B2127]/95 backdrop-blur-2xl p-5 sm:p-7 shadow-2xl shadow-amber-950/10 flex flex-col items-center transition-all">
-          {/* Prominent Menza Cloche Logo */}
-          <div className="relative mb-3 flex flex-col items-center">
-            <div className="relative group">
-              <div className="absolute inset-0 rounded-full bg-gradient-to-t from-[#FEA619]/35 via-[#DE8626]/20 to-transparent blur-xl transform scale-125 pointer-events-none" />
-              <img
-                src="/brand/menza_logo_clean.png"
-                alt="Menza"
-                className="relative h-15 sm:h-17 w-auto object-contain drop-shadow-md"
-              />
-            </div>
-          </div>
-
-          <div className="mb-3 flex items-center justify-between w-full">
+      <PosLoginShell
+        restaurantName={restName}
+        restaurantSubtitle={restSubtitle}
+        currentTime={currentTime}
+        title="Reset Staff PIN"
+        subtitle={
+          resetStep === 'mobile'
+            ? 'Enter your registered mobile to receive SMS verification'
+            : `Enter SMS OTP sent to +91 ${resetMobile} and choose new PIN`
+        }
+      >
+        <div className="w-full space-y-3.5">
+          <div className="flex items-center justify-between w-full">
             <button
               type="button"
               onClick={() => {
                 setResetError(null);
                 navigateToMode('pin');
               }}
-              className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3 py-1 text-xs font-black text-[#DE8626] hover:bg-amber-500/10 transition-colors shadow-xs"
+              className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-3 py-1.5 text-xs font-black text-[#E87916] hover:bg-[#FFEBD6] transition-colors shadow-2xs"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Back to PIN</span>
             </button>
-            <span className="text-[11px] font-bold text-[#8C7A6B]">Self-Recovery</span>
-          </div>
-
-          <div className="flex flex-col items-center text-center mb-4">
-            <h1 className="text-xl font-black tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
-              Reset Staff PIN
-            </h1>
-            <p className="mt-0.5 text-xs font-medium text-[#667085] dark:text-[#94A3B8]">
-              {resetStep === 'mobile'
-                ? 'Enter your registered mobile to receive SMS verification'
-                : `Enter SMS OTP sent to +91 ${resetMobile} and choose new PIN`}
-            </p>
+            <span className="text-[11px] font-bold text-[#64748B]">Self-Recovery</span>
           </div>
 
           {resetError && (
-            <div className="mb-3.5 w-full flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 dark:border-red-900/40 dark:bg-red-950/20 p-2.5 text-xs text-red-700 dark:text-red-400">
+            <div className="w-full flex items-start gap-2 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] dark:border-red-900/40 dark:bg-red-950/20 p-2.5 text-xs text-[#DC2626] dark:text-red-400">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <p className="font-bold">{resetError}</p>
             </div>
@@ -646,11 +626,11 @@ function LoginContent() {
           {resetStep === 'mobile' ? (
             <form onSubmit={handleSendResetOtp} className="w-full space-y-3.5">
               <div>
-                <label className="block text-[11px] font-extrabold text-[#8C7A6B] uppercase tracking-wider mb-1.5">
+                <label className="block text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider mb-1.5">
                   Registered Mobile Number
                 </label>
-                <div className="relative flex items-center rounded-2xl border-2 border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 focus-within:border-[#DE8626] transition-all">
-                  <span className="text-xs font-black text-[#1E2930] dark:text-[#F3F4F6] pr-2.5 border-r border-[#E7E1DA] dark:border-[#2B3540]">
+                <div className="relative flex items-center rounded-2xl border-2 border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-3.5 py-2.5 focus-within:border-[#E87916] transition-all">
+                  <span className="text-xs font-black text-[#172033] dark:text-[#F8FAFC] pr-2.5 border-r border-[#E8E5DF] dark:border-[#26323E]">
                     +91
                   </span>
                   <input
@@ -662,7 +642,7 @@ function LoginContent() {
                       setResetMobile(e.target.value.replace(/[^0-9]/g, '').slice(0, 10))
                     }
                     placeholder="Enter 10-digit mobile"
-                    className="w-full bg-transparent pl-3 text-base font-bold tracking-wider text-[#1E2930] dark:text-[#F3F4F6] outline-none"
+                    className="w-full bg-transparent pl-3 text-base font-bold tracking-wider text-[#172033] dark:text-[#F8FAFC] outline-none"
                   />
                 </div>
               </div>
@@ -670,7 +650,7 @@ function LoginContent() {
               <button
                 type="submit"
                 disabled={resetLoading || resetMobile.length !== 10}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#DE8626] via-[#D96B14] to-[#B7791F] py-3 text-sm font-black text-white shadow-lg shadow-[#DE8626]/30 hover:from-[#C4721C] hover:to-[#A86414] disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] py-3 text-sm font-black text-white shadow-lg shadow-[#E87916]/30 hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
               >
                 {resetLoading ? (
                   <>
@@ -691,7 +671,7 @@ function LoginContent() {
                 <button
                   type="button"
                   onClick={() => setResetStep('mobile')}
-                  className="text-xs font-bold text-[#DE8626] hover:underline flex items-center gap-1"
+                  className="text-xs font-bold text-[#E87916] hover:underline flex items-center gap-1"
                 >
                   <ArrowLeft className="h-3 w-3" />
                   <span>Change +91 {resetMobile}</span>
@@ -699,7 +679,7 @@ function LoginContent() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-extrabold text-[#8C7A6B] uppercase tracking-wider mb-1">
+                <label className="block text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider mb-1">
                   6-Digit SMS Verification Code
                 </label>
                 <input
@@ -712,12 +692,12 @@ function LoginContent() {
                     setResetOtp(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))
                   }
                   placeholder="• • • • • •"
-                  className="w-full rounded-2xl border-2 border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-4 py-2.5 text-center text-xl font-black tracking-[0.5em] text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                  className="w-full rounded-2xl border-2 border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-4 py-2.5 text-center text-xl font-black tracking-[0.5em] text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-extrabold text-[#8C7A6B] uppercase tracking-wider mb-1">
+                <label className="block text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider mb-1">
                   New 4-Digit PIN
                 </label>
                 <input
@@ -729,12 +709,12 @@ function LoginContent() {
                     setNewPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))
                   }
                   placeholder="••••"
-                  className="w-full rounded-2xl border-2 border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-4 py-2 text-center text-xl font-black tracking-[0.5em] text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                  className="w-full rounded-2xl border-2 border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-4 py-2 text-center text-xl font-black tracking-[0.5em] text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-extrabold text-[#8C7A6B] uppercase tracking-wider mb-1">
+                <label className="block text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider mb-1">
                   Confirm New PIN
                 </label>
                 <input
@@ -746,14 +726,14 @@ function LoginContent() {
                     setConfirmNewPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))
                   }
                   placeholder="••••"
-                  className="w-full rounded-2xl border-2 border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-4 py-2 text-center text-xl font-black tracking-[0.5em] text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626]"
+                  className="w-full rounded-2xl border-2 border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-4 py-2 text-center text-xl font-black tracking-[0.5em] text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                 />
               </div>
 
-              <div className="flex items-center justify-between text-xs text-[#667085]">
+              <div className="flex items-center justify-between text-xs text-[#64748B]">
                 <span>
                   Resend in:{' '}
-                  <strong className="text-[#1E2930] dark:text-[#F3F4F6]">
+                  <strong className="text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                     {formatTimer(resetResendTimer)}
                   </strong>
                 </span>
@@ -761,7 +741,7 @@ function LoginContent() {
                   type="button"
                   disabled={!resetCanResend || resetLoading}
                   onClick={() => handleSendResetOtp()}
-                  className="font-bold text-[#DE8626] hover:underline disabled:opacity-40"
+                  className="font-bold text-[#E87916] hover:underline disabled:opacity-40"
                 >
                   Resend OTP
                 </button>
@@ -775,7 +755,7 @@ function LoginContent() {
                   newPin.length !== 4 ||
                   confirmNewPin.length !== 4
                 }
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#DE8626] via-[#D96B14] to-[#B7791F] py-3 text-sm font-extrabold text-white shadow-lg shadow-[#DE8626]/30 hover:from-[#C4721C] hover:to-[#A86414] disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] py-3 text-sm font-extrabold text-white shadow-lg shadow-[#E87916]/30 hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
               >
                 {resetLoading ? (
                   <>
@@ -792,234 +772,229 @@ function LoginContent() {
             </form>
           )}
         </div>
-      </div>
+      </PosLoginShell>
     );
   }
 
   // 4. MOBILE + OTP VIEW (activeMode === 'otp')
   return (
-    <div className="flex min-h-screen w-screen items-center justify-center bg-[#FAF7F2] dark:bg-[#111418] p-3 sm:p-5 transition-colors select-none">
-      <div className="fixed -top-36 left-1/2 -translate-x-1/2 h-[420px] w-[650px] rounded-full bg-gradient-to-b from-[#FEA619]/25 via-[#DE8626]/12 to-transparent blur-3xl pointer-events-none" />
-      <div className="fixed -bottom-40 -left-40 h-[380px] w-[380px] rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-      <div className="fixed -bottom-40 -right-40 h-[380px] w-[380px] rounded-full bg-amber-600/10 blur-3xl pointer-events-none" />
-
-      <div className="relative z-10 w-full max-w-[390px] sm:max-w-[420px] rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF]/95 dark:bg-[#1B2127]/95 backdrop-blur-2xl p-5 sm:p-7 shadow-2xl shadow-amber-950/10 flex flex-col items-center transition-all">
-        {/* Prominent Menza Cloche Logo */}
-        <div className="relative mb-3 flex flex-col items-center">
-          <div className="relative group">
-            <div className="absolute inset-0 rounded-full bg-gradient-to-t from-[#FEA619]/35 via-[#DE8626]/20 to-transparent blur-xl transform scale-125 pointer-events-none" />
-            <img
-              src="/brand/menza_logo_clean.png"
-              alt="Menza"
-              className="relative h-15 sm:h-17 w-auto object-contain drop-shadow-md"
-            />
-          </div>
-        </div>
-
-        {/* Segmented Auth Mode Switcher */}
-        <div className="flex items-center rounded-2xl bg-[#FAF7F2] dark:bg-[#151A20] border border-[#E7E1DA] dark:border-[#2B3540] p-1 mb-4 w-full">
+    <PosLoginShell
+      restaurantName={restName}
+      restaurantSubtitle={restSubtitle}
+      currentTime={currentTime}
+      title="Staff Login"
+      subtitle="Verify with SMS OTP to open your terminal"
+      footerActions={
+        <>
           <button
             type="button"
             onClick={() => navigateToMode('pin')}
-            className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-semibold text-[#8C7A6B] dark:text-[#94A3B8] hover:text-[#DE8626] transition-colors"
+            className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:text-[#E87916] transition-colors"
           >
-            <Lock className="h-3.5 w-3.5" />
-            <span>Quick Staff PIN</span>
+            <Lock className="h-3.5 w-3.5 text-[#16A34A]" />
+            <span>Back to Staff PIN</span>
           </button>
-          <div className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-black bg-[#FFFFFF] dark:bg-[#1B2127] text-[#DE8626] shadow-xs">
-            <Smartphone className="h-3.5 w-3.5" />
-            <span>Mobile OTP</span>
-          </div>
+          <span className="text-[#E8E5DF] dark:text-[#26323E]">|</span>
+          <span className="text-[11px] font-semibold text-[#64748B]">
+            Master PIN: 1234
+          </span>
+        </>
+      }
+    >
+      {/* Segmented Auth Mode Switcher */}
+      <div className="flex items-center rounded-2xl bg-[#F1EFEA] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] p-1 mb-4 w-full">
+        <button
+          type="button"
+          onClick={() => navigateToMode('pin')}
+          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors"
+        >
+          <LayoutGrid className="h-3.5 w-3.5" />
+          <span>Quick Staff PIN</span>
+        </button>
+        <div className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-extrabold bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-sm">
+          <Smartphone className="h-3.5 w-3.5" />
+          <span>Mobile OTP</span>
         </div>
+      </div>
 
-        <div className="text-center mb-3">
-          <h1 className="text-lg font-black tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
-            Menza Restaurant Portal
-          </h1>
-          <p className="text-[11px] font-semibold text-[#8C7A6B] dark:text-[#94A3B8]">
-            Multi-Tenant Counter & Kitchen Controller
-          </p>
+      {errorMsg && (
+        <div className="mb-3.5 w-full flex items-start gap-2.5 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] dark:border-red-900/40 dark:bg-red-950/20 p-2.5 text-xs text-[#DC2626] dark:text-red-400">
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#DC2626]" />
+          <p className="font-bold leading-relaxed">{errorMsg}</p>
         </div>
+      )}
 
-        {errorMsg && (
-          <div className="mb-3.5 w-full flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 dark:border-red-900/40 dark:bg-red-950/20 p-2.5 text-xs text-red-700 dark:text-red-400">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-600" />
-            <p className="font-bold leading-relaxed">{errorMsg}</p>
-          </div>
-        )}
+      {/* Step 1: Mobile Phone Number Form */}
+      {!isOtpSent ? (
+        <form onSubmit={handleSendOtp} className="w-full space-y-3.5">
+          <div>
+            <label className="block text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider mb-1.5">
+              Registered Mobile Number
+            </label>
 
-        {/* Step 1: Mobile Phone Number Form */}
-        {!isOtpSent ? (
-          <form onSubmit={handleSendOtp} className="w-full space-y-3.5">
-            <div>
-              <label className="block text-[11px] font-extrabold text-[#8C7A6B] uppercase tracking-wider mb-1.5">
-                Registered Mobile Number
-              </label>
-
-              <div className="relative flex items-center rounded-2xl border-2 border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3.5 py-2.5 focus-within:border-[#DE8626] focus-within:ring-2 focus-within:ring-[#DE8626]/20 transition-all shadow-inner">
-                <div className="flex items-center gap-1.5 pr-2.5 border-r border-[#E7E1DA] dark:border-[#2B3540] select-none text-xs font-black text-[#1E2930] dark:text-[#F3F4F6]">
-                  <span className="text-base leading-none">🇮🇳</span>
-                  <span>+91</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-[#667085]" />
-                </div>
-                <input
-                  type="tel"
-                  autoFocus
-                  value={mobile}
-                  onChange={handleMobileChange}
-                  placeholder="Enter 10-digit mobile"
-                  maxLength={10}
-                  className="w-full bg-transparent pl-3 text-base font-bold tracking-wider text-[#1E2930] dark:text-[#F3F4F6] outline-none placeholder:text-[#667085]/60"
-                />
+            <div className="relative flex items-center rounded-2xl border-2 border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-3.5 py-2.5 focus-within:border-[#E87916] focus-within:ring-2 focus-within:ring-[#E87916]/20 transition-all shadow-xs">
+              <div className="flex items-center gap-1.5 pr-2.5 border-r border-[#E8E5DF] dark:border-[#26323E] select-none text-xs font-black text-[#172033] dark:text-[#F8FAFC]">
+                <span className="text-base leading-none">🇮🇳</span>
+                <span>+91</span>
+                <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" />
               </div>
-              <p className="mt-1 text-[11px] font-medium text-[#667085] dark:text-[#94A3B8]">
-                We will send an SMS verification code (OTP).
-              </p>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading || mobile.length !== 10}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#DE8626] via-[#D96B14] to-[#B7791F] py-3 text-sm font-black text-white shadow-lg shadow-[#DE8626]/30 hover:from-[#C4721C] hover:to-[#A86414] disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[0.99]"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Requesting OTP...</span>
-                </>
-              ) : (
-                <>
-                  <span>Continue with OTP</span>
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
-          </form>
-        ) : (
-          /* Step 2: 6-Digit OTP Verification Form */
-          <form onSubmit={handleVerifyOtp} className="w-full space-y-3.5">
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={handleBackToMobile}
-                className="flex items-center gap-1 text-xs font-bold text-[#DE8626] hover:underline"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Change mobile</span>
-              </button>
-              <span className="text-xs font-black text-[#1E2930] dark:text-[#F3F4F6]">
-                +91 {mobile}
-              </span>
-            </div>
-
-            {autoDetectedOtp && (
-              <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 dark:border-emerald-900/40 dark:bg-emerald-950/20 p-2.5 text-xs text-emerald-700 dark:text-emerald-400">
-                <Sparkles className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>
-                  Code detected: <strong>{autoDetectedOtp}</strong> • Auto-verifying...
-                </span>
-              </div>
-            )}
-
-            <div>
-              <label className="block text-[11px] font-extrabold text-[#8C7A6B] uppercase tracking-wider mb-1.5">
-                6-Digit Verification Code
-              </label>
-
               <input
-                ref={otpInputRef}
-                type="text"
+                type="tel"
                 autoFocus
-                value={otpCode}
-                onChange={handleOtpChange}
-                onPaste={handleOtpPaste}
-                placeholder="• • • • • •"
-                maxLength={6}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                className="w-full rounded-2xl border-2 border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-4 py-2.5 text-center text-xl font-black tracking-[0.6em] text-[#1E2930] dark:text-[#F3F4F6] outline-none focus:border-[#DE8626] focus:ring-2 focus:ring-[#DE8626]/20 transition-all placeholder:text-[#667085]/40 shadow-inner"
+                value={mobile}
+                onChange={handleMobileChange}
+                placeholder="Enter 10-digit mobile"
+                maxLength={10}
+                className="w-full bg-transparent pl-3 text-base font-bold tracking-wider text-[#172033] dark:text-[#F8FAFC] outline-none placeholder:text-[#64748B]/60 tabular-nums"
               />
             </div>
+            <p className="mt-1 text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+              We will send an SMS verification code (OTP).
+            </p>
+          </div>
 
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[#667085] dark:text-[#94A3B8]">
-                Resend in:{' '}
-                <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                  {formatTimer(resendTimer)}
-                </span>
-              </span>
-              <button
-                type="button"
-                disabled={!canResend || loading}
-                onClick={() => handleSendOtp()}
-                className="font-bold text-[#DE8626] hover:underline disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                Resend OTP
-              </button>
-            </div>
-
+          <button
+            type="submit"
+            disabled={loading || mobile.length !== 10}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] py-3 text-sm font-black text-white shadow-lg shadow-[#E87916]/30 hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[0.99]"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Requesting OTP...</span>
+              </>
+            ) : (
+              <>
+                <span>Continue with OTP</span>
+                <ArrowRight className="h-4 w-4" />
+              </>
+            )}
+          </button>
+        </form>
+      ) : (
+        /* Step 2: 6-Digit OTP Verification Form */
+        <form onSubmit={handleVerifyOtp} className="w-full space-y-3.5">
+          <div className="flex items-center justify-between">
             <button
-              type="submit"
-              disabled={loading || otpCode.length !== 6}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#DE8626] via-[#D96B14] to-[#B7791F] py-3 text-sm font-extrabold text-white shadow-lg shadow-[#DE8626]/30 hover:from-[#C4721C] hover:to-[#A86414] disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[0.99]"
+              type="button"
+              onClick={handleBackToMobile}
+              className="flex items-center gap-1 text-xs font-bold text-[#E87916] hover:underline"
             >
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Verifying Session...</span>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck className="h-4 w-4" />
-                  <span>Verify & Sign In</span>
-                </>
-              )}
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Change mobile</span>
             </button>
-          </form>
-        )}
+            <span className="text-xs font-black text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+              +91 {mobile}
+            </span>
+          </div>
 
-        {/* Security & Multi-Store Badge */}
-        <div className="mt-5 flex items-center justify-center gap-2 border-t border-[#E7E1DA] dark:border-[#2B3540] pt-3 text-[10px] font-bold text-[#667085] dark:text-[#94A3B8]">
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-          <span>Encrypted Session • Cloud Multi-Store Controller</span>
-        </div>
+          {autoDetectedOtp && (
+            <div className="flex items-center gap-2 rounded-2xl border border-[#CBEAD4] bg-[#EDF9F0] dark:border-emerald-900/40 dark:bg-emerald-950/20 p-2.5 text-xs text-[#087A50] dark:text-emerald-400">
+              <Sparkles className="h-4 w-4 shrink-0 text-[#087A50] dark:text-emerald-400" />
+              <span>
+                Code detected: <strong>{autoDetectedOtp}</strong> • Auto-verifying...
+              </span>
+            </div>
+          )}
 
-        {/* Legal links */}
-        <div className="mt-1.5 text-center text-[10px] text-[#8C7A6B] dark:text-[#94A3B8]">
-          <span>By signing in, you agree to Menza's </span>
-          <a
-            href="/terms"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-bold text-[#DE8626] hover:underline"
+          <div>
+            <label className="block text-[11px] font-extrabold text-[#64748B] uppercase tracking-wider mb-1.5">
+              6-Digit Verification Code
+            </label>
+
+            <input
+              ref={otpInputRef}
+              type="text"
+              autoFocus
+              value={otpCode}
+              onChange={handleOtpChange}
+              onPaste={handleOtpPaste}
+              placeholder="• • • • • •"
+              maxLength={6}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              className="w-full rounded-2xl border-2 border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-4 py-2.5 text-center text-xl font-black tracking-[0.6em] text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916] focus:ring-2 focus:ring-[#E87916]/20 transition-all placeholder:text-[#64748B]/40 shadow-xs"
+            />
+          </div>
+
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[#64748B] dark:text-[#94A3B8]">
+              Resend in:{' '}
+              <span className="font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                {formatTimer(resendTimer)}
+              </span>
+            </span>
+            <button
+              type="button"
+              disabled={!canResend || loading}
+              onClick={() => handleSendOtp()}
+              className="font-bold text-[#E87916] hover:underline disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Resend OTP
+            </button>
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading || otpCode.length !== 6}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] py-3 text-sm font-extrabold text-white shadow-lg shadow-[#E87916]/30 hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[0.99]"
           >
-            Terms
-          </a>
-          <span> and </span>
-          <a
-            href="/privacy"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-bold text-[#DE8626] hover:underline"
-          >
-            Privacy Policy
-          </a>
-        </div>
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Verifying Session...</span>
+              </>
+            ) : (
+              <>
+                <ShieldCheck className="h-4 w-4" />
+                <span>Verify & Sign In</span>
+              </>
+            )}
+          </button>
+        </form>
+      )}
+
+      {/* Security & Multi-Store Badge */}
+      <div className="mt-5 flex items-center justify-center gap-2 border-t border-[#E8E5DF] dark:border-[#26323E] pt-3 text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8] w-full">
+        <ShieldCheck className="h-3.5 w-3.5 text-[#087A50]" />
+        <span>Encrypted Session • Cloud Multi-Store Controller</span>
+      </div>
+
+      {/* Legal links */}
+      <div className="mt-1.5 text-center text-[10px] text-[#64748B] dark:text-[#94A3B8]">
+        <span>By signing in, you agree to Menza's </span>
+        <a
+          href="/terms"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-bold text-[#E87916] hover:underline"
+        >
+          Terms
+        </a>
+        <span> and </span>
+        <a
+          href="/privacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-bold text-[#E87916] hover:underline"
+        >
+          Privacy Policy
+        </a>
       </div>
 
       {/* Multi-Restaurant Selection Modal */}
       {restaurantSelectionModal && pendingAuthResponse && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-md rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/10 text-[#DE8626]">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
                 <Store className="h-6 w-6" />
               </div>
               <div>
-                <h3 className="text-base font-black text-[#1E2930] dark:text-[#F3F4F6]">
+                <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                   Select Active Outlet
                 </h3>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                   Choose which restaurant you want to operate today
                 </p>
               </div>
@@ -1032,22 +1007,22 @@ function LoginContent() {
                   <button
                     key={rest.restaurantId}
                     onClick={() => completeLogin(pendingAuthResponse, rest.restaurantId)}
-                    className="flex w-full items-center justify-between rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] p-3.5 text-left hover:border-[#DE8626] hover:bg-amber-500/5 transition-all group"
+                    className="flex w-full items-center justify-between rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] p-3.5 text-left hover:border-[#E87916] hover:bg-[#FFEBD6]/30 transition-all group"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <p className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6] truncate">
+                        <p className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC] truncate">
                           {rest.restaurantName}
                         </p>
-                        <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#DE8626]">
+                        <span className="rounded-md bg-[#FFEBD6] dark:bg-[#E87916]/20 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#E87916]">
                           {role}
                         </span>
                       </div>
-                      <p className="text-xs text-[#667085] dark:text-[#94A3B8] truncate mt-0.5">
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate mt-0.5">
                         {rest.address || rest.city || 'Central Store'}
                       </p>
                     </div>
-                    <ArrowRight className="h-4 w-4 text-[#DE8626] ml-2 shrink-0 group-hover:translate-x-1 transition-transform" />
+                    <ArrowRight className="h-4 w-4 text-[#E87916] ml-2 shrink-0 group-hover:translate-x-1 transition-transform" />
                   </button>
                 );
               })}
@@ -1055,22 +1030,16 @@ function LoginContent() {
           </div>
         </div>
       )}
-    </div>
+    </PosLoginShell>
   );
 }
 
 function LoginLoadingSkeleton() {
   return (
-    <div className="flex min-h-screen w-screen items-center justify-center bg-[#FAF7F2] dark:bg-[#111418] p-4">
-      <div className="fixed -top-40 -left-40 h-96 w-96 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-      <div className="fixed -bottom-40 -right-40 h-96 w-96 rounded-full bg-amber-600/10 blur-3xl pointer-events-none" />
-      <div className="relative w-full max-w-sm rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-8 shadow-2xl flex flex-col items-center">
-        <img
-          src="/brand/menza_logo_clean.png"
-          alt="Menza"
-          className="h-16 w-auto object-contain mb-3"
-        />
-        <div className="flex items-center gap-2 text-xs font-bold text-[#DE8626]">
+    <div className="flex min-h-screen w-screen flex-col items-center justify-center bg-[#063D30] p-4 text-white">
+      <div className="relative w-full max-w-sm rounded-3xl border border-white/15 bg-[#042D23]/90 p-8 shadow-2xl flex flex-col items-center">
+        <MenzaLogo variant="full" theme="dark" className="mb-4" />
+        <div className="flex items-center gap-2 text-xs font-bold text-[#F59E0B]">
           <Loader2 className="h-4 w-4 animate-spin" />
           <span>Starting Menza POS...</span>
         </div>

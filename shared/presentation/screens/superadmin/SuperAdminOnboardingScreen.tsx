@@ -39,7 +39,12 @@ import {
   CheckCircle2,
   Phone,
   FileText,
+  LocateFixed,
+  Bike,
 } from 'lucide-react-native';
+import * as Location from 'expo-location';
+import { parseCoordinatesFromInput, isValidCoordinates, formatCoordInput } from '../../../domain/utils/locationUtils';
+import { MapLocationPickerModal } from '../../components/MapLocationPickerModal';
 import { Colors } from '../../../core/theme/colors';
 import { Typography } from '../../../core/theme/typography';
 import { Spacing } from '../../../core/theme/spacing';
@@ -73,11 +78,33 @@ const roleRepository = new RoleRepositoryImpl(new RoleRemoteDataSource());
 
 const FULL_STATE_MASTER_LIST: StateMaster[] = [
   { stateCode: 'AP', stateDesc: 'Andhra Pradesh' },
+  { stateCode: 'AR', stateDesc: 'Arunachal Pradesh' },
+  { stateCode: 'AS', stateDesc: 'Assam' },
+  { stateCode: 'BR', stateDesc: 'Bihar' },
+  { stateCode: 'CG', stateDesc: 'Chhattisgarh' },
+  { stateCode: 'GA', stateDesc: 'Goa' },
+  { stateCode: 'GJ', stateDesc: 'Gujarat' },
+  { stateCode: 'HR', stateDesc: 'Haryana' },
+  { stateCode: 'HP', stateDesc: 'Himachal Pradesh' },
+  { stateCode: 'JH', stateDesc: 'Jharkhand' },
   { stateCode: 'KA', stateDesc: 'Karnataka' },
   { stateCode: 'KL', stateDesc: 'Kerala' },
+  { stateCode: 'MP', stateDesc: 'Madhya Pradesh' },
   { stateCode: 'MH', stateDesc: 'Maharashtra' },
+  { stateCode: 'MN', stateDesc: 'Manipur' },
+  { stateCode: 'ML', stateDesc: 'Meghalaya' },
+  { stateCode: 'MZ', stateDesc: 'Mizoram' },
+  { stateCode: 'NL', stateDesc: 'Nagaland' },
+  { stateCode: 'OD', stateDesc: 'Odisha' },
+  { stateCode: 'PB', stateDesc: 'Punjab' },
+  { stateCode: 'RJ', stateDesc: 'Rajasthan' },
+  { stateCode: 'SK', stateDesc: 'Sikkim' },
   { stateCode: 'TN', stateDesc: 'Tamil Nadu' },
   { stateCode: 'TG', stateDesc: 'Telangana' },
+  { stateCode: 'TR', stateDesc: 'Tripura' },
+  { stateCode: 'UP', stateDesc: 'Uttar Pradesh' },
+  { stateCode: 'UK', stateDesc: 'Uttarakhand' },
+  { stateCode: 'WB', stateDesc: 'West Bengal' },
   { stateCode: 'DL', stateDesc: 'Delhi' },
 ];
 
@@ -101,14 +128,31 @@ export const SuperAdminOnboardingScreen: React.FC<SuperAdminOnboardingScreenProp
     restaurantName: '',
     address: '',
     city: '',
-    state: '',
+    state: 'KA',
     contactNumber: '',
     gstNumber: '',
     imageUrl: '',
     logoUrl: '',
     ownerName: '',
     ownerMobile: '',
+    latitude: undefined,
+    longitude: undefined,
+    dietaryType: 'BOTH',
+    cuisines: '',
+    isDeliveryEnabled: false,
+    deliveryRadiusKm: 5,
+    deliveryFee: 30,
+    minDeliveryOrderAmount: 0,
+    avgPrepTimeMinutes: 25,
   });
+
+  const [latInput, setLatInput] = useState('');
+  const [lngInput, setLngInput] = useState('');
+  const [mapLinkInput, setMapLinkInput] = useState('');
+  const [detectingGps, setDetectingGps] = useState(false);
+  const [mapPickerVisible, setMapPickerVisible] = useState(false);
+  const [deliveryRadiusInput, setDeliveryRadiusInput] = useState('5');
+  const [deliveryFeeInput, setDeliveryFeeInput] = useState('30');
 
   const [createdRestaurantId, setCreatedRestaurantId] = useState<number | null>(null);
   const [createdUserId, setCreatedUserId] = useState<number | null>(null);
@@ -188,14 +232,23 @@ export const SuperAdminOnboardingScreen: React.FC<SuperAdminOnboardingScreenProp
         const stateList = await masterDataRepository.getStates();
         if (stateList && stateList.length > 0) {
           setStates(stateList);
-          setForm((prev) => ({ ...prev, state: prev.state ? getSelectedStateFullName(prev.state) : stateList[0].stateDesc }));
+          setForm((prev) => ({
+            ...prev,
+            state: prev.state || stateList[0].stateCode,
+          }));
         } else {
           setStates(FULL_STATE_MASTER_LIST);
-          setForm((prev) => ({ ...prev, state: prev.state ? getSelectedStateFullName(prev.state) : FULL_STATE_MASTER_LIST[0].stateDesc }));
+          setForm((prev) => ({
+            ...prev,
+            state: prev.state || 'KA',
+          }));
         }
       } catch (err) {
         setStates(FULL_STATE_MASTER_LIST);
-        setForm((prev) => ({ ...prev, state: prev.state ? getSelectedStateFullName(prev.state) : FULL_STATE_MASTER_LIST[0].stateDesc }));
+        setForm((prev) => ({
+          ...prev,
+          state: prev.state || 'KA',
+        }));
       }
 
       try {
@@ -256,15 +309,75 @@ export const SuperAdminOnboardingScreen: React.FC<SuperAdminOnboardingScreenProp
     }
   };
 
+  const handleDetectGpsLocation = async () => {
+    try {
+      setDetectingGps(true);
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          'Location Permission Required',
+          'Please allow location access to auto-detect restaurant latitude and longitude, or paste a Google Maps link manually.'
+        );
+        return;
+      }
+
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const lat = Number(pos.coords.latitude.toFixed(6));
+      const lng = Number(pos.coords.longitude.toFixed(6));
+      setLatInput(formatCoordInput(lat));
+      setLngInput(formatCoordInput(lng));
+      setForm((prev) => ({ ...prev, latitude: lat, longitude: lng }));
+    } catch (err: any) {
+      Alert.alert('GPS Error', err?.message || 'Unable to detect device GPS location. Enter coordinates manually.');
+    } finally {
+      setDetectingGps(false);
+    }
+  };
+
+  const handleApplyMapLink = (rawText: string) => {
+    setMapLinkInput(rawText);
+    const parsed = parseCoordinatesFromInput(rawText);
+    if (parsed) {
+      setLatInput(formatCoordInput(parsed.latitude));
+      setLngInput(formatCoordInput(parsed.longitude));
+      setForm((prev) => ({ ...prev, latitude: parsed.latitude, longitude: parsed.longitude }));
+    }
+  };
+
   const handleProceedToStep2 = async () => {
     const resName = form.restaurantName.trim();
     if (!resName) {
       Alert.alert('Validation Error', 'Please enter Restaurant Name.');
       return;
     }
+
+    const parsedLat = latInput.trim() ? Number(latInput.trim()) : undefined;
+    const parsedLng = lngInput.trim() ? Number(lngInput.trim()) : undefined;
+    if ((latInput.trim() || lngInput.trim()) && !isValidCoordinates(parsedLat, parsedLng)) {
+      Alert.alert('Invalid GPS Coordinates', 'Please enter valid non-zero Latitude (-90..90) and Longitude (-180..180), or clear both fields.');
+      return;
+    }
+
+    if (form.isDeliveryEnabled && !isValidCoordinates(parsedLat, parsedLng)) {
+      Alert.alert('Coordinates Required', 'Please capture GPS coordinates or enter Latitude & Longitude before enabling Home Delivery.');
+      return;
+    }
+
+    const radiusKm = Math.min(50, Math.max(0.5, Number(deliveryRadiusInput) || 5));
+    const deliveryFee = Math.max(0, Number(deliveryFeeInput) || 0);
+
     try {
       setSubmitting(true);
-      const result = await superAdminRepository.onboardRestaurant(form);
+      const payload: OnboardRestaurantRequest = {
+        ...form,
+        latitude: parsedLat,
+        longitude: parsedLng,
+        deliveryRadiusKm: radiusKm,
+        deliveryFee,
+      };
+      const result = await superAdminRepository.onboardRestaurant(payload);
       const restId = result.restaurantId;
 
       if (restId && restId > 0) {
@@ -586,6 +699,181 @@ export const SuperAdminOnboardingScreen: React.FC<SuperAdminOnboardingScreenProp
                         <Text style={styles.uploadPlaceholderText}>Upload Store Logo</Text>
                       </TouchableOpacity>
                     )}
+
+                    {/* Store Geo-Location & Delivery Discovery Profile */}
+                    <View style={styles.geoSectionCard}>
+                      <View style={styles.geoSectionHeader}>
+                        <View style={styles.geoTitleRow}>
+                          <MapPin size={16} color="#DE8626" />
+                          <Text style={styles.geoSectionTitle}>Store GPS Location & Discovery</Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            style={styles.mapPickBtn}
+                            onPress={() => setMapPickerVisible(true)}
+                          >
+                            <MapPin size={13} color="#DE8626" />
+                            <Text style={styles.mapPickBtnText}>Pick on Map</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            style={styles.gpsDetectBtn}
+                            onPress={handleDetectGpsLocation}
+                            disabled={detectingGps}
+                          >
+                            {detectingGps ? (
+                              <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                              <>
+                                <LocateFixed size={13} color="#FFFFFF" />
+                                <Text style={styles.gpsDetectBtnText}>Detect GPS</Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+
+                      <Text style={styles.geoHelperText}>
+                        Used for Near By restaurant ranking & home delivery radius calculation (zero paid Maps API cost).
+                      </Text>
+
+                      <Text style={styles.label}>PASTE GOOGLE MAPS LINK OR COORDS (OPTIONAL)</Text>
+                      <TextInput
+                        style={styles.input}
+                        placeholder="e.g. https://maps.google.com/?q=12.9716,77.5946"
+                        placeholderTextColor="#9CA3AF"
+                        autoCapitalize="none"
+                        value={mapLinkInput}
+                        onChangeText={handleApplyMapLink}
+                      />
+
+                      <View style={styles.rowGrid}>
+                        <View style={styles.cityCol}>
+                          <Text style={styles.label}>LATITUDE</Text>
+                          <TextInput
+                            style={styles.input}
+                            placeholder="12.971600"
+                            placeholderTextColor="#9CA3AF"
+                            keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+                            value={latInput}
+                            onChangeText={(txt) => {
+                              setLatInput(txt);
+                              const num = Number(txt);
+                              setForm((prev) => ({
+                                ...prev,
+                                latitude: txt.trim() && Number.isFinite(num) ? num : undefined,
+                              }));
+                            }}
+                          />
+                        </View>
+                        <View style={styles.cityCol}>
+                          <Text style={styles.label}>LONGITUDE</Text>
+                          <TextInput
+                            style={styles.input}
+                            placeholder="77.594600"
+                            placeholderTextColor="#9CA3AF"
+                            keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+                            value={lngInput}
+                            onChangeText={(txt) => {
+                              setLngInput(txt);
+                              const num = Number(txt);
+                              setForm((prev) => ({
+                                ...prev,
+                                longitude: txt.trim() && Number.isFinite(num) ? num : undefined,
+                              }));
+                            }}
+                          />
+                        </View>
+                      </View>
+
+                      <Text style={styles.label}>DIETARY CLASSIFICATION</Text>
+                      <View style={styles.pillSelectorRow}>
+                        {[
+                          { key: 'BOTH', label: 'Veg & Non-Veg' },
+                          { key: 'PURE_VEG', label: 'Pure Veg' },
+                          { key: 'NON_VEG', label: 'Non-Veg' },
+                        ].map((opt) => {
+                          const active = (form.dietaryType || 'BOTH') === opt.key;
+                          return (
+                            <TouchableOpacity
+                              key={opt.key}
+                              activeOpacity={0.8}
+                              style={[styles.pillChoice, active && styles.pillChoiceActive]}
+                              onPress={() => setForm((prev) => ({ ...prev, dietaryType: opt.key }))}
+                            >
+                              <Text style={[styles.pillChoiceText, active && styles.pillChoiceTextActive]}>
+                                {opt.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+
+                      <Text style={styles.label}>CUISINES (COMMA SEPARATED)</Text>
+                      <TextInput
+                        style={styles.input}
+                        placeholder="e.g. North Indian, Biryani, Chinese"
+                        placeholderTextColor="#9CA3AF"
+                        value={form.cuisines || ''}
+                        onChangeText={(txt) => setForm((prev) => ({ ...prev, cuisines: txt }))}
+                      />
+
+                      <View style={styles.deliveryToggleRow}>
+                        <View style={{ flex: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Bike size={15} color="#DE8626" />
+                            <Text style={styles.deliveryToggleTitle}>Enable Home Delivery</Text>
+                          </View>
+                          <Text style={styles.geoHelperText}>
+                            Requires valid restaurant GPS coordinates above.
+                          </Text>
+                        </View>
+                        <Switch
+                          value={Boolean(form.isDeliveryEnabled)}
+                          onValueChange={(val) => {
+                            if (val) {
+                              const lat = latInput.trim() ? Number(latInput.trim()) : form.latitude;
+                              const lng = lngInput.trim() ? Number(lngInput.trim()) : form.longitude;
+                              if (!isValidCoordinates(lat, lng)) {
+                                Alert.alert('GPS Needed First', 'Tap Detect GPS or enter Latitude & Longitude before enabling Home Delivery.');
+                                return;
+                              }
+                            }
+                            setForm((prev) => ({ ...prev, isDeliveryEnabled: val }));
+                          }}
+                          trackColor={{ false: '#E5E7EB', true: '#FED7AA' }}
+                          thumbColor={form.isDeliveryEnabled ? '#DE8626' : '#9CA3AF'}
+                        />
+                      </View>
+
+                      {form.isDeliveryEnabled && (
+                        <View style={styles.rowGrid}>
+                          <View style={styles.cityCol}>
+                            <Text style={styles.label}>RADIUS (KM)</Text>
+                            <TextInput
+                              style={styles.input}
+                              placeholder="5"
+                              placeholderTextColor="#9CA3AF"
+                              keyboardType="numeric"
+                              value={deliveryRadiusInput}
+                              onChangeText={setDeliveryRadiusInput}
+                            />
+                          </View>
+                          <View style={styles.cityCol}>
+                            <Text style={styles.label}>DELIVERY FEE (₹)</Text>
+                            <TextInput
+                              style={styles.input}
+                              placeholder="30"
+                              placeholderTextColor="#9CA3AF"
+                              keyboardType="numeric"
+                              value={deliveryFeeInput}
+                              onChangeText={setDeliveryFeeInput}
+                            />
+                          </View>
+                        </View>
+                      )}
+                    </View>
 
                     <TouchableOpacity
                       activeOpacity={0.88}
@@ -944,7 +1232,7 @@ export const SuperAdminOnboardingScreen: React.FC<SuperAdminOnboardingScreenProp
                         activeOpacity={0.7}
                         style={[styles.stateOptionCard, isSelected && styles.stateOptionCardSelected]}
                         onPress={() => {
-                          setForm({ ...form, state: st.stateDesc });
+                          setForm({ ...form, state: st.stateCode });
                           setStateModalVisible(false);
                         }}
                       >
@@ -978,6 +1266,24 @@ export const SuperAdminOnboardingScreen: React.FC<SuperAdminOnboardingScreenProp
           </Modal>
 
           {/* Store Onboarded Success Modal */}
+          <MapLocationPickerModal
+            visible={mapPickerVisible}
+            onClose={() => setMapPickerVisible(false)}
+            initialLatitude={latInput.trim() ? Number(latInput.trim()) : null}
+            initialLongitude={lngInput.trim() ? Number(lngInput.trim()) : null}
+            addressHint={[form.address, form.city, form.state].filter(Boolean).join(', ')}
+            onConfirm={({ latitude, longitude, resolvedAddress }) => {
+              setLatInput(formatCoordInput(latitude));
+              setLngInput(formatCoordInput(longitude));
+              setForm((prev) => ({
+                ...prev,
+                latitude,
+                longitude,
+                address: prev.address?.trim() ? prev.address : resolvedAddress?.address || prev.address,
+                city: prev.city?.trim() ? prev.city : resolvedAddress?.city || prev.city,
+              }));
+            }}
+          />
           <Modal visible={successModalVisible} transparent animationType="fade">
             <View style={styles.modalOverlay}>
               <View style={styles.successModalCard}>
@@ -1805,5 +2111,109 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     letterSpacing: 1.5,
+  },
+  geoSectionCard: {
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  geoSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 4,
+  },
+  geoTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  geoSectionTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#1F2937',
+  },
+  gpsDetectBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#DE8626',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  mapPickBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DE8626',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  mapPickBtnText: {
+    color: '#D96B14',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  gpsDetectBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  geoHelperText: {
+    fontSize: 11,
+    color: '#78716C',
+    marginBottom: 10,
+  },
+  pillSelectorRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 10,
+  },
+  pillChoice: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E7E1DA',
+    alignItems: 'center',
+  },
+  pillChoiceActive: {
+    backgroundColor: '#FFF7ED',
+    borderColor: '#DE8626',
+  },
+  pillChoiceText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#6B7280',
+  },
+  pillChoiceTextActive: {
+    color: '#C2410C',
+    fontWeight: '800',
+  },
+  deliveryToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#FDE68A',
+    gap: 10,
+  },
+  deliveryToggleTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1F2937',
   },
 });

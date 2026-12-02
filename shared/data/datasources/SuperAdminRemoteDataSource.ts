@@ -51,14 +51,6 @@ export class SuperAdminRemoteDataSource {
       stateCode = match ? match.code : stateCode.substring(0, 10);
     }
 
-    const loggedUser = useAuthStore.getState().user as any;
-    const isSalesPerson = Array.isArray(loggedUser?.roles) && loggedUser.roles.some((r: string) =>
-      String(r).toLowerCase().includes('sales')
-    );
-    const resolvedSalesPersonId =
-      (request as any)?.salesPersonId ||
-      (isSalesPerson ? (loggedUser?.salesPersonId || loggedUser?.id || loggedUser?.userId) : undefined);
-
     const restResponse = await apiClient.post('/RestaurantConfig/RestaurantConfig', {
       restaurantName: resName,
       address,
@@ -66,7 +58,19 @@ export class SuperAdminRemoteDataSource {
       state: stateCode,
       imageUrl: request.imageUrl || '',
       logoUrl: request.logoUrl || '',
-      ...(resolvedSalesPersonId ? { salesPersonId: Number(resolvedSalesPersonId) } : {}),
+      contactNumber: request.contactNumber || '',
+      email: request.email || '',
+      gstNumber: request.gstNumber || '',
+      ...(typeof request.latitude === 'number' && Number.isFinite(request.latitude) ? { latitude: request.latitude } : {}),
+      ...(typeof request.longitude === 'number' && Number.isFinite(request.longitude) ? { longitude: request.longitude } : {}),
+      ...(request.dietaryType ? { dietaryType: request.dietaryType } : {}),
+      ...(request.cuisines ? { cuisines: request.cuisines } : {}),
+      ...(typeof request.isDeliveryEnabled === 'boolean' ? { isDeliveryEnabled: request.isDeliveryEnabled } : {}),
+      ...(typeof request.deliveryRadiusKm === 'number' ? { deliveryRadiusKm: request.deliveryRadiusKm } : {}),
+      ...(typeof request.deliveryFee === 'number' ? { deliveryFee: request.deliveryFee } : {}),
+      ...(typeof request.freeDeliveryAbove === 'number' ? { freeDeliveryAbove: request.freeDeliveryAbove } : {}),
+      ...(typeof request.minDeliveryOrderAmount === 'number' ? { minDeliveryOrderAmount: request.minDeliveryOrderAmount } : {}),
+      ...(typeof request.avgPrepTimeMinutes === 'number' ? { avgPrepTimeMinutes: request.avgPrepTimeMinutes } : {}),
     });
 
     let restaurantId = restResponse.data?.id || restResponse.data?.Id || restResponse.data?.restaurantId || 0;

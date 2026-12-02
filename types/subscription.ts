@@ -23,7 +23,12 @@ export interface SubscriptionPlan {
   durationInDays?: number;
   durationDays?: number;
   billingCycle?: 'MONTHLY' | 'QUARTERLY' | 'HALFYEARLY' | 'ANNUALLY' | 'ANNUAL' | string;
+  subscriptionType?: 'FREE_TRIAL' | 'TRIAL' | 'STANDARD' | 'STARTER' | 'PRO' | 'PREMIUM' | 'ENTERPRISE' | string;
   description: string;
+  isTrial?: boolean;
+  isOneTimePerRestaurant?: boolean;
+  isAlreadyClaimed?: boolean;
+  canSelect?: boolean;
   commissionType?: 'PERCENTAGE' | 'FLAT_PER_ORDER' | 'HYBRID' | 'FEATURE_DRIVEN' | string;
   baseCommissionPercentage?: number;
   baseFlatCommissionPerOrder?: number;

@@ -10,4 +10,14 @@ export interface OnboardRestaurantRequest {
   logoUrl?: string;
   ownerName: string;
   ownerMobile: string;
+  latitude?: number;
+  longitude?: number;
+  dietaryType?: 'PURE_VEG' | 'NON_VEG' | 'BOTH' | string;
+  cuisines?: string;
+  isDeliveryEnabled?: boolean;
+  deliveryRadiusKm?: number;
+  deliveryFee?: number;
+  freeDeliveryAbove?: number;
+  minDeliveryOrderAmount?: number;
+  avgPrepTimeMinutes?: number;
 }

@@ -30,6 +30,30 @@ export const CANONICAL_FEATURES: CanonicalFeature[] = [
     aliases: ['istableorderingenabled', 'istableorder', 'allowtableordering', 'tableconfiguration', 'dynamictableqr'],
   },
   {
+    key: 'IsReservationEnabled',
+    label: 'Advance Table Bookings & Reservations',
+    shortLabel: 'Advance Bookings',
+    category: 'Dine-In & Tables',
+    description: 'Advance table reservations, slot policies, blackout dates, and deposit rules.',
+    iconName: 'Calendar',
+    aliases: [
+      'isreservationenabled',
+      'isadvancereservationenabled',
+      'advancereservation',
+      'isadvancebookingenabled',
+      'advancebooking',
+      'advancebookings',
+      'allowadvancebooking',
+      'istablebookingenabled',
+      'tablebooking',
+      'allowtablebooking',
+      'allowreservation',
+      'allowreservations',
+      'reservation',
+      'reservations',
+    ],
+  },
+  {
     key: 'IsKdsEnabled',
     label: 'Live Kitchen Display System (KDS)',
     shortLabel: 'Live KDS',
@@ -177,6 +201,8 @@ export const getSubscriptionFeatureList = (sub: UserSubscriptionStatus | null): 
       const k = feat.key.toLowerCase();
       if (k.includes('inventory') && (sub.isInventory !== undefined || sub.isInventoryEnabled !== undefined)) {
         enabled = Boolean(sub.isInventory || sub.isInventoryEnabled);
+      } else if (k.includes('reservation') || k.includes('advancebooking')) {
+        enabled = Boolean(sub.isReservationEnabled || sub.isAdvanceBookingEnabled);
       } else if (k.includes('table') && (sub.isTableOrder !== undefined || sub.allowTableOrdering !== undefined)) {
         enabled = Boolean(sub.isTableOrder || sub.allowTableOrdering);
       } else if (k.includes('kds') && ((sub as any).isKdsEnabled !== undefined || sub.isKdsAppEnabled !== undefined)) {
@@ -227,6 +253,8 @@ export const getPlanFeatureList = (plan: SubscriptionPlan): FormattedFeatureItem
       const k = feat.key.toLowerCase();
       if (k.includes('inventory') && (plan.isInventory !== undefined || plan.isInventoryEnabled !== undefined)) {
         enabled = Boolean(plan.isInventory || plan.isInventoryEnabled);
+      } else if (k.includes('reservation') || k.includes('advancebooking')) {
+        enabled = Boolean(plan.isReservationEnabled || plan.isAdvanceBookingEnabled);
       } else if (k.includes('table') && (plan.isTableOrder !== undefined || plan.allowTableOrdering !== undefined)) {
         enabled = Boolean(plan.isTableOrder || plan.allowTableOrdering);
       } else if (k.includes('kds') && (plan.allowKds !== undefined || plan.isKdsAppEnabled !== undefined)) {

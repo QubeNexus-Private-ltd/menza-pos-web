@@ -11,6 +11,8 @@ import {
 import { useNetworkStore } from './useNetworkStore';
 import { useAuthStore } from '../../presentation/state/useAuthStore';
 import { WalletEvents } from '../utils/walletEvents';
+import { OrderEvents } from '../utils/orderEvents';
+import { apiCacheManager } from '../network/apiClient';
 
 const orderRemoteDataSource = new OrderRemoteDataSource();
 const orderRepository = new OrderRepositoryImpl(orderRemoteDataSource);
@@ -98,6 +100,11 @@ export async function syncPendingOfflineOrders(restaurantId?: number): Promise<{
     // 5. IMMEDIATELY DELETE synced orders from SQLite outbox queue
     if (successfullySyncedIds.length > 0) {
       await deleteSyncedOfflineOrders(successfullySyncedIds);
+      apiCacheManager.invalidateOrderRelatedCaches();
+      OrderEvents.emit({
+        restaurantId: effectiveRestId,
+        type: 'OFFLINE_SYNCED',
+      });
     }
 
     // 6. Refresh remaining count

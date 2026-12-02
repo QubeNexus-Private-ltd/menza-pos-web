@@ -558,37 +558,35 @@ export default function OrdersPage() {
   return (
     <AuthGuard>
       <AppShell>
-        <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+        <div className="p-4 sm:p-6 space-y-5 max-w-[1440px] mx-auto">
           {/* Header & KPI Summary */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/10 text-[#DE8626]">
-                  <Receipt className="h-5 w-5" />
-                </div>
-                <div>
-                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
-                    Orders & Settlement Hub
-                  </h1>
-                  <p className="text-xs sm:text-sm text-[#667085] dark:text-[#94A3B8]">
-                    Real-time ticket stream, Menza Serve order bill settlement, and transaction history
-                  </p>
-                </div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
+                  Orders &amp; Settlement Hub
+                </h1>
+                <span className="rounded-full bg-[#FFEBD6] dark:bg-amber-500/15 px-3 py-0.5 text-[11px] font-bold text-[#D97706] dark:text-amber-300 uppercase tracking-wide">
+                  {liveOrders.length} Active
+                </span>
               </div>
+              <p className="mt-0.5 text-xs sm:text-sm text-[#64748B] dark:text-[#94A3B8]">
+                Real-time ticket stream, Menza Serve order bill settlement, and transaction history
+              </p>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-2.5">
               <button
                 onClick={loadOrders}
                 disabled={loading}
-                className="flex items-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] px-3.5 py-2 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-4 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] hover:text-[#E87916] transition-colors disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                 <span>Refresh</span>
               </button>
               <button
                 onClick={() => router.push('/pos')}
-                className="flex items-center gap-1.5 rounded-xl bg-[#DE8626] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#C4721C] transition-colors"
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D46200] px-4 text-xs font-bold text-white shadow-xs transition-all"
               >
                 <ShoppingBag className="h-4 w-4" />
                 <span>Open POS Terminal</span>
@@ -597,88 +595,88 @@ export default function OrdersPage() {
           </div>
 
           {/* Quick Metrics Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {/* KPI 1: Served & Ready for Bill */}
-            <div className="rounded-2xl border border-amber-300 dark:border-amber-500/30 bg-gradient-to-br from-amber-50 to-white dark:from-amber-950/20 dark:to-[#1B2127] p-4 sm:p-4.5 shadow-xs transition-all hover:shadow-sm">
+            <div className="rounded-2xl border border-[#FAD7B4] dark:border-amber-500/30 bg-[#FFFDF9] dark:from-amber-950/20 dark:to-[#161B22] p-4 sm:p-5 shadow-card">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
+                <span className="text-[11px] font-bold text-[#E87916] uppercase tracking-wider">
                   Served • Ready to Settle
                 </span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-500/20 text-[#DE8626]">
-                  <Receipt className="h-3.5 w-3.5" />
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFF3E6] text-[#E87916]">
+                  <Receipt className="h-4 w-4" />
                 </span>
               </div>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-xl sm:text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6]">
+                <span className="text-xl sm:text-2xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {servedAwaitingCount} Orders
                 </span>
-                <span className="text-xs sm:text-sm font-extrabold text-[#DE8626]">
+                <span className="text-xs sm:text-sm font-extrabold text-[#E87916] tabular-nums">
                   (₹{servedAwaitingAmount.toLocaleString('en-IN')})
                 </span>
               </div>
-              <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8] truncate">
+              <p className="mt-1 text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate">
                 Dishes served awaiting cashier payment
               </p>
             </div>
 
             {/* KPI 2: Live In-Progress Queue */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-4 sm:p-4.5 shadow-xs transition-all hover:shadow-sm">
+            <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-4 sm:p-5 shadow-card">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+                <span className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
                   Total Active Queue
                 </span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600">
-                  <Clock className="h-3.5 w-3.5" />
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFF3E6] text-[#E87916]">
+                  <Clock className="h-4 w-4" />
                 </span>
               </div>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-xl sm:text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6]">
+                <span className="text-xl sm:text-2xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {liveOrders.length}
                 </span>
-                <span className="text-xs text-[#667085]">tickets running</span>
+                <span className="text-xs text-[#64748B]">tickets running</span>
               </div>
-              <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8] truncate">
-                Kitchen, takeaway & dine-in orders open
+              <p className="mt-1 text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate">
+                Kitchen, takeaway &amp; dine-in orders open
               </p>
             </div>
 
             {/* KPI 3: Settled Today */}
-            <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-4 sm:p-4.5 shadow-xs transition-all hover:shadow-sm">
+            <div className="rounded-2xl border border-[#CBEAD4] dark:border-emerald-500/30 bg-[#EDF9F0] dark:bg-emerald-950/20 p-4 sm:p-5 shadow-card">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+                <span className="text-[11px] font-bold text-[#087A50] dark:text-emerald-400 uppercase tracking-wider">
                   Settled Today
                 </span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#16A34A]/15 text-[#16A34A]">
+                  <CheckCircle2 className="h-4 w-4" />
                 </span>
               </div>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-xl sm:text-2xl font-black text-[#1E2930] dark:text-[#F3F4F6]">
+                <span className="text-xl sm:text-2xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   ₹{totalSettledTodayAmount.toLocaleString('en-IN')}
                 </span>
-                <span className="text-xs text-emerald-600 font-bold">
+                <span className="text-xs text-[#087A50] dark:text-emerald-400 font-bold tabular-nums">
                   ({historyOrders.filter((o) => isOrderSettled(o)).length} bills)
                 </span>
               </div>
-              <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8] truncate">
+              <p className="mt-1 text-[11px] text-[#087A50]/80 dark:text-emerald-300/80 truncate">
                 Completed payments collected today
               </p>
             </div>
           </div>
 
           {/* Tab Navigation */}
-          <div className="flex border-b border-[#E7E1DA] dark:border-[#2B3540] gap-4 overflow-x-auto scrollbar-none">
+          <div className="flex border-b border-[#E8E5DF] dark:border-[#26323E] gap-5 overflow-x-auto scrollbar-none">
             <button
               onClick={() => setActiveTab('LIVE')}
               className={`shrink-0 flex items-center gap-2 border-b-2 py-3 px-1 text-sm font-bold transition-colors ${
                 activeTab === 'LIVE'
-                  ? 'border-[#DE8626] text-[#DE8626]'
-                  : 'border-transparent text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                  ? 'border-[#E87916] text-[#E87916]'
+                  : 'border-transparent text-[#64748B] hover:text-[#172033] dark:hover:text-white'
               }`}
             >
               <Clock className="h-4 w-4" />
-              <span>Live & Served Orders</span>
-              <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs text-[#DE8626] font-bold">
+              <span>Live &amp; Served Orders</span>
+              <span className="rounded-full bg-[#FFEBD6] px-2 py-0.5 text-xs text-[#E87916] font-bold tabular-nums">
                 {liveOrders.length}
               </span>
             </button>
@@ -687,13 +685,13 @@ export default function OrdersPage() {
               onClick={() => setActiveTab('HISTORY')}
               className={`shrink-0 flex items-center gap-2 border-b-2 py-3 px-1 text-sm font-bold transition-colors ${
                 activeTab === 'HISTORY'
-                  ? 'border-[#DE8626] text-[#DE8626]'
-                  : 'border-transparent text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                  ? 'border-[#E87916] text-[#E87916]'
+                  : 'border-transparent text-[#64748B] hover:text-[#172033] dark:hover:text-white'
               }`}
             >
               <HistoryIcon className="h-4 w-4" />
-              <span>Order History & Settled Bills</span>
-              <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-600 font-bold">
+              <span>Order History &amp; Settled Bills</span>
+              <span className="rounded-full bg-[#EBF9EE] px-2 py-0.5 text-xs text-[#087A50] font-bold tabular-nums">
                 {historyOrders.length}
               </span>
             </button>
@@ -706,18 +704,18 @@ export default function OrdersPage() {
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                 {/* Search */}
                 <div className="relative flex-1 max-w-md">
-                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#667085]" />
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#E87916]" />
                   <input
                     type="text"
                     value={liveSearchQuery}
                     onChange={(e) => setLiveSearchQuery(e.target.value)}
                     placeholder="Search Order ID, Table #, Phone, Dish..."
-                    className="w-full rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] pl-10 pr-4 py-2.5 text-xs text-[#1E2930] dark:text-[#F3F4F6] placeholder-[#667085] focus:border-[#DE8626] focus:outline-none"
+                    className="h-10 w-full rounded-full border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] pl-10 pr-4 text-xs text-[#172033] dark:text-[#F8FAFC] placeholder-[#64748B] focus:border-[#E87916] focus:outline-none shadow-2xs"
                   />
                   {liveSearchQuery && (
                     <button
                       onClick={() => setLiveSearchQuery('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#667085]"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#64748B]"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -737,12 +735,12 @@ export default function OrdersPage() {
                     <button
                       key={filter.id}
                       onClick={() => setLiveStatusFilter(filter.id)}
-                      className={`rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors shrink-0 ${
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-colors shrink-0 ${
                         liveStatusFilter === filter.id
                           ? filter.highlight
-                            ? 'bg-amber-500 text-white shadow-xs'
-                            : 'bg-[#1E2930] dark:bg-[#F3F4F6] text-white dark:text-[#1E2930]'
-                          : 'border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] text-[#667085] hover:bg-black/5 dark:hover:bg-white/5'
+                            ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
+                            : 'bg-gradient-to-r from-[#087A50] to-[#063D30] text-white'
+                          : 'border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#64748B] hover:border-[#E87916] hover:text-[#172033]'
                       }`}
                     >
                       {filter.label}
@@ -753,16 +751,16 @@ export default function OrdersPage() {
 
               {/* Notice when Served orders exist */}
               {servedAwaitingCount > 0 && liveStatusFilter !== 'SERVED' && (
-                <div className="flex items-center justify-between rounded-2xl border border-amber-400/80 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200">
+                <div className="flex items-center justify-between rounded-2xl border border-[#F5B77E] bg-[#FFF9F2] dark:bg-amber-950/20 px-4 py-3 text-xs text-[#92400E] dark:text-amber-200">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-[#DE8626]" />
+                    <Sparkles className="h-4 w-4 text-[#E87916]" />
                     <span>
                       <strong>{servedAwaitingCount} orders</strong> are marked <strong>SERVED</strong> by Menza Serve waitstaff and are waiting for bill settlement!
                     </span>
                   </div>
                   <button
                     onClick={() => setLiveStatusFilter('SERVED')}
-                    className="font-bold underline text-[#DE8626] hover:text-[#C4721C]"
+                    className="font-bold underline text-[#E87916] hover:text-[#C4721C] shrink-0"
                   >
                     View Served Orders
                   </button>
@@ -771,15 +769,15 @@ export default function OrdersPage() {
 
               {/* Live Orders List */}
               {loading && liveOrders.length === 0 ? (
-                <div className="rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] overflow-hidden">
+                <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] overflow-hidden shadow-card">
                   <OrdersTableSkeleton rows={6} />
                 </div>
               ) : filteredLiveOrders.length === 0 ? (
-                <div className="rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-16 text-center text-xs text-[#667085]">
+                <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-16 text-center text-xs text-[#64748B] shadow-card">
                   No active orders match your search or filter criteria.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                   {filteredLiveOrders.map((order) => {
                     const isServed = order.status?.toUpperCase() === 'SERVED';
                     const items = Array.isArray(order.items) ? order.items : [];
@@ -787,21 +785,21 @@ export default function OrdersPage() {
                     return (
                       <div
                         key={order.id}
-                        className={`flex flex-col justify-between rounded-3xl border p-5 shadow-xs transition-all ${
+                        className={`flex flex-col justify-between rounded-2xl border p-5 shadow-card transition-all ${
                           isServed
-                            ? 'border-emerald-400 bg-gradient-to-br from-emerald-500/5 to-white dark:to-[#1B2127] ring-1 ring-emerald-500/20 shadow-md'
-                            : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127]'
+                            ? 'border-[#CBEAD4] dark:border-emerald-500/35 bg-[#EDF9F0] dark:bg-emerald-950/20'
+                            : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22]'
                         }`}
                       >
                         {/* Top: Order ID, Table, Status */}
                         <div>
                           <div className="flex items-center justify-between mb-2">
                             <div className="flex items-center gap-2">
-                              <span className="font-extrabold text-base text-[#1E2930] dark:text-[#F3F4F6]">
+                              <span className="font-extrabold text-base text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                                 #{order.id}
                               </span>
                               {order.orderNumber && order.orderNumber !== String(order.id) && (
-                                <span className="text-[10px] text-[#667085] bg-black/5 dark:bg-white/5 px-2 py-0.5 rounded-md">
+                                <span className="text-[10px] text-[#64748B] bg-[#F8F7F4] dark:bg-white/5 border border-[#E8E5DF] dark:border-white/10 px-2 py-0.5 rounded-md">
                                   {order.orderNumber}
                                 </span>
                               )}
@@ -812,17 +810,17 @@ export default function OrdersPage() {
                               const badge = getOrderStatusBadge(order.status);
                               return (
                                 <span
-                                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1.5 ${
+                                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${
                                     isServed
-                                      ? 'bg-emerald-600 text-white animate-pulse'
+                                      ? 'bg-[#16A34A] text-white'
                                       : isPlaced
-                                      ? 'bg-amber-500/15 text-[#DE8626] border border-amber-500/40 animate-pulse'
+                                      ? 'bg-[#FFEBD6] text-[#E87916] border border-[#FAD7B4]'
                                       : order.status === 'READY'
                                       ? 'bg-blue-600 text-white'
-                                      : 'bg-amber-500/15 text-[#DE8626] border border-amber-500/30'
+                                      : 'bg-[#FFF5EB] text-[#E87916] border border-[#FAD7B4]'
                                   }`}
                                 >
-                                  <span className={`inline-block h-1.5 w-1.5 rounded-full ${isPlaced ? 'bg-[#DE8626] animate-ping' : badge.dotClass}`} />
+                                  <span className={`inline-block h-1.5 w-1.5 rounded-full ${isPlaced ? 'bg-[#E87916] animate-ping' : badge.dotClass}`} />
                                   {isServed ? 'Served • Ready for Bill' : isPlaced ? 'Placed • Pending Confirm' : badge.label}
                                 </span>
                               );
@@ -830,9 +828,9 @@ export default function OrdersPage() {
                           </div>
 
                           {/* Table / Customer Details */}
-                          <div className="flex items-center gap-3 text-xs text-[#667085] dark:text-[#94A3B8] mb-3">
-                            <span className="flex items-center gap-1 font-semibold text-[#1E2930] dark:text-[#F3F4F6]">
-                              <TableIcon className="h-3.5 w-3.5 text-[#DE8626]" />
+                          <div className="flex items-center gap-2.5 text-xs text-[#64748B] dark:text-[#94A3B8] mb-3 flex-wrap">
+                            <span className="flex items-center gap-1 font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                              <TableIcon className="h-3.5 w-3.5 text-[#E87916]" />
                               <span>{order.tableName || order.orderTypeName || 'Counter'}</span>
                             </span>
                             <span>•</span>
@@ -840,29 +838,29 @@ export default function OrdersPage() {
                             {order.mobileNumber && (
                               <>
                                 <span>•</span>
-                                <span>{order.mobileNumber}</span>
+                                <span className="tabular-nums">{order.mobileNumber}</span>
                               </>
                             )}
                           </div>
 
                           {/* Items Summary Preview */}
-                          <div className="rounded-2xl bg-[#FAF7F2] dark:bg-[#151A20] p-3 space-y-1.5 mb-4">
-                            <div className="flex items-center justify-between text-[11px] font-bold text-[#667085] pb-1 border-b border-[#E7E1DA]/60 dark:border-[#2B3540]/60">
+                          <div className="rounded-xl bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF]/70 dark:border-[#26323E] p-3 space-y-1.5 mb-4">
+                            <div className="flex items-center justify-between text-[11px] font-bold text-[#64748B] pb-1 border-b border-[#E8E5DF] dark:border-[#26323E]">
                               <span>Items ({items.length})</span>
                               <span>Qty</span>
                             </div>
                             {items.slice(0, 3).map((item, idx) => (
                               <div key={idx} className="flex items-start justify-between gap-2 text-xs">
-                                <span className="text-[#1E2930] dark:text-[#F3F4F6] break-words flex-1 min-w-0">
+                                <span className="text-[#172033] dark:text-[#F8FAFC] break-words flex-1 min-w-0">
                                   {item.itemName}
                                 </span>
-                                <span className="font-extrabold text-[#667085] shrink-0">
+                                <span className="font-bold text-[#64748B] shrink-0 tabular-nums">
                                   {item.quantity}x
                                 </span>
                               </div>
                             ))}
                             {items.length > 3 && (
-                              <div className="text-[10px] text-[#667085] italic pt-0.5">
+                              <div className="text-[10px] text-[#64748B] italic pt-0.5">
                                 + {items.length - 3} more items...
                               </div>
                             )}
@@ -870,23 +868,23 @@ export default function OrdersPage() {
                         </div>
 
                         {/* Bottom: Total & Action Buttons */}
-                        <div className="pt-3 border-t border-[#E7E1DA]/80 dark:border-[#2B3540]/80">
+                        <div className="pt-3 border-t border-[#E8E5DF] dark:border-[#26323E]">
                           <div className="flex items-baseline justify-between mb-2.5">
-                            <span className="text-xs text-[#667085]">Total Bill:</span>
-                            <span className="text-xl font-black text-[#DE8626]">
+                            <span className="text-xs text-[#64748B]">Total Bill:</span>
+                            <span className="text-xl font-extrabold text-[#E87916] tabular-nums">
                               ₹{order.totalAmount}
                             </span>
                           </div>
 
                           {/* Quick Operations Strip: KOT, Guest Check, Void */}
-                          <div className="flex items-center justify-between gap-1 mb-2.5 pb-2 border-b border-[#E7E1DA]/60 dark:border-[#2B3540]/60">
+                          <div className="flex items-center justify-between gap-1.5 mb-2.5 pb-2 border-b border-[#E8E5DF] dark:border-[#26323E]">
                             <button
                               onClick={() => handlePrintKot(order)}
                               disabled={printingOrderId === order.id}
                               title="Reprint Kitchen KOT"
-                              className="flex items-center gap-1 rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] bg-black/[0.02] dark:bg-white/[0.02] px-2 py-1 text-[11px] font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+                              className="flex items-center gap-1 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-2.5 py-1 text-[11px] font-semibold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] transition-colors disabled:opacity-50"
                             >
-                              <ChefHat className="h-3 w-3 text-amber-600" />
+                              <ChefHat className="h-3 w-3 text-[#E87916]" />
                               <span>KOT</span>
                             </button>
 
@@ -894,7 +892,7 @@ export default function OrdersPage() {
                               onClick={() => handlePrintReceipt(order, false, true)}
                               disabled={printingOrderId === order.id}
                               title="Print Proforma / Guest Check Bill"
-                              className="flex items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-500/20 transition-colors disabled:opacity-50"
+                              className="flex items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-500/20 transition-colors disabled:opacity-50"
                             >
                               <FileText className="h-3 w-3 text-blue-600" />
                               <span>Guest Check</span>
@@ -904,9 +902,9 @@ export default function OrdersPage() {
                               onClick={() => handleCancelOrder(order)}
                               disabled={cancellingOrderId === order.id}
                               title="Void / Cancel Order & Free Table"
-                              className="flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1 text-[11px] font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors disabled:opacity-50"
+                              className="flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-semibold text-[#DC2626] hover:bg-[#FEE2E2] transition-colors disabled:opacity-50"
                             >
-                              <Ban className="h-3 w-3 text-red-500" />
+                              <Ban className="h-3 w-3" />
                               <span>Void</span>
                             </button>
                           </div>
@@ -921,7 +919,7 @@ export default function OrdersPage() {
                                   <button
                                     onClick={() => handleConfirmOrder(order)}
                                     disabled={updatingStatusId === order.id}
-                                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 py-2.5 text-xs font-bold text-white shadow-xs transition-colors disabled:opacity-50"
+                                    className="flex w-full h-10 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#087A50] to-[#063D30] hover:brightness-110 text-xs font-bold text-white shadow-xs transition-all disabled:opacity-50"
                                   >
                                     <Check className="h-4 w-4" />
                                     <span>{updatingStatusId === order.id ? 'Confirming...' : 'Confirm Order & Fire KOT'}</span>
@@ -930,7 +928,7 @@ export default function OrdersPage() {
                                   <div className="grid grid-cols-2 gap-2">
                                     <button
                                       onClick={() => handleViewTimeline(order)}
-                                      className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] py-2 text-xs font-semibold text-[#667085] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                                      className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#1B2127] text-xs font-semibold text-[#64748B] hover:border-[#E87916] hover:text-[#E87916] transition-colors"
                                     >
                                       <Eye className="h-3.5 w-3.5" />
                                       <span>Details</span>
@@ -938,7 +936,7 @@ export default function OrdersPage() {
 
                                     <button
                                       onClick={() => setSettlingOrder(order)}
-                                      className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-600/30 bg-emerald-500/10 hover:bg-emerald-500/20 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-400 shadow-xs transition-colors"
+                                      className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#CBEAD4] bg-[#EBF9EE] hover:bg-[#DCF4E3] text-xs font-bold text-[#087A50] transition-colors"
                                     >
                                       <Receipt className="h-3.5 w-3.5" />
                                       <span>Settle Bill</span>
@@ -952,7 +950,7 @@ export default function OrdersPage() {
                               <div className="grid grid-cols-2 gap-2">
                                 <button
                                   onClick={() => handleViewTimeline(order)}
-                                  className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] py-2 text-xs font-semibold text-[#667085] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#1B2127] text-xs font-semibold text-[#64748B] hover:border-[#E87916] hover:text-[#E87916] transition-colors"
                                 >
                                   <Eye className="h-3.5 w-3.5" />
                                   <span>Details</span>
@@ -960,7 +958,7 @@ export default function OrdersPage() {
 
                                 <button
                                   onClick={() => setSettlingOrder(order)}
-                                  className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 py-2 text-xs font-bold text-white shadow-xs transition-colors"
+                                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#087A50] to-[#063D30] hover:brightness-110 text-xs font-bold text-white shadow-xs transition-all"
                                 >
                                   <Receipt className="h-3.5 w-3.5" />
                                   <span>Settle Bill</span>
@@ -981,12 +979,12 @@ export default function OrdersPage() {
           {activeTab === 'HISTORY' && (
             <div className="space-y-4">
               {/* Date Presets, Status & Payment Filters Bar */}
-              <div className="rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-4 shadow-xs space-y-3">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-4 shadow-card space-y-3">
                 {/* Row 1: Date Range Presets & Status Selector */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs font-bold text-[#667085] dark:text-[#94A3B8] mr-1 flex items-center gap-1">
-                      <Calendar className="h-3.5 w-3.5 text-[#DE8626]" />
+                    <span className="text-xs font-bold text-[#64748B] dark:text-[#94A3B8] mr-1 flex items-center gap-1">
+                      <Calendar className="h-3.5 w-3.5 text-[#E87916]" />
                       <span>Date Range:</span>
                     </span>
                     {(
@@ -1004,10 +1002,10 @@ export default function OrdersPage() {
                           setHistoryDatePreset(preset.id);
                           setHistoryPage(1);
                         }}
-                        className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                        className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-all ${
                           historyDatePreset === preset.id
-                            ? 'bg-[#DE8626] text-white shadow-xs'
-                            : 'bg-black/[0.04] dark:bg-white/[0.04] text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                            ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
+                            : 'bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] text-[#64748B] hover:border-[#E87916] hover:text-[#172033]'
                         }`}
                       >
                         {preset.label}
@@ -1017,7 +1015,7 @@ export default function OrdersPage() {
 
                   {/* Status Pills */}
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs font-bold text-[#667085] dark:text-[#94A3B8] mr-1">
+                    <span className="text-xs font-bold text-[#64748B] dark:text-[#94A3B8] mr-1">
                       Status:
                     </span>
                     {(['ALL', 'SETTLED', 'DUE', 'CANCELLED'] as const).map((st) => (
@@ -1027,10 +1025,10 @@ export default function OrdersPage() {
                           setHistoryStatusFilter(st);
                           setHistoryPage(1);
                         }}
-                        className={`rounded-xl px-2.5 py-1 text-xs font-bold transition-all ${
+                        className={`rounded-full px-3 py-1 text-xs font-bold transition-all ${
                           historyStatusFilter === st
-                            ? 'bg-[#1E2930] dark:bg-[#F3F4F6] text-white dark:text-[#1E2930]'
-                            : 'text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6] border border-[#E7E1DA] dark:border-[#2B3540]'
+                            ? 'bg-gradient-to-r from-[#087A50] to-[#063D30] text-white'
+                            : 'text-[#64748B] hover:text-[#172033] border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B]'
                         }`}
                       >
                         {st}
@@ -1041,28 +1039,28 @@ export default function OrdersPage() {
 
                 {/* Row 2: Custom Date Inputs (when CUSTOM is active) */}
                 {historyDatePreset === 'CUSTOM' && (
-                  <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#E7E1DA]/60 dark:border-[#2B3540]/60">
+                  <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#E8E5DF] dark:border-[#26323E]">
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="text-[#667085] font-semibold">From Date:</span>
+                      <span className="text-[#64748B] font-semibold">From Date:</span>
                       <input
                         type="date"
                         value={historyFromDate}
                         onChange={(e) => setHistoryFromDate(e.target.value)}
-                        className="rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3 py-1.5 text-xs text-[#1E2930] dark:text-[#F3F4F6] focus:border-[#DE8626] focus:outline-none"
+                        className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3 py-1.5 text-xs text-[#172033] dark:text-[#F8FAFC] focus:border-[#E87916] focus:outline-none"
                       />
                     </div>
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="text-[#667085] font-semibold">To Date:</span>
+                      <span className="text-[#64748B] font-semibold">To Date:</span>
                       <input
                         type="date"
                         value={historyToDate}
                         onChange={(e) => setHistoryToDate(e.target.value)}
-                        className="rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3 py-1.5 text-xs text-[#1E2930] dark:text-[#F3F4F6] focus:border-[#DE8626] focus:outline-none"
+                        className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3 py-1.5 text-xs text-[#172033] dark:text-[#F8FAFC] focus:border-[#E87916] focus:outline-none"
                       />
                     </div>
                     <button
                       onClick={() => fetchHistoricalOrders()}
-                      className="rounded-xl bg-[#DE8626] hover:bg-[#C4721C] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-colors"
+                      className="rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs"
                     >
                       Search Range
                     </button>
@@ -1070,35 +1068,35 @@ export default function OrdersPage() {
                 )}
 
                 {/* Row 3: Text Search & Payment Method Filter */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-[#E7E1DA]/60 dark:border-[#2B3540]/60">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-[#E8E5DF] dark:border-[#26323E]">
                   <div className="relative flex-1 max-w-md">
-                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#667085]" />
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#E87916]" />
                     <input
                       type="text"
                       value={historySearchQuery}
                       onChange={(e) => setHistorySearchQuery(e.target.value)}
                       placeholder="Search settled bills by Order ID, Mobile, Table, Name..."
-                      className="w-full rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] pl-10 pr-4 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] placeholder-[#667085] focus:border-[#DE8626] focus:outline-none"
+                      className="h-9 w-full rounded-full border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] pl-10 pr-4 text-xs text-[#172033] dark:text-[#F8FAFC] placeholder-[#64748B] focus:border-[#E87916] focus:outline-none"
                     />
                     {historySearchQuery && (
                       <button
                         onClick={() => setHistorySearchQuery('')}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#667085]"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#64748B]"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-1 text-xs">
+                  <div className="flex items-center gap-1 rounded-full border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-1 text-xs">
                     {['ALL', 'CASH', 'UPI', 'CARD', 'DUE'].map((mode) => (
                       <button
                         key={mode}
                         onClick={() => setHistoryPaymentFilter(mode)}
-                        className={`rounded-xl px-2.5 py-1 font-bold transition-colors ${
+                        className={`rounded-full px-3 py-1 font-bold transition-colors ${
                           historyPaymentFilter === mode
-                            ? 'bg-[#DE8626] text-white shadow-xs'
-                            : 'text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]'
+                            ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
+                            : 'text-[#64748B] hover:text-[#172033]'
                         }`}
                       >
                         {mode}
@@ -1110,18 +1108,18 @@ export default function OrdersPage() {
 
               {/* History Table */}
               {historyLoading ? (
-                <div className="rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] overflow-hidden">
+                <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] overflow-hidden shadow-card">
                   <OrdersTableSkeleton rows={6} />
                 </div>
               ) : filteredHistoryOrders.length === 0 ? (
-                <div className="rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-16 text-center text-xs text-[#667085]">
+                <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-16 text-center text-xs text-[#64748B] shadow-card">
                   No settled orders recorded yet today. When orders are settled at the counter or floor, they appear here.
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] shadow-xs">
+                <div className="overflow-hidden rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] shadow-card">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#667085] dark:text-[#94A3B8]">
+                      <thead className="border-b border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] dark:text-[#94A3B8]">
                         <tr>
                           <th className="py-3.5 px-4 font-bold">Order ID</th>
                           <th className="py-3.5 px-4 font-bold">Time</th>
@@ -1134,54 +1132,54 @@ export default function OrdersPage() {
                           <th className="py-3.5 px-4 font-bold text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#E7E1DA]/60 dark:divide-[#2B3540]/60">
+                      <tbody className="divide-y divide-[#E8E5DF]/70 dark:divide-[#26323E]">
                         {filteredHistoryOrders.map((order) => (
                           <tr
                             key={order.id}
-                            className="hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                            className="hover:bg-[#F8F7F4] dark:hover:bg-white/[0.03] transition-colors"
                           >
-                            <td className="py-3 px-4 font-black text-[#1E2930] dark:text-[#F3F4F6]">
+                            <td className="py-3 px-4 font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                               #{order.id}
                             </td>
-                            <td className="py-3 px-4 text-[#667085] dark:text-[#94A3B8] whitespace-nowrap">
+                            <td className="py-3 px-4 text-[#64748B] dark:text-[#94A3B8] whitespace-nowrap tabular-nums">
                               {order.createdAt
                                 ? new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                                 : '-'}
                             </td>
-                            <td className="py-3 px-4 font-semibold text-[#1E2930] dark:text-[#F3F4F6]">
+                            <td className="py-3 px-4 font-semibold text-[#172033] dark:text-[#F8FAFC]">
                               {order.tableName || order.orderTypeName || 'Counter'}
                             </td>
-                            <td className="py-3 px-4 text-[#667085] dark:text-[#94A3B8]">
+                            <td className="py-3 px-4 text-[#64748B] dark:text-[#94A3B8]">
                               <div>{order.customerName || 'Guest'}</div>
                               {order.mobileNumber && (
-                                <div className="text-[10px] text-[#667085]">{order.mobileNumber}</div>
+                                <div className="text-[10px] text-[#64748B] tabular-nums">{order.mobileNumber}</div>
                               )}
                             </td>
-                            <td className="py-3 px-4 text-[#667085] dark:text-[#94A3B8]">
+                            <td className="py-3 px-4 text-[#64748B] dark:text-[#94A3B8]">
                               {Array.isArray(order.items) ? `${order.items.length} items` : '1 item'}
                             </td>
                             <td className="py-3 px-4">
                               <span
-                                className={`rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase ${
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
                                   order.paymentMode === 'DUE'
-                                    ? 'bg-amber-500/10 text-amber-600 border border-amber-500/30'
-                                    : 'bg-blue-500/10 text-blue-600'
+                                    ? 'bg-[#FFEBD6] text-[#D97706] border border-[#FAD7B4]'
+                                    : 'bg-[#F8F7F4] dark:bg-white/5 border border-[#E8E5DF] dark:border-white/10 text-[#172033] dark:text-[#F8FAFC]'
                                 }`}
                               >
                                 {order.paymentMode || 'CASH'}
                               </span>
                             </td>
-                            <td className="py-3 px-4 font-black text-base text-[#1E2930] dark:text-[#F3F4F6]">
+                            <td className="py-3 px-4 font-extrabold text-sm text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                               ₹{order.totalAmount}
                             </td>
                             <td className="py-3 px-4">
                               <span
-                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
                                   isOrderSettled(order)
-                                    ? 'bg-emerald-500/10 text-emerald-600'
+                                    ? 'bg-[#EBF9EE] text-[#087A50]'
                                     : order.status === 'CANCELLED'
-                                    ? 'bg-red-500/10 text-red-600'
-                                    : 'bg-amber-500/10 text-[#DE8626]'
+                                    ? 'bg-[#FEF2F2] text-[#DC2626]'
+                                    : 'bg-[#FFEBD6] text-[#E87916]'
                                 }`}
                               >
                                 {isOrderSettled(order) ? 'SETTLED' : order.status}
@@ -1194,7 +1192,7 @@ export default function OrdersPage() {
                                   <button
                                     onClick={() => setSettlingOrder(order)}
                                     title="Settle Outstanding DUE Bill"
-                                    className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 transition-colors inline-flex items-center gap-1"
+                                    className="rounded-lg border border-[#FAD7B4] bg-[#FFF5EB] px-2 py-1 text-[10px] font-bold text-[#E87916] hover:bg-[#FFEBD6] transition-colors inline-flex items-center gap-1"
                                   >
                                     <CreditCard className="h-3 w-3" />
                                     <span>Settle Due</span>
@@ -1205,7 +1203,7 @@ export default function OrdersPage() {
                                 <button
                                   onClick={() => setReceiptModalOrder(order)}
                                   title="View Digital Receipt"
-                                  className="rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] p-1.5 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                                  className="rounded-lg border border-[#E8E5DF] dark:border-[#26323E] p-1.5 text-[#64748B] hover:border-[#E87916] hover:text-[#E87916] transition-colors"
                                 >
                                   <Receipt className="h-3.5 w-3.5" />
                                 </button>
@@ -1215,7 +1213,7 @@ export default function OrdersPage() {
                                   onClick={() => handlePrintReceipt(order, true, false)}
                                   disabled={printingOrderId === order.id}
                                   title="Reprint Receipt (Duplicate Copy)"
-                                  className="rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] p-1.5 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+                                  className="rounded-lg border border-[#E8E5DF] dark:border-[#26323E] p-1.5 text-[#64748B] hover:border-[#E87916] hover:text-[#E87916] transition-colors disabled:opacity-50"
                                 >
                                   <Printer className="h-3.5 w-3.5" />
                                 </button>
@@ -1225,9 +1223,9 @@ export default function OrdersPage() {
                                   onClick={() => handlePrintKot(order)}
                                   disabled={printingOrderId === order.id}
                                   title="Reprint Kitchen KOT"
-                                  className="rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] p-1.5 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+                                  className="rounded-lg border border-[#E8E5DF] dark:border-[#26323E] p-1.5 text-[#64748B] hover:border-[#E87916] transition-colors disabled:opacity-50"
                                 >
-                                  <ChefHat className="h-3.5 w-3.5 text-amber-600" />
+                                  <ChefHat className="h-3.5 w-3.5 text-[#E87916]" />
                                 </button>
 
                                 {/* WhatsApp Share */}
@@ -1235,7 +1233,7 @@ export default function OrdersPage() {
                                   <button
                                     onClick={() => handleShareWhatsApp(order)}
                                     title="Send WhatsApp Bill"
-                                    className="rounded-lg bg-green-500/10 p-1.5 text-green-600 hover:bg-green-500/20 transition-colors"
+                                    className="rounded-lg bg-[#EBF9EE] p-1.5 text-[#087A50] hover:bg-[#DCF4E3] transition-colors"
                                   >
                                     <MessageCircle className="h-3.5 w-3.5" />
                                   </button>
@@ -1245,7 +1243,7 @@ export default function OrdersPage() {
                                 <button
                                   onClick={() => handleViewTimeline(order)}
                                   title="Audit Timeline"
-                                  className="rounded-lg border border-[#E7E1DA] dark:border-[#2B3540] p-1.5 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                                  className="rounded-lg border border-[#E8E5DF] dark:border-[#26323E] p-1.5 text-[#64748B] hover:border-[#E87916] hover:text-[#E87916] transition-colors"
                                 >
                                   <Eye className="h-3.5 w-3.5" />
                                 </button>
@@ -1262,22 +1260,22 @@ export default function OrdersPage() {
               {/* Pagination Controls */}
               {historyTotalPages > 1 && (
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-                  <p className="text-xs text-[#667085]">
-                    Showing Page <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">{historyPage}</span> of{' '}
-                    <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">{historyTotalPages}</span> ({historyTotalCount} total orders)
+                  <p className="text-xs text-[#64748B]">
+                    Showing Page <span className="font-bold text-[#172033] dark:text-[#F8FAFC]">{historyPage}</span> of{' '}
+                    <span className="font-bold text-[#172033] dark:text-[#F8FAFC]">{historyTotalPages}</span> ({historyTotalCount} total orders)
                   </p>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
                       disabled={historyPage <= 1 || historyLoading}
-                      className="rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] px-3.5 py-1.5 text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-40"
+                      className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3.5 py-1.5 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] transition-colors disabled:opacity-40"
                     >
                       Previous
                     </button>
                     <button
                       onClick={() => setHistoryPage((p) => Math.min(historyTotalPages, p + 1))}
                       disabled={historyPage >= historyTotalPages || historyLoading}
-                      className="rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] px-3.5 py-1.5 text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-40"
+                      className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3.5 py-1.5 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] transition-colors disabled:opacity-40"
                     >
                       Next
                     </button>
@@ -1291,11 +1289,13 @@ export default function OrdersPage() {
         {/* 1. ORDER DETAILS & TIMELINE MODAL */}
         {viewingOrder && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="w-full max-w-lg rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="w-full max-w-lg rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2">
-                  <Receipt className="h-5 w-5 text-[#DE8626]" />
-                  <h3 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/20 text-[#E87916]">
+                    <Receipt className="h-4 w-4" />
+                  </div>
+                  <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">
                     Order #{viewingOrder.id} Details
                   </h3>
                 </div>
@@ -1304,36 +1304,36 @@ export default function OrdersPage() {
                     setViewingOrder(null);
                     setOrderTimeline(null);
                   }}
-                  className="rounded-lg p-1 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5"
+                  className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5 transition-colors"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
               {/* Order Meta Info */}
-              <div className="rounded-2xl bg-[#FAF7F2] dark:bg-[#151A20] p-4 text-xs space-y-2 mb-4">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 text-xs space-y-2 mb-4">
                 <div className="flex justify-between">
-                  <span className="text-[#667085]">Table / Order Type:</span>
-                  <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <span className="text-[#64748B]">Table / Order Type:</span>
+                  <span className="font-bold text-[#172033] dark:text-[#F8FAFC]">
                     {viewingOrder.tableName || viewingOrder.orderTypeName || 'Counter'}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#667085]">Customer:</span>
-                  <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <span className="text-[#64748B]">Customer:</span>
+                  <span className="font-bold text-[#172033] dark:text-[#F8FAFC]">
                     {viewingOrder.customerName || 'Walk-in'} ({viewingOrder.mobileNumber || 'No phone'})
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#667085]">Status:</span>
-                  <span className="font-bold text-[#DE8626] uppercase">
+                  <span className="text-[#64748B]">Status:</span>
+                  <span className="font-bold text-[#E87916] uppercase">
                     {viewingOrder.status}
                   </span>
                 </div>
                 {viewingOrder.paymentMode && (
                   <div className="flex justify-between">
-                    <span className="text-[#667085]">Payment Mode:</span>
-                    <span className="font-bold text-blue-600 uppercase">
+                    <span className="text-[#64748B]">Payment Mode:</span>
+                    <span className="font-bold text-[#087A50] dark:text-emerald-400 uppercase">
                       {viewingOrder.paymentMode}
                     </span>
                   </div>
@@ -1342,52 +1342,52 @@ export default function OrdersPage() {
 
               {/* Order Items Table */}
               <div className="mb-4">
-                <h4 className="text-xs font-bold uppercase text-[#667085] mb-2 tracking-wider">
+                <h4 className="text-[11px] font-bold uppercase text-[#64748B] mb-2 tracking-wider">
                   Ordered Items
                 </h4>
-                <div className="divide-y divide-[#E7E1DA]/60 dark:divide-[#2B3540]/60 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] overflow-hidden">
+                <div className="divide-y divide-[#E8E5DF] dark:divide-[#26323E] rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] overflow-hidden bg-white dark:bg-[#161B22]">
                   {(Array.isArray(viewingOrder.items) ? viewingOrder.items : []).map((it, idx) => (
                     <div key={idx} className="flex items-center justify-between p-3 text-xs">
                       <div>
-                        <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                        <span className="font-bold text-[#172033] dark:text-[#F8FAFC]">
                           {it.itemName}
                         </span>
-                        <div className="text-[10px] text-[#667085]">
+                        <div className="text-[10px] text-[#64748B] tabular-nums">
                           ₹{it.unitPrice} × {it.quantity}
                         </div>
                       </div>
-                      <span className="font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                      <span className="font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                         ₹{it.totalPrice || (it.quantity * it.unitPrice)}
                       </span>
                     </div>
                   ))}
                 </div>
-                <div className="mt-2 text-right text-sm font-black text-[#DE8626]">
+                <div className="mt-2 text-right text-sm font-black text-[#E87916] tabular-nums">
                   Total: ₹{viewingOrder.totalAmount}
                 </div>
               </div>
 
               {/* Event Timeline */}
               <div className="mb-5">
-                <h4 className="text-xs font-bold uppercase text-[#667085] mb-2 tracking-wider">
+                <h4 className="text-[11px] font-bold uppercase text-[#64748B] mb-2 tracking-wider">
                   Audit Lifecycle Timeline
                 </h4>
                 {loadingTimeline ? (
-                  <div className="py-4 text-center text-xs text-[#667085] animate-pulse">
+                  <div className="py-4 text-center text-xs text-[#64748B] animate-pulse">
                     Loading lifecycle history...
                   </div>
                 ) : orderTimeline && orderTimeline.length > 0 ? (
-                  <div className="space-y-2 border-l-2 border-amber-500/30 pl-3 ml-2">
+                  <div className="space-y-2 border-l-2 border-[#E87916]/40 pl-3 ml-2">
                     {orderTimeline.map((item, idx) => (
                       <div key={idx} className="relative text-xs">
-                        <div className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                        <div className="font-bold text-[#172033] dark:text-[#F8FAFC]">
                           {item.action}
                         </div>
                         {item.description && (
-                          <div className="text-[#667085] text-[11px]">{item.description}</div>
+                          <div className="text-[#64748B] text-[11px]">{item.description}</div>
                         )}
                         {item.createdDateUtc && (
-                          <div className="text-[10px] text-[#667085]/80">
+                          <div className="text-[10px] text-[#94A3B8] tabular-nums">
                             {new Date(item.createdDateUtc).toLocaleString('en-IN')}
                           </div>
                         )}
@@ -1395,7 +1395,7 @@ export default function OrdersPage() {
                     ))}
                   </div>
                 ) : (
-                  <div className="text-xs text-[#667085] italic">
+                  <div className="text-xs text-[#64748B] italic">
                     Order created at {viewingOrder.createdAt ? new Date(viewingOrder.createdAt).toLocaleTimeString() : 'today'}.
                   </div>
                 )}
@@ -1403,13 +1403,13 @@ export default function OrdersPage() {
 
               {/* Quick Status Workflow Changer (matching F:\Menza) */}
               {!['SETTLED', 'COMPLETED', 'CANCELLED'].includes((viewingOrder.status || '').toUpperCase()) && (
-                <div className="mb-4 rounded-2xl bg-[#FAF7F2] dark:bg-[#151A20] p-3.5 border border-[#E7E1DA] dark:border-[#2B3540]">
+                <div className="mb-4 rounded-2xl bg-[#F8F7F4] dark:bg-[#11151B] p-3.5 border border-[#E8E5DF] dark:border-[#26323E]">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-bold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+                    <span className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
                       Change Order / Kitchen Status:
                     </span>
                     {updatingStatusId === viewingOrder.id && (
-                      <span className="text-[10px] text-[#DE8626] font-bold animate-pulse">
+                      <span className="text-[10px] text-[#E87916] font-bold animate-pulse">
                         Updating status...
                       </span>
                     )}
@@ -1424,8 +1424,8 @@ export default function OrdersPage() {
                           onClick={() => handleUpdateOrderStatus(viewingOrder.id, st)}
                           className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                             isCurrent
-                              ? 'bg-[#DE8626] text-white shadow-xs'
-                              : 'bg-white dark:bg-[#1B2127] border border-[#E7E1DA] dark:border-[#2B3540] text-[#1E2930] dark:text-[#F3F4F6] hover:border-[#DE8626]'
+                              ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                              : 'bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]'
                           } disabled:opacity-50`}
                         >
                           {isCurrent ? `✓ ${st}` : st}
@@ -1444,7 +1444,7 @@ export default function OrdersPage() {
                   <button
                     onClick={() => handleConfirmOrder(viewingOrder)}
                     disabled={updatingStatusId === viewingOrder.id}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 py-3 text-xs font-bold text-white shadow-md transition-colors disabled:opacity-50"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#087A50] to-[#063D30] hover:opacity-95 py-3 text-xs font-bold text-white shadow-md transition-opacity disabled:opacity-50"
                   >
                     <Check className="h-4 w-4" />
                     <span>
@@ -1458,9 +1458,9 @@ export default function OrdersPage() {
                   <button
                     onClick={() => handlePrintKot(viewingOrder)}
                     disabled={printingOrderId === viewingOrder.id}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] py-2.5 text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] py-2.5 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]/40 transition-colors disabled:opacity-50"
                   >
-                    <ChefHat className="h-3.5 w-3.5 text-amber-600" />
+                    <ChefHat className="h-3.5 w-3.5 text-[#E87916]" />
                     <span>Print Kitchen KOT</span>
                   </button>
 
@@ -1473,9 +1473,9 @@ export default function OrdersPage() {
                       )
                     }
                     disabled={printingOrderId === viewingOrder.id}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] py-2.5 text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] py-2.5 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]/40 transition-colors disabled:opacity-50"
                   >
-                    <Printer className="h-3.5 w-3.5 text-blue-600" />
+                    <Printer className="h-3.5 w-3.5 text-[#087A50]" />
                     <span>
                       {isOrderSettled(viewingOrder) ? 'Reprint Receipt' : 'Guest Check'}
                     </span>
@@ -1491,7 +1491,7 @@ export default function OrdersPage() {
                         setViewingOrder(null);
                         setSettlingOrder(o);
                       }}
-                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 py-3 text-xs font-bold text-white shadow-md transition-colors"
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#087A50] to-[#063D30] hover:opacity-95 py-3 text-xs font-bold text-white shadow-md transition-opacity"
                     >
                       <Receipt className="h-4 w-4" />
                       <span>
@@ -1507,7 +1507,7 @@ export default function OrdersPage() {
                   <button
                     onClick={() => handleCancelOrder(viewingOrder)}
                     disabled={cancellingOrderId === viewingOrder.id}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-500/30 bg-red-500/10 py-2.5 text-xs font-bold text-red-600 hover:bg-red-500/20 transition-colors disabled:opacity-50"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#FECACA] dark:border-red-900/40 bg-[#FEF2F2] dark:bg-red-950/30 py-2.5 text-xs font-bold text-[#DC2626] hover:bg-red-100 dark:hover:bg-red-950/50 transition-colors disabled:opacity-50"
                   >
                     <Ban className="h-4 w-4" />
                     <span>Void / Cancel Order & Release Table</span>
@@ -1516,7 +1516,7 @@ export default function OrdersPage() {
 
                 <button
                   onClick={() => setViewingOrder(null)}
-                  className="w-full rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] py-2.5 text-xs font-semibold text-[#667085] hover:bg-black/5"
+                  className="w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] py-2.5 text-xs font-semibold text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5 transition-colors"
                 >
                   Close
                 </button>
@@ -1528,22 +1528,22 @@ export default function OrdersPage() {
         {/* 2. DIGITAL RECEIPT PREVIEW MODAL */}
         {receiptModalOrder && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="w-full max-w-sm rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-6 shadow-2xl">
+            <div className="w-full max-w-sm rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-2xl">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+                <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">
                   Receipt Preview
                 </h3>
                 <button
                   onClick={() => setReceiptModalOrder(null)}
-                  className="rounded-lg p-1 text-[#667085]"
+                  className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
               {/* Printable Receipt Card */}
-              <div className="rounded-2xl border border-dashed border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 text-xs font-mono mb-4 space-y-2">
-                <div className="text-center pb-2 border-b border-dashed border-[#E7E1DA] dark:border-[#2B3540]">
+              <div className="rounded-2xl border border-dashed border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 text-xs font-mono mb-4 space-y-2">
+                <div className="text-center pb-2 border-b border-dashed border-[#E8E5DF] dark:border-[#26323E]">
                   {(restaurantConfig?.logoUrl || (activeRestaurant as any)?.logoUrl) && (
                     <div className="flex justify-center pb-2">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1554,53 +1554,53 @@ export default function OrdersPage() {
                       />
                     </div>
                   )}
-                  <h4 className="font-bold text-sm uppercase">
+                  <h4 className="font-bold text-sm uppercase text-[#172033] dark:text-[#F8FAFC]">
                     {restaurantConfig?.restaurantName || activeRestaurant?.restaurantName || 'Menza Restaurant'}
                   </h4>
-                  <p className="text-[10px] text-[#667085]">{activeRestaurant?.address}</p>
-                  <p className="text-[10px] text-[#667085]">Phone: {(activeRestaurant as any)?.contactNumber || activeRestaurant?.ownerMobile || '-'}</p>
+                  <p className="text-[10px] text-[#64748B]">{activeRestaurant?.address}</p>
+                  <p className="text-[10px] text-[#64748B]">Phone: {(activeRestaurant as any)?.contactNumber || activeRestaurant?.ownerMobile || '-'}</p>
                 </div>
 
-                <div className="flex justify-between text-[11px]">
+                <div className="flex justify-between text-[11px] text-[#172033] dark:text-[#F8FAFC]">
                   <span>Order: #{receiptModalOrder.id}</span>
                   <span>{receiptModalOrder.tableName || receiptModalOrder.orderTypeName || 'Counter'}</span>
                 </div>
-                <div className="flex justify-between text-[10px] text-[#667085]">
+                <div className="flex justify-between text-[10px] text-[#64748B]">
                   <span>Date: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleDateString() : '-'}</span>
                   <span>Time: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}</span>
                 </div>
 
-                <div className="py-2 border-t border-b border-dashed border-[#E7E1DA] dark:border-[#2B3540] space-y-1">
+                <div className="py-2 border-t border-b border-dashed border-[#E8E5DF] dark:border-[#26323E] space-y-1 text-[#172033] dark:text-[#F8FAFC]">
                   {(Array.isArray(receiptModalOrder.items) ? receiptModalOrder.items : []).map((it, idx) => (
                     <div key={idx} className="flex justify-between items-start gap-2 text-[11px]">
                       <span className="break-words flex-1 min-w-0">{it.quantity}x {it.itemName}</span>
-                      <span className="shrink-0">₹{it.totalPrice || (it.quantity * it.unitPrice)}</span>
+                      <span className="shrink-0 tabular-nums">₹{it.totalPrice || (it.quantity * it.unitPrice)}</span>
                     </div>
                   ))}
                 </div>
 
-                <div className="space-y-1 pt-1 text-[11px]">
+                <div className="space-y-1 pt-1 text-[11px] text-[#172033] dark:text-[#F8FAFC]">
                   <div className="flex justify-between">
                     <span>Subtotal:</span>
-                    <span>₹{receiptModalOrder.subtotal || receiptModalOrder.totalAmount}</span>
+                    <span className="tabular-nums">₹{receiptModalOrder.subtotal || receiptModalOrder.totalAmount}</span>
                   </div>
                   {Number(receiptModalOrder.discountAmount || 0) > 0 && (
-                    <div className="flex justify-between text-emerald-600">
+                    <div className="flex justify-between text-[#087A50] dark:text-emerald-400">
                       <span>Discount:</span>
-                      <span>-₹{receiptModalOrder.discountAmount}</span>
+                      <span className="tabular-nums">-₹{receiptModalOrder.discountAmount}</span>
                     </div>
                   )}
-                  <div className="flex justify-between font-bold text-sm border-t border-dashed border-[#E7E1DA] dark:border-[#2B3540] pt-1.5">
+                  <div className="flex justify-between font-bold text-sm border-t border-dashed border-[#E8E5DF] dark:border-[#26323E] pt-1.5">
                     <span>GRAND TOTAL:</span>
-                    <span>₹{receiptModalOrder.totalAmount}</span>
+                    <span className="tabular-nums">₹{receiptModalOrder.totalAmount}</span>
                   </div>
-                  <div className="flex justify-between text-[10px] text-[#667085]">
+                  <div className="flex justify-between text-[10px] text-[#64748B]">
                     <span>Payment Mode:</span>
                     <span className="uppercase font-bold">{receiptModalOrder.paymentMode || 'CASH'}</span>
                   </div>
                 </div>
 
-                <div className="text-center pt-2 text-[10px] text-[#667085] italic border-t border-dashed border-[#E7E1DA] dark:border-[#2B3540]">
+                <div className="text-center pt-2 text-[10px] text-[#64748B] italic border-t border-dashed border-[#E8E5DF] dark:border-[#26323E]">
                   {customFooter || 'Thank you for your visit!'}
                 </div>
               </div>
@@ -1609,7 +1609,7 @@ export default function OrdersPage() {
               <div className="space-y-2">
                 <button
                   onClick={() => handlePrintReceipt(receiptModalOrder)}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#DE8626] py-3 text-xs font-bold text-white shadow-md hover:bg-[#C4721C] transition-colors"
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] py-3 text-xs font-bold text-white shadow-md shadow-[#E87916]/20 hover:opacity-95 transition-opacity"
                 >
                   <Printer className="h-4 w-4" />
                   <span>Print Receipt</span>
@@ -1617,7 +1617,7 @@ export default function OrdersPage() {
                 {receiptModalOrder.mobileNumber && (
                   <button
                     onClick={() => handleShareWhatsApp(receiptModalOrder)}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-green-600 bg-green-500/10 py-2.5 text-xs font-bold text-green-700 dark:text-green-400 hover:bg-green-500/20 transition-colors"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#CBEAD4] dark:border-emerald-800/40 bg-[#EDF9F0] dark:bg-emerald-950/30 py-2.5 text-xs font-bold text-[#087A50] dark:text-emerald-400 hover:opacity-90 transition-opacity"
                   >
                     <MessageCircle className="h-4 w-4" />
                     <span>Share on WhatsApp</span>
@@ -1625,7 +1625,7 @@ export default function OrdersPage() {
                 )}
                 <button
                   onClick={() => setReceiptModalOrder(null)}
-                  className="w-full rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] py-2.5 text-xs font-semibold text-[#667085] hover:bg-black/5"
+                  className="w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] py-2.5 text-xs font-semibold text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5"
                 >
                   Close
                 </button>

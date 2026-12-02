@@ -91,6 +91,17 @@ export interface OrderMaster {
   contactPhone?: string;
   logoUrl?: string;
   imageUrl?: string;
+  deliveryAddress?: string;
+  deliveryHouseFlatFloor?: string;
+  deliveryLandmark?: string;
+  deliveryInstructions?: string;
+  customerLatitude?: number;
+  customerLongitude?: number;
+  deliveryFee?: number;
+  deliveryGstAmount?: number;
+  platformFee?: number;
+  deliveryDistanceKm?: number;
+  isDeliveryOrder?: boolean;
 }
 
 export interface PlaceOrderItemRequest {
@@ -107,6 +118,11 @@ export interface PlaceOrderRequest {
   name: string;
   mobileNumber?: string;
   remarks?: string;
+  deliveryAddress?: string;
+  deliveryInstructions?: string;
+  customerLatitude?: number;
+  customerLongitude?: number;
+  deliveryFee?: number;
   isHomeDelivery?: boolean;
   orderTypeId?: number;
   tableId?: number;

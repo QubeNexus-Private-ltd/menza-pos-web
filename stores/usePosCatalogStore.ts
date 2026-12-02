@@ -5,6 +5,7 @@ import { TableMaster } from '@shared/domain/models/Table';
 import { RestaurantConfig, StoreOperatingStatus } from '@shared/domain/models/RestaurantConfig';
 import { ActiveOrderType, OrderMaster } from '@shared/domain/models/Order';
 import { saveCatalogToOfflineDb, loadCatalogFromOfflineDb, initPosDatabase } from '@/lib/offline/webPosDatabase';
+import { AuthEvents } from '@shared/core/utils/authEvents';
 
 interface ActiveTableOrderCache {
   order: OrderMaster | null;
@@ -174,3 +175,9 @@ export const usePosCatalogStore = create<PosCatalogState>((set, get) => ({
       activeTableOrders: {},
     }),
 }));
+
+if (typeof window !== 'undefined') {
+  AuthEvents.subscribeLogout(() => {
+    usePosCatalogStore.getState().invalidateCatalog();
+  });
+}

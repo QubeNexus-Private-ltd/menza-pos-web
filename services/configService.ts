@@ -1,44 +1,48 @@
-import { apiClient } from '@/lib/api/client';
-import { RestaurantConfig, StoreOperatingStatus, RestaurantBankDetails } from '@/types/restaurant';
+import { RestaurantConfigRemoteDataSource } from '@shared/data/datasources/RestaurantConfigRemoteDataSource';
+import { RestaurantBankRemoteDataSource } from '@shared/data/datasources/RestaurantBankRemoteDataSource';
+import type {
+  RestaurantConfig as SharedRestaurantConfig,
+  StoreOperatingStatus as SharedStoreOperatingStatus,
+  RestaurantDeliverySettings,
+} from '@shared/domain/models/RestaurantConfig';
+import type { RestaurantConfig, StoreOperatingStatus, RestaurantBankDetails } from '@/types/restaurant';
 
+const configDataSource = new RestaurantConfigRemoteDataSource();
+const bankDataSource = new RestaurantBankRemoteDataSource();
+
+/**
+ * Facade delegating configuration, operating hours, delivery settings, and bank operations
+ * to the shared data sources so Web shares one API client, cache manager, and payload schema with Mobile.
+ */
 export class ConfigService {
   static async getRestaurantConfig(restaurantId: number): Promise<RestaurantConfig | null> {
     try {
-      const res = await apiClient.get<RestaurantConfig>('/RestaurantConfig', {
-        params: { restaurantId },
-      });
-      return res.data;
+      const cfg = await configDataSource.getConfig(restaurantId);
+      return cfg as unknown as RestaurantConfig;
     } catch {
       return null;
     }
   }
 
   static async updateRestaurantConfig(id: number, config: Partial<RestaurantConfig>): Promise<boolean> {
-    const res = await apiClient.put(`/RestaurantConfig/${id}`, config);
-    return res.status === 200;
+    return configDataSource.updateConfig(id, config as unknown as Partial<SharedRestaurantConfig>);
   }
 
   static async getOperatingStatus(restaurantId: number): Promise<StoreOperatingStatus | null> {
-    try {
-      const res = await apiClient.get<StoreOperatingStatus>(
-        `/RestaurantConfig/${restaurantId}/OperatingStatus`
-      );
-      return res.data;
-    } catch {
-      return null;
-    }
+    const status = await configDataSource.getOperatingStatus(restaurantId);
+    return status as unknown as StoreOperatingStatus | null;
   }
 
   static async toggleOrdering(
     restaurantId: number,
-    payload: { isOpen: boolean; temporaryClosureReason?: string }
+    payload: { isOpen?: boolean; isAccepting?: boolean; temporaryClosureReason?: string; reason?: string }
   ): Promise<StoreOperatingStatus | null> {
     try {
-      const res = await apiClient.post<any>(
-        `/RestaurantConfig/${restaurantId}/ToggleOrdering`,
-        payload
-      );
-      return res.data?.operatingStatus || res.data;
+      const res: SharedStoreOperatingStatus | null = await configDataSource.toggleOrdering(restaurantId, {
+        isAccepting: payload.isAccepting ?? payload.isOpen,
+        reason: payload.reason ?? payload.temporaryClosureReason,
+      });
+      return res as unknown as StoreOperatingStatus | null;
     } catch (err) {
       console.warn('[ConfigService] Failed to toggle ordering:', err);
       return null;
@@ -47,11 +51,16 @@ export class ConfigService {
 
   static async updateOperatingHours(
     restaurantId: number,
-    payload: { openingTime?: string; closingTime?: string; orderingMode?: string }
+    payload: { openingTime?: string; closingTime?: string; orderingMode?: string; lastOrderBufferMinutes?: number }
   ): Promise<boolean> {
     try {
-      const res = await apiClient.post(`/RestaurantConfig/${restaurantId}/OperatingHours`, payload);
-      return res.status === 200 || res.status === 204;
+      await configDataSource.updateOperatingHours(restaurantId, {
+        openingTime: payload.openingTime,
+        closingTime: payload.closingTime,
+        orderingMode: payload.orderingMode === 'MANUAL' ? 'MANUAL' : 'SCHEDULE',
+        lastOrderBufferMinutes: payload.lastOrderBufferMinutes,
+      });
+      return true;
     } catch {
       return false;
     }
@@ -59,10 +68,8 @@ export class ConfigService {
 
   static async getRestaurantBank(restaurantId: number): Promise<RestaurantBankDetails | null> {
     try {
-      const res = await apiClient.get<RestaurantBankDetails>(
-        `/RestaurantBank/restaurant/${restaurantId}`
-      );
-      return res.data;
+      const data = await bankDataSource.getBankAccount(restaurantId);
+      return data as unknown as RestaurantBankDetails | null;
     } catch {
       return null;
     }
@@ -73,10 +80,21 @@ export class ConfigService {
     payload: Partial<RestaurantBankDetails>
   ): Promise<boolean> {
     try {
-      const res = await apiClient.post(`/RestaurantBank/restaurant/${restaurantId}`, payload);
-      return res.status === 200 || res.status === 201;
+      await bankDataSource.registerBankAccount(restaurantId, payload as any);
+      return true;
     } catch {
       return false;
     }
+  }
+
+  static async getDeliverySettings(restaurantId: number): Promise<RestaurantDeliverySettings | null> {
+    return configDataSource.getDeliverySettings(restaurantId);
+  }
+
+  static async updateDeliverySettings(
+    restaurantId: number,
+    payload: Partial<RestaurantDeliverySettings>
+  ): Promise<RestaurantDeliverySettings> {
+    return configDataSource.updateDeliverySettings(restaurantId, payload);
   }
 }

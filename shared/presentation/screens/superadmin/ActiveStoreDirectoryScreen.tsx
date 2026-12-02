@@ -39,7 +39,12 @@ import {
   Crown,
   CheckCircle2,
   UserCheck,
+  Edit3,
+  LocateFixed,
+  Bike,
+  Save,
 } from 'lucide-react-native';
+import * as Location from 'expo-location';
 import { Colors } from '../../../core/theme/colors';
 import { Typography } from '../../../core/theme/typography';
 import { Spacing } from '../../../core/theme/spacing';
@@ -48,6 +53,9 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { RestaurantDetail } from '../../../domain/models/Restaurant';
 import { SuperAdminRemoteDataSource } from '../../../data/datasources/SuperAdminRemoteDataSource';
 import { SuperAdminRepositoryImpl } from '../../../data/repositories/SuperAdminRepositoryImpl';
+import { RestaurantConfigRemoteDataSource } from '../../../data/datasources/RestaurantConfigRemoteDataSource';
+import { MapLocationPickerModal } from '../../components/MapLocationPickerModal';
+import { parseCoordinatesFromInput, isValidCoordinates, formatCoordInput } from '../../../domain/utils/locationUtils';
 import { useAuthStore } from '../../state/useAuthStore';
 import { GildedAlertModal, GildedAlertConfig } from '../../components/GildedAlertModal';
 import { apiClient } from '../../../core/network/apiClient';
@@ -57,6 +65,7 @@ import { cleanMobile } from '../../../core/utils/formatters';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const superAdminRemoteDataSource = new SuperAdminRemoteDataSource();
 const superAdminRepository = new SuperAdminRepositoryImpl(superAdminRemoteDataSource);
+const configDataSource = new RestaurantConfigRemoteDataSource();
 
 const PREVIEW_PAGINATED_ITEMS: RestaurantDetail[] = [
   {
@@ -105,6 +114,38 @@ export const ActiveStoreDirectoryScreen: React.FC<ActiveStoreDirectoryScreenProp
   const [ownerName, setOwnerName] = useState('');
   const [assigningOwner, setAssigningOwner] = useState(false);
 
+  // Edit Store & Location Modal State
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editingStore, setEditingStore] = useState<RestaurantDetail | null>(null);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [editCity, setEditCity] = useState('');
+  const [editState, setEditState] = useState('KA');
+  const [editImageUrl, setEditImageUrl] = useState('');
+  const [editLogoUrl, setEditLogoUrl] = useState('');
+  const [editGstNumber, setEditGstNumber] = useState('');
+  const [editCgstRate, setEditCgstRate] = useState('2.5');
+  const [editSgstRate, setEditSgstRate] = useState('2.5');
+  const [editLatInput, setEditLatInput] = useState('');
+  const [editLngInput, setEditLngInput] = useState('');
+  const [editMapLinkInput, setEditMapLinkInput] = useState('');
+  const [editDetectingGps, setEditDetectingGps] = useState(false);
+  const [editMapPickerVisible, setEditMapPickerVisible] = useState(false);
+  const [editDeliveryEnabled, setEditDeliveryEnabled] = useState(false);
+  const [editDietaryType, setEditDietaryType] = useState<'PURE_VEG' | 'NON_VEG' | 'BOTH'>('BOTH');
+  const [editCuisines, setEditCuisines] = useState('');
+  const [editAvgPrepTime, setEditAvgPrepTime] = useState('25');
+  const [editDeliveryRadius, setEditDeliveryRadius] = useState('5');
+  const [editDeliveryFee, setEditDeliveryFee] = useState('30');
+  const [editFreeDeliveryAbove, setEditFreeDeliveryAbove] = useState('');
+  const [editMinDeliveryOrder, setEditMinDeliveryOrder] = useState('0');
+  const [editIsPaymentRequiredForDelivery, setEditIsPaymentRequiredForDelivery] = useState(true);
+  const [editAllowCashOnDelivery, setEditAllowCashOnDelivery] = useState(false);
+
   const {
     mobile: ownerMobile,
     setMobile: setOwnerMobile,
@@ -129,6 +170,213 @@ export const ActiveStoreDirectoryScreen: React.FC<ActiveStoreDirectoryScreenProp
     setOwnerName('');
     resetOwnerLookup();
     setAssignOwnerModalVisible(true);
+  };
+
+  const handleOpenEditStoreModal = async (store: RestaurantDetail) => {
+    setSelectedRestForDetail(null);
+    setEditingStore(store);
+    setEditName(store.restaurantName || '');
+    setEditAddress(store.address || '');
+    setEditCity(store.city || '');
+    setEditState(store.state || 'KA');
+    setEditImageUrl(store.imageUrl || '');
+    setEditLogoUrl(store.logoUrl || '');
+    setEditPhone(store.ownerMobile || '');
+    setEditEmail('');
+    setEditGstNumber('');
+    setEditCgstRate('2.5');
+    setEditSgstRate('2.5');
+    setEditLatInput('');
+    setEditLngInput('');
+    setEditMapLinkInput('');
+    setEditDeliveryEnabled(false);
+    setEditDietaryType('BOTH');
+    setEditCuisines('');
+    setEditAvgPrepTime('25');
+    setEditDeliveryRadius('5');
+    setEditDeliveryFee('30');
+    setEditFreeDeliveryAbove('');
+    setEditMinDeliveryOrder('0');
+    setEditIsPaymentRequiredForDelivery(true);
+    setEditAllowCashOnDelivery(false);
+    setEditModalVisible(true);
+
+    try {
+      setEditLoading(true);
+      const [cfgRes, delRes] = await Promise.allSettled([
+        configDataSource.getConfig(store.restaurantId),
+        configDataSource.getDeliverySettings(store.restaurantId),
+      ]);
+
+      if (cfgRes.status === 'fulfilled' && cfgRes.value) {
+        const cfg = cfgRes.value;
+        setEditName(cfg.restaurantName || store.restaurantName || '');
+        setEditAddress(cfg.address || store.address || '');
+        setEditCity(cfg.city || store.city || '');
+        setEditState(cfg.state || store.state || 'KA');
+        setEditImageUrl(cfg.imageUrl || store.imageUrl || '');
+        setEditLogoUrl(cfg.logoUrl || store.logoUrl || '');
+        setEditPhone(cfg.contactNumber || store.ownerMobile || '');
+        setEditEmail(cfg.email || '');
+        setEditGstNumber(cfg.gstNumber || '');
+        setEditCgstRate(String(cfg.cgstPercentage ?? 2.5));
+        setEditSgstRate(String(cfg.sgstPercentage ?? 2.5));
+      }
+
+      if (delRes.status === 'fulfilled' && delRes.value) {
+        const d = delRes.value;
+        setEditLatInput(d.latitude != null ? formatCoordInput(Number(d.latitude)) : '');
+        setEditLngInput(d.longitude != null ? formatCoordInput(Number(d.longitude)) : '');
+        setEditDeliveryEnabled(Boolean(d.isDeliveryEnabled));
+        const dt = String(d.dietaryType || 'BOTH').toUpperCase();
+        setEditDietaryType(dt === 'PURE_VEG' ? 'PURE_VEG' : dt === 'NON_VEG' ? 'NON_VEG' : 'BOTH');
+        setEditCuisines(d.cuisines || '');
+        setEditAvgPrepTime(String(d.avgPrepTimeMinutes || 25));
+        setEditDeliveryRadius(String(d.deliveryRadiusKm ?? 5));
+        setEditDeliveryFee(String(d.deliveryFee ?? 30));
+        setEditFreeDeliveryAbove(d.freeDeliveryAbove != null ? String(d.freeDeliveryAbove) : '');
+        setEditMinDeliveryOrder(String(d.minDeliveryOrderAmount ?? 0));
+        setEditIsPaymentRequiredForDelivery(d.isPaymentRequiredForDelivery !== false);
+        setEditAllowCashOnDelivery(Boolean(d.allowCashOnDelivery));
+      }
+    } catch (err) {
+      console.warn('Failed to load store config in directory', err);
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
+  const handleDetectEditGps = async () => {
+    try {
+      setEditDetectingGps(true);
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        showAlert('Location Permission Required', 'Allow location access or use Pick on Map to set coordinates.', 'warning');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      setEditLatInput(formatCoordInput(pos.coords.latitude));
+      setEditLngInput(formatCoordInput(pos.coords.longitude));
+    } catch (err: any) {
+      showAlert('GPS Error', err?.message || 'Unable to detect GPS coordinates.', 'danger');
+    } finally {
+      setEditDetectingGps(false);
+    }
+  };
+
+  const handleExtractEditMapCoords = (rawText: string) => {
+    setEditMapLinkInput(rawText);
+    const parsed = parseCoordinatesFromInput(rawText);
+    if (parsed) {
+      setEditLatInput(formatCoordInput(parsed.latitude));
+      setEditLngInput(formatCoordInput(parsed.longitude));
+    }
+  };
+
+  const handleSaveEditStore = async () => {
+    if (!editingStore) return;
+    if (!editName.trim()) {
+      showAlert('Validation Error', 'Restaurant Name is required.', 'warning');
+      return;
+    }
+
+    const parsedLat = editLatInput.trim() ? Number(editLatInput.trim()) : undefined;
+    const parsedLng = editLngInput.trim() ? Number(editLngInput.trim()) : undefined;
+    if ((editLatInput.trim() || editLngInput.trim()) && !isValidCoordinates(parsedLat, parsedLng)) {
+      showAlert('Invalid Coordinates', 'Enter valid non-zero Latitude (-90..90) and Longitude (-180..180), or clear both.', 'warning');
+      return;
+    }
+
+    if (editDeliveryEnabled && !isValidCoordinates(parsedLat, parsedLng)) {
+      showAlert('GPS Required', 'Detect GPS or pick a location on Map before enabling Home Delivery.', 'warning');
+      return;
+    }
+
+    const radiusKm = parseFloat(editDeliveryRadius);
+    if (!Number.isFinite(radiusKm) || radiusKm < 0.5 || radiusKm > 50) {
+      showAlert('Invalid Radius', 'Delivery radius must be between 0.5 km and 50 km.', 'warning');
+      return;
+    }
+
+    const fee = parseFloat(editDeliveryFee || '0');
+    const minOrder = parseFloat(editMinDeliveryOrder || '0');
+    const freeAbove = editFreeDeliveryAbove.trim() ? parseFloat(editFreeDeliveryAbove.trim()) : null;
+    const avgPrep = parseInt(editAvgPrepTime, 10) || 25;
+
+    if (fee < 0 || minOrder < 0 || (freeAbove !== null && freeAbove < 0)) {
+      showAlert('Invalid Amount', 'Delivery fee and order amounts cannot be negative.', 'warning');
+      return;
+    }
+
+    if (avgPrep < 1 || avgPrep > 180) {
+      showAlert('Invalid Prep Time', 'Average prep time must be between 1 and 180 minutes.', 'warning');
+      return;
+    }
+
+    try {
+      setEditSaving(true);
+      const ok = await configDataSource.updateConfig(editingStore.restaurantId, {
+        restaurantName: editName.trim(),
+        contactNumber: editPhone.trim(),
+        email: editEmail.trim(),
+        address: editAddress.trim(),
+        city: editCity.trim(),
+        state: editState.trim() || 'KA',
+        imageUrl: editImageUrl.trim(),
+        logoUrl: editLogoUrl.trim(),
+        gstNumber: editGstNumber.trim(),
+        cgstPercentage: parseFloat(editCgstRate) || 0,
+        sgstPercentage: parseFloat(editSgstRate) || 0,
+      });
+
+      await configDataSource.updateDeliverySettings(editingStore.restaurantId, {
+        latitude: parsedLat ?? null,
+        longitude: parsedLng ?? null,
+        isDeliveryEnabled: editDeliveryEnabled,
+        isPaymentRequiredForDelivery: editIsPaymentRequiredForDelivery,
+        allowCashOnDelivery: editAllowCashOnDelivery,
+        deliveryRadiusKm: radiusKm,
+        deliveryFee: fee,
+        freeDeliveryAbove: freeAbove,
+        minDeliveryOrderAmount: minOrder,
+        dietaryType: editDietaryType,
+        cuisines: editCuisines.trim() || null,
+        avgPrepTimeMinutes: avgPrep,
+      });
+
+      if (ok) {
+        setRestaurants((prev) =>
+          prev.map((r) =>
+            r.restaurantId === editingStore.restaurantId
+              ? {
+                  ...r,
+                  restaurantName: editName.trim(),
+                  address: editAddress.trim(),
+                  city: editCity.trim(),
+                  state: editState.trim() || 'KA',
+                  imageUrl: editImageUrl.trim(),
+                  logoUrl: editLogoUrl.trim(),
+                }
+              : r
+          )
+        );
+        setEditModalVisible(false);
+        showAlert(
+          'Store Updated',
+          `"${editName.trim()}" details, GPS location, and delivery settings saved successfully.`,
+          'success'
+        );
+      } else {
+        showAlert('Update Failed', 'Could not update store configuration. Please try again.', 'danger');
+      }
+    } catch (err: any) {
+      const msg = getSanitizedErrorMessage(err, 'Failed to update store configuration.');
+      showAlert('Update Error', msg, 'danger');
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   const handleAssignOwnerSubmit = async () => {
@@ -432,14 +680,24 @@ export const ActiveStoreDirectoryScreen: React.FC<ActiveStoreDirectoryScreenProp
 
                         {/* Card Action Footer */}
                         <View style={styles.cardFooterRow}>
-                          <TouchableOpacity
-                            style={styles.detailBtn}
-                            onPress={() => setSelectedRestForDetail(rest)}
-                            activeOpacity={0.8}
-                          >
-                            <Info size={14} color="#DE8626" />
-                            <Text style={styles.detailBtnText}>View Details</Text>
-                          </TouchableOpacity>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                            <TouchableOpacity
+                              style={styles.detailBtn}
+                              onPress={() => setSelectedRestForDetail(rest)}
+                              activeOpacity={0.8}
+                            >
+                              <Info size={14} color="#DE8626" />
+                              <Text style={styles.detailBtnText}>Details</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.detailBtn}
+                              onPress={() => handleOpenEditStoreModal(rest)}
+                              activeOpacity={0.8}
+                            >
+                              <Edit3 size={14} color="#DE8626" />
+                              <Text style={styles.detailBtnText}>Edit &amp; Map</Text>
+                            </TouchableOpacity>
+                          </View>
 
                           <View style={styles.switchRow}>
                             <Text style={styles.switchLabel}>{isStoreActive ? 'Live' : 'Off'}</Text>
@@ -507,6 +765,29 @@ export const ActiveStoreDirectoryScreen: React.FC<ActiveStoreDirectoryScreenProp
                         <Text style={styles.detailSectionText}>{selectedRestForDetail.address}</Text>
                       </View>
                     ) : null}
+
+                    {/* Quick Action: Edit Store & Location */}
+                    <TouchableOpacity
+                      style={{
+                        marginBottom: 8,
+                        paddingVertical: 12,
+                        borderRadius: 10,
+                        backgroundColor: '#FFF7ED',
+                        borderWidth: 1.2,
+                        borderColor: 'rgba(222, 134, 38, 0.45)',
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 8,
+                      }}
+                      onPress={() => handleOpenEditStoreModal(selectedRestForDetail)}
+                      activeOpacity={0.85}
+                    >
+                      <Edit3 size={16} color="#DE8626" />
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#C2410C' }}>
+                        EDIT STORE DETAILS &amp; MAP LOCATION
+                      </Text>
+                    </TouchableOpacity>
 
                     {/* Quick Action: Assign / Change Owner */}
                     <TouchableOpacity
@@ -714,6 +995,380 @@ export const ActiveStoreDirectoryScreen: React.FC<ActiveStoreDirectoryScreenProp
               </View>
             </View>
           </Modal>
+
+          {/* Edit Store Config & GPS Location Modal */}
+          <Modal visible={editModalVisible} transparent animationType="slide" onRequestClose={() => setEditModalVisible(false)}>
+            <View style={styles.modalOverlay}>
+              <View style={[styles.modalCard, { maxHeight: '92%', paddingHorizontal: 16 }]}>
+                <View style={styles.modalHeaderRow}>
+                  <View style={styles.modalTitleBadge}>
+                    <Edit3 size={18} color="#DE8626" />
+                    <Text style={styles.modalTitleText}>Edit Store &amp; Location</Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setEditModalVisible(false)}
+                    style={styles.modalCloseCircle}
+                  >
+                    <X size={16} color="#8C7A6B" />
+                  </TouchableOpacity>
+                </View>
+
+                {editLoading ? (
+                  <View style={{ paddingVertical: 40, alignItems: 'center', gap: 10 }}>
+                    <ActivityIndicator size="large" color="#DE8626" />
+                    <Text style={{ fontSize: 12, color: '#78716C', fontWeight: '600' }}>
+                      Loading store configuration &amp; GPS...
+                    </Text>
+                  </View>
+                ) : (
+                  <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                    <Text style={styles.editFieldLabel}>RESTAURANT NAME *</Text>
+                    <TextInput
+                      style={styles.editInput}
+                      value={editName}
+                      onChangeText={setEditName}
+                      placeholder="Restaurant Name"
+                      placeholderTextColor="#9CA3AF"
+                    />
+
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.editFieldLabel}>CONTACT PHONE</Text>
+                        <TextInput
+                          style={styles.editInput}
+                          value={editPhone}
+                          onChangeText={setEditPhone}
+                          placeholder="9876543210"
+                          placeholderTextColor="#9CA3AF"
+                          keyboardType="phone-pad"
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.editFieldLabel}>SUPPORT EMAIL</Text>
+                        <TextInput
+                          style={styles.editInput}
+                          value={editEmail}
+                          onChangeText={setEditEmail}
+                          placeholder="store@menza.in"
+                          placeholderTextColor="#9CA3AF"
+                          keyboardType="email-address"
+                          autoCapitalize="none"
+                        />
+                      </View>
+                    </View>
+
+                    <Text style={styles.editFieldLabel}>STREET ADDRESS</Text>
+                    <TextInput
+                      style={styles.editInput}
+                      value={editAddress}
+                      onChangeText={setEditAddress}
+                      placeholder="Street address & landmark"
+                      placeholderTextColor="#9CA3AF"
+                    />
+
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.editFieldLabel}>CITY</Text>
+                        <TextInput
+                          style={styles.editInput}
+                          value={editCity}
+                          onChangeText={setEditCity}
+                          placeholder="Bengaluru"
+                          placeholderTextColor="#9CA3AF"
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.editFieldLabel}>STATE CODE</Text>
+                        <TextInput
+                          style={styles.editInput}
+                          value={editState}
+                          onChangeText={setEditState}
+                          placeholder="KA"
+                          placeholderTextColor="#9CA3AF"
+                          autoCapitalize="characters"
+                        />
+                      </View>
+                    </View>
+
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <View style={{ flex: 1.4 }}>
+                        <Text style={styles.editFieldLabel}>GSTIN</Text>
+                        <TextInput
+                          style={styles.editInput}
+                          value={editGstNumber}
+                          onChangeText={setEditGstNumber}
+                          placeholder="29AAAAA0000A1Z5"
+                          placeholderTextColor="#9CA3AF"
+                          autoCapitalize="characters"
+                        />
+                      </View>
+                      <View style={{ flex: 0.8 }}>
+                        <Text style={styles.editFieldLabel}>CGST %</Text>
+                        <TextInput
+                          style={styles.editInput}
+                          value={editCgstRate}
+                          onChangeText={setEditCgstRate}
+                          keyboardType="numeric"
+                        />
+                      </View>
+                      <View style={{ flex: 0.8 }}>
+                        <Text style={styles.editFieldLabel}>SGST %</Text>
+                        <TextInput
+                          style={styles.editInput}
+                          value={editSgstRate}
+                          onChangeText={setEditSgstRate}
+                          keyboardType="numeric"
+                        />
+                      </View>
+                    </View>
+
+                    {/* GPS Location & Delivery Section */}
+                    <View style={styles.editGeoCard}>
+                      <View style={styles.editGeoHeader}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                          <Bike size={15} color="#DE8626" />
+                          <Text style={styles.editGeoTitle}>GPS Location &amp; Delivery</Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                          <TouchableOpacity
+                            style={styles.editMapBtn}
+                            onPress={() => setEditMapPickerVisible(true)}
+                            activeOpacity={0.85}
+                          >
+                            <MapPin size={12} color="#DE8626" />
+                            <Text style={styles.editMapBtnText}>Pick on Map</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.editGpsBtn}
+                            onPress={handleDetectEditGps}
+                            disabled={editDetectingGps}
+                            activeOpacity={0.85}
+                          >
+                            {editDetectingGps ? (
+                              <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                              <>
+                                <LocateFixed size={12} color="#FFFFFF" />
+                                <Text style={styles.editGpsBtnText}>GPS</Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+
+                      <Text style={styles.editFieldLabel}>GOOGLE MAPS LINK OR "LAT, LNG"</Text>
+                      <TextInput
+                        style={styles.editInput}
+                        value={editMapLinkInput}
+                        onChangeText={handleExtractEditMapCoords}
+                        placeholder="https://maps.google.com/?q=12.9716,77.5946"
+                        placeholderTextColor="#9CA3AF"
+                        autoCapitalize="none"
+                      />
+
+                      <View style={{ flexDirection: 'row', gap: 10 }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.editFieldLabel}>LATITUDE</Text>
+                          <TextInput
+                            style={styles.editInput}
+                            value={editLatInput}
+                            onChangeText={setEditLatInput}
+                            placeholder="12.971600"
+                            placeholderTextColor="#9CA3AF"
+                            keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.editFieldLabel}>LONGITUDE</Text>
+                          <TextInput
+                            style={styles.editInput}
+                            value={editLngInput}
+                            onChangeText={setEditLngInput}
+                            placeholder="77.594600"
+                            placeholderTextColor="#9CA3AF"
+                            keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+                          />
+                        </View>
+                      </View>
+
+                      <Text style={styles.editFieldLabel}>DIETARY CLASSIFICATION</Text>
+                      <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
+                        {[
+                          { key: 'BOTH' as const, label: 'Both' },
+                          { key: 'PURE_VEG' as const, label: 'Pure Veg' },
+                          { key: 'NON_VEG' as const, label: 'Non-Veg' },
+                        ].map((opt) => {
+                          const active = editDietaryType === opt.key;
+                          return (
+                            <TouchableOpacity
+                              key={opt.key}
+                              style={[styles.editDietaryPill, active && styles.editDietaryPillActive]}
+                              onPress={() => setEditDietaryType(opt.key)}
+                              activeOpacity={0.8}
+                            >
+                              <Text style={[styles.editDietaryPillText, active && styles.editDietaryPillTextActive]}>
+                                {opt.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+
+                      <View style={{ flexDirection: 'row', gap: 10 }}>
+                        <View style={{ flex: 1.8 }}>
+                          <Text style={styles.editFieldLabel}>CUISINES</Text>
+                          <TextInput
+                            style={styles.editInput}
+                            value={editCuisines}
+                            onChangeText={setEditCuisines}
+                            placeholder="North Indian, Biryani"
+                            placeholderTextColor="#9CA3AF"
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.editFieldLabel}>PREP (MIN)</Text>
+                          <TextInput
+                            style={styles.editInput}
+                            value={editAvgPrepTime}
+                            onChangeText={setEditAvgPrepTime}
+                            keyboardType="number-pad"
+                          />
+                        </View>
+                      </View>
+
+                      <View style={styles.editSwitchRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.editSwitchTitle}>Enable Home Delivery</Text>
+                          <Text style={styles.editSwitchSub}>Requires valid GPS coordinates above</Text>
+                        </View>
+                        <Switch
+                          value={editDeliveryEnabled}
+                          onValueChange={(val) => {
+                            if (val) {
+                              const lat = editLatInput.trim() ? Number(editLatInput.trim()) : undefined;
+                              const lng = editLngInput.trim() ? Number(editLngInput.trim()) : undefined;
+                              if (!isValidCoordinates(lat, lng)) {
+                                showAlert('GPS Needed First', 'Detect GPS or pick on Map before enabling Home Delivery.', 'warning');
+                                return;
+                              }
+                            }
+                            setEditDeliveryEnabled(val);
+                          }}
+                          trackColor={{ false: '#E5E7EB', true: '#FED7AA' }}
+                          thumbColor={editDeliveryEnabled ? '#DE8626' : '#9CA3AF'}
+                        />
+                      </View>
+
+                      <View style={{ flexDirection: 'row', gap: 10 }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.editFieldLabel}>RADIUS (KM)</Text>
+                          <TextInput
+                            style={styles.editInput}
+                            value={editDeliveryRadius}
+                            onChangeText={setEditDeliveryRadius}
+                            keyboardType="numeric"
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.editFieldLabel}>FEE (₹)</Text>
+                          <TextInput
+                            style={styles.editInput}
+                            value={editDeliveryFee}
+                            onChangeText={setEditDeliveryFee}
+                            keyboardType="numeric"
+                          />
+                        </View>
+                      </View>
+
+                      <View style={{ flexDirection: 'row', gap: 10 }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.editFieldLabel}>FREE ABOVE (₹)</Text>
+                          <TextInput
+                            style={styles.editInput}
+                            value={editFreeDeliveryAbove}
+                            onChangeText={setEditFreeDeliveryAbove}
+                            placeholder="Optional"
+                            placeholderTextColor="#9CA3AF"
+                            keyboardType="numeric"
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.editFieldLabel}>MIN ORDER (₹)</Text>
+                          <TextInput
+                            style={styles.editInput}
+                            value={editMinDeliveryOrder}
+                            onChangeText={setEditMinDeliveryOrder}
+                            keyboardType="numeric"
+                          />
+                        </View>
+                      </View>
+
+                      <View style={styles.editSwitchRow}>
+                        <Text style={styles.editSwitchTitle}>Require Prepaid Payment</Text>
+                        <Switch
+                          value={editIsPaymentRequiredForDelivery}
+                          onValueChange={setEditIsPaymentRequiredForDelivery}
+                          trackColor={{ false: '#E5E7EB', true: '#FED7AA' }}
+                          thumbColor={editIsPaymentRequiredForDelivery ? '#DE8626' : '#9CA3AF'}
+                        />
+                      </View>
+
+                      <View style={[styles.editSwitchRow, { marginBottom: 0 }]}>
+                        <Text style={styles.editSwitchTitle}>Allow Cash on Delivery (COD)</Text>
+                        <Switch
+                          value={editAllowCashOnDelivery}
+                          onValueChange={setEditAllowCashOnDelivery}
+                          trackColor={{ false: '#E5E7EB', true: '#FED7AA' }}
+                          thumbColor={editAllowCashOnDelivery ? '#DE8626' : '#9CA3AF'}
+                        />
+                      </View>
+                    </View>
+
+                    <TouchableOpacity
+                      style={[styles.closeDrawerBtnWrapper, { marginTop: 14, marginBottom: 8 }]}
+                      onPress={handleSaveEditStore}
+                      disabled={editSaving}
+                      activeOpacity={0.88}
+                    >
+                      <LinearGradient
+                        colors={['#F59E0B', '#E58B24', '#DE8626', '#CB741B']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={styles.closeDrawerBtnGradient}
+                      >
+                        {editSaving ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                            <Save size={15} color="#FFFFFF" />
+                            <Text style={styles.closeDrawerBtnText}>SAVE STORE &amp; LOCATION</Text>
+                          </View>
+                        )}
+                      </LinearGradient>
+                    </TouchableOpacity>
+                  </ScrollView>
+                )}
+              </View>
+            </View>
+          </Modal>
+
+          <MapLocationPickerModal
+            visible={editMapPickerVisible}
+            onClose={() => setEditMapPickerVisible(false)}
+            initialLatitude={editLatInput.trim() ? Number(editLatInput.trim()) : null}
+            initialLongitude={editLngInput.trim() ? Number(editLngInput.trim()) : null}
+            addressHint={[editAddress, editCity, editState].filter(Boolean).join(', ')}
+            onConfirm={({ latitude, longitude, resolvedAddress }) => {
+              setEditLatInput(formatCoordInput(latitude));
+              setEditLngInput(formatCoordInput(longitude));
+              if (!editAddress.trim() && resolvedAddress?.address) {
+                setEditAddress(resolvedAddress.address);
+              }
+              if (!editCity.trim() && resolvedAddress?.city) {
+                setEditCity(resolvedAddress.city);
+              }
+            }}
+          />
         </View>
       </KeyboardAvoidingView>
       <GildedAlertModal
@@ -1062,6 +1717,113 @@ const styles = StyleSheet.create({
     fontSize: Typography.fontSize.body2,
     fontWeight: Typography.fontWeight.bold,
     letterSpacing: 0.5,
+  },
+  editFieldLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#78716C',
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  editInput: {
+    backgroundColor: '#FAF7F2',
+    borderWidth: 1,
+    borderColor: '#E7E1DA',
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    fontSize: 12.5,
+    color: '#1F2937',
+    marginBottom: 10,
+  },
+  editGeoCard: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 4,
+  },
+  editGeoHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    gap: 8,
+  },
+  editGeoTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#1F2937',
+  },
+  editMapBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DE8626',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  editMapBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#DE8626',
+  },
+  editGpsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#DE8626',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  editGpsBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  editDietaryPill: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E7E1DA',
+    backgroundColor: '#FFFFFF',
+  },
+  editDietaryPillActive: {
+    backgroundColor: '#DE8626',
+    borderColor: '#DE8626',
+  },
+  editDietaryPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#5C4E3D',
+  },
+  editDietaryPillTextActive: {
+    color: '#FFFFFF',
+  },
+  editSwitchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+    marginBottom: 6,
+    gap: 10,
+  },
+  editSwitchTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1F2937',
+  },
+  editSwitchSub: {
+    fontSize: 10.5,
+    color: '#78716C',
   },
 });
 

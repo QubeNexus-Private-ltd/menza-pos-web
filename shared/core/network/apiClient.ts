@@ -3,6 +3,7 @@ import { APP_CONSTANTS } from '../constants/appConstants';
 import { useAuthStore } from '../../presentation/state/useAuthStore';
 import { logger } from '../logging';
 import { SubscriptionEvents } from '../utils/subscriptionEvents';
+import { AuthEvents } from '../utils/authEvents';
 
 /**
  * Client-Side Rate Limiter & Request Throttler Engine
@@ -118,7 +119,7 @@ class ApiCacheManager {
   private routeTtl: Array<{ pattern: string; ttlMs: number }> = [
     { pattern: '/CategoryMaster', ttlMs: 30000 },
     { pattern: '/ItemMaster', ttlMs: 30000 },
-    { pattern: '/RestaurantConfiguration', ttlMs: 60000 },
+    { pattern: '/RestaurantConfig', ttlMs: 60000 },
     { pattern: '/RestaurantTable', ttlMs: 15000 },
     { pattern: '/Reports', ttlMs: 15000 },
     { pattern: '/Order/TodayRevenue', ttlMs: 10000 },
@@ -126,6 +127,13 @@ class ApiCacheManager {
   ];
 
   private getTtl(url: string): number {
+    if (
+      url.includes('/OperatingStatus') ||
+      url.includes('/OperatingHistory') ||
+      url.includes('/AuditLogs')
+    ) {
+      return 0;
+    }
     const match = this.routeTtl.find((r) => url.includes(r.pattern));
     return match ? match.ttlMs : 0;
   }
@@ -187,9 +195,25 @@ class ApiCacheManager {
       }
     }
   }
+
+  /** Invalidates order, report, wallet, and table caches together after order mutations */
+  invalidateOrderRelatedCaches(): void {
+    this.invalidate('/Order');
+    this.invalidate('/Reports');
+    this.invalidate('/Wallet');
+    this.invalidate('/RestaurantTable');
+  }
 }
 
 export const apiCacheManager = new ApiCacheManager();
+
+// Clear cached GET responses on auth session change so fresh logins never read stale data
+AuthEvents.subscribeLogin(() => {
+  apiCacheManager.invalidate();
+});
+AuthEvents.subscribeLogout(() => {
+  apiCacheManager.invalidate();
+});
 
 export const apiRateLimiter = new ApiRateLimiter();
 
@@ -253,9 +277,22 @@ const rawRequest = apiClient.request.bind(apiClient);
     return promise;
   }
 
-  // Invalidate on mutations
+  // Invalidate on mutations (both before and after request completion so concurrent GETs cannot repopulate stale data)
   if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
-    apiCacheManager.invalidate(config?.url || '');
+    const reqUrl = config?.url || '';
+    const isOrderMutation = reqUrl.toLowerCase().includes('/order');
+    const clearCaches = () => {
+      if (isOrderMutation) {
+        apiCacheManager.invalidateOrderRelatedCaches();
+      } else {
+        apiCacheManager.invalidate(reqUrl);
+      }
+    };
+    clearCaches();
+    return rawRequest(config).then((res: any) => {
+      clearCaches();
+      return res;
+    });
   }
 
   return rawRequest(config);

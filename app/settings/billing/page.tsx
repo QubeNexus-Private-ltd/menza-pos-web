@@ -36,6 +36,7 @@ import {
   CANONICAL_FEATURES,
 } from '@shared/core/utils/entitlementCatalog';
 import { SubscriptionService } from '@/services/subscriptionService';
+import { hasRestaurantClaimedPlan, isOneTimeTrialPlan } from '@shared/core/utils/trialEligibility';
 import {
   SubscriptionPlan,
   UserSubscriptionStatus,
@@ -186,7 +187,7 @@ export default function SubscriptionBillingPage() {
       setLoading(true);
       const [subRes, plansRes, histRes] = await Promise.allSettled([
         SubscriptionService.getRestaurantSubscription(currentRestId),
-        SubscriptionService.getPlans(),
+        SubscriptionService.getPlans(currentRestId),
         SubscriptionService.getSubscriptionHistory(currentRestId),
       ]);
 
@@ -484,7 +485,7 @@ export default function SubscriptionBillingPage() {
         <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-5xl mx-auto">
           <button
             onClick={() => router.push('/settings')}
-            className="flex items-center gap-1.5 text-xs font-semibold text-[#667085] hover:text-[#1E2930] dark:hover:text-[#F3F4F6]"
+            className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Back to Settings</span>
@@ -492,10 +493,10 @@ export default function SubscriptionBillingPage() {
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-extrabold tracking-tight text-[#1E2930] dark:text-[#F3F4F6]">
+              <h1 className="text-2xl font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                 Subscription Details & Licensing
               </h1>
-              <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+              <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
                 Manage your active Menza tier, renewal dates, billing cycles, feature entitlements, and payment history
               </p>
             </div>
@@ -505,26 +506,28 @@ export default function SubscriptionBillingPage() {
                 <button
                   type="button"
                   onClick={handleOpenActiveSubInvoice}
-                  className="inline-flex items-center gap-1.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 transition-all hover:scale-[1.02] active:scale-[0.98] shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[#CBEAD4] dark:border-emerald-900/40 bg-[#EDF9F0] dark:bg-emerald-950/30 hover:bg-emerald-500/20 px-4 py-2.5 text-xs font-bold text-[#087A50] dark:text-emerald-400 transition-all hover:scale-[1.02] active:scale-[0.98] shadow-xs cursor-pointer"
                   title="Download / View Subscription Tax Invoice"
                 >
-                  <FileText className="h-3.5 w-3.5 text-emerald-600" />
+                  <FileText className="h-3.5 w-3.5 text-[#087A50]" />
                   <span>Download Tax Invoice</span>
                   <Download className="h-3.5 w-3.5 opacity-80" />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => useSubscriptionStore.getState().openRenewalModal(undefined, 'renew')}
-                className="inline-flex items-center gap-1.5 rounded-2xl bg-[#DE8626] px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-[#DE8626]/20 hover:bg-[#C4721C] transition-all hover:scale-[1.02] active:scale-[0.98]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Renew Current Plan</span>
-              </button>
+              {!isOneTimeTrialPlan(matchedPlan) && (
+                <button
+                  type="button"
+                  onClick={() => useSubscriptionStore.getState().openRenewalModal(undefined, 'renew')}
+                  className="inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-[#E87916]/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Renew Current Plan</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => useSubscriptionStore.getState().openRenewalModal(undefined, 'explore')}
-                className="inline-flex items-center gap-1.5 rounded-2xl border border-[#DE8626] bg-amber-500/10 px-4 py-2.5 text-xs font-bold text-[#DE8626] hover:bg-[#DE8626] hover:text-white transition-all hover:scale-[1.02] active:scale-[0.98]"
+                className="inline-flex items-center gap-1.5 rounded-2xl border border-[#E87916]/35 bg-[#FFEBD6]/70 dark:bg-[#E87916]/15 px-4 py-2.5 text-xs font-bold text-[#B45309] dark:text-[#FF9D42] hover:bg-[#E87916] hover:text-white transition-all hover:scale-[1.02] active:scale-[0.98]"
               >
                 <Layers className="h-3.5 w-3.5" />
                 <span>Explore Plans</span>
@@ -537,15 +540,15 @@ export default function SubscriptionBillingPage() {
           ) : (
             <>
               {/* Active Subscription Overview & Details Card */}
-              <div className="rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-6 shadow-sm space-y-6">
+              <div className="rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-card space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3.5">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-500/10 text-[#DE8626]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
                   <Crown className="h-6 w-6" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-lg font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                    <h3 className="text-lg font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                       {activeSub?.planName || matchedPlan?.subscriptionName || 'Store Subscription License'}
                     </h3>
                     <span
@@ -587,12 +590,12 @@ export default function SubscriptionBillingPage() {
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-[#FAF7F2] dark:bg-[#151A20] border border-[#E7E1DA] dark:border-[#2B3540] px-4 py-3 text-left sm:text-right min-w-[135px]">
-                <span className="text-[11px] font-semibold text-[#667085]">Days Remaining</span>
-                <p className="text-2xl font-black text-[#DE8626]">
+              <div className="rounded-2xl bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] px-4 py-3 text-left sm:text-right min-w-[135px]">
+                <span className="text-[11px] font-semibold text-[#64748B]">Days Remaining</span>
+                <p className="text-2xl font-black text-[#E87916] tabular-nums">
                   {activeSub ? totalDaysLeft : 0} Days
                 </p>
-                <span className="text-[10px] text-[#667085]">
+                <span className="text-[10px] text-[#64748B]">
                   {hasQueuedRenewal ? `Includes +${queuedRenewalDays}d renewal` : `Expires ${expiryFormatted}`}
                 </span>
               </div>
@@ -602,8 +605,8 @@ export default function SubscriptionBillingPage() {
             {activeSub && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6] flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5 text-[#DE8626]" />
+                  <span className="font-bold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 text-[#E87916]" />
                     {activeSub.isExpired
                       ? 'Current subscription cycle has ended'
                       : `${currentCycleDaysLeft} days remaining in current cycle`}
@@ -629,25 +632,25 @@ export default function SubscriptionBillingPage() {
 
             {/* 6-Card Subscription Metadata Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-1">
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#667085] dark:text-[#94A3B8]">
-                  <Calendar className="h-4 w-4 text-[#DE8626]" />
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                  <Calendar className="h-4 w-4 text-[#E87916]" />
                   <span>Activated / Start Date</span>
                 </div>
-                <p className="mt-1.5 text-sm font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                <p className="mt-1.5 text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                   {startFormatted}
                 </p>
-                <span className="text-[11px] text-[#667085]">
+                <span className="text-[11px] text-[#64748B]">
                   Status: {activeSub?.status || 'Active'}
                 </span>
               </div>
 
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#667085] dark:text-[#94A3B8]">
-                  <Clock className="h-4 w-4 text-[#DE8626]" />
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                  <Clock className="h-4 w-4 text-[#E87916]" />
                   <span>Expiry / Renewal Date</span>
                 </div>
-                <p className="mt-1.5 text-sm font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                <p className="mt-1.5 text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                   {expiryFormatted}
                 </p>
                 <span className="text-[11px] text-[#667085]">
@@ -657,46 +660,46 @@ export default function SubscriptionBillingPage() {
                 </span>
               </div>
 
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 flex flex-col justify-between">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 flex flex-col justify-between">
                 <div>
-                  <div className="flex items-center justify-between text-xs font-semibold text-[#667085] dark:text-[#94A3B8]">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
                     <div className="flex items-center gap-2">
-                      <CreditCard className="h-4 w-4 text-emerald-600" />
+                      <CreditCard className="h-4 w-4 text-[#087A50]" />
                       <span>Amount Paid</span>
                     </div>
                     {Boolean(activeSub?.invoiceNumber) && Number(activeSub?.amountPaid || 0) > 0 && (
                       <button
                         type="button"
                         onClick={handleOpenActiveSubInvoice}
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold transition-all cursor-pointer shadow-xs"
+                        className="inline-flex items-center gap-1 rounded-md bg-[#EDF9F0] dark:bg-emerald-950/30 hover:bg-emerald-500/20 text-[#087A50] dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-900/40 px-2 py-0.5 text-[10px] font-bold transition-all cursor-pointer shadow-xs"
                         title="Download / View GST Tax Invoice"
                       >
-                        <FileText className="h-3 w-3 text-emerald-600" />
+                        <FileText className="h-3 w-3 text-[#087A50]" />
                         <span>Tax Invoice</span>
                         <Download className="h-2.5 w-2.5 opacity-80" />
                       </button>
                     )}
                   </div>
-                  <p className="mt-1.5 text-sm font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <p className="mt-1.5 text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                     ?{Number(activeSub?.amountPaid ?? matchedPlan?.finalPrice ?? matchedPlan?.price ?? 0).toLocaleString('en-IN')}
                   </p>
                 </div>
-                <div className="pt-1 flex items-center justify-between text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                <div className="pt-1 flex items-center justify-between text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                   <span>Billing Cycle: {matchedPlan?.billingCycle || `${planDurationDays} Days`}</span>
                   {activeSub?.invoiceNumber && (
-                    <span className="font-mono text-[10px] text-emerald-600 font-semibold">
+                    <span className="font-mono text-[10px] text-[#087A50] font-semibold">
                       {activeSub.invoiceNumber}
                     </span>
                   )}
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#667085] dark:text-[#94A3B8]">
-                  <Hash className="h-4 w-4 text-[#DE8626]" />
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                  <Hash className="h-4 w-4 text-[#E87916]" />
                   <span>Payment Reference</span>
                 </div>
-                <p className="mt-1.5 text-xs font-extrabold text-[#1E2930] dark:text-[#F3F4F6] truncate" title={activeSub?.paymentReferenceNo || 'N/A'}>
+                <p className="mt-1.5 text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC] truncate" title={activeSub?.paymentReferenceNo || 'N/A'}>
                   {activeSub?.paymentReferenceNo || 'Direct / Admin Assigned'}
                 </p>
                 <span className="text-[11px] text-[#667085]">
@@ -704,12 +707,12 @@ export default function SubscriptionBillingPage() {
                 </span>
               </div>
 
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#667085] dark:text-[#94A3B8]">
-                  <Percent className="h-4 w-4 text-[#DE8626]" />
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                  <Percent className="h-4 w-4 text-[#E87916]" />
                   <span>Platform Fee Structure</span>
                 </div>
-                <p className="mt-1.5 text-sm font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                <p className="mt-1.5 text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                   {effectiveFeeDisplay}
                 </p>
                 <span
@@ -730,38 +733,38 @@ export default function SubscriptionBillingPage() {
                 </span>
               </div>
 
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#667085] dark:text-[#94A3B8]">
-                  <Wallet className="h-4 w-4 text-emerald-600" />
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                  <Wallet className="h-4 w-4 text-[#087A50]" />
                   <span>Included Wallet Credit</span>
                 </div>
-                <p className="mt-1.5 text-sm font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                <p className="mt-1.5 text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   ?{Number(matchedPlan?.includedWalletCredit || 0).toLocaleString('en-IN')}
                 </p>
-                <span className="text-[11px] text-[#667085]">
+                <span className="text-[11px] text-[#64748B]">
                   Credited on plan activation/renewal
                 </span>
               </div>
             </div>
 
             {/* Feature Entitlements & Commissions */}
-            <div className="border-t border-[#E7E1DA] dark:border-[#2B3540] pt-6">
+            <div className="border-t border-[#E8E5DF] dark:border-[#26323E] pt-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#1E2930] dark:text-[#F3F4F6]">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#172033] dark:text-[#F8FAFC]">
                       Active Plan Feature Entitlements & Commissions
                     </h4>
-                    <span className="rounded-md bg-stone-100 dark:bg-[#252C34] px-2 py-0.5 text-[10px] font-bold text-[#DE8626]">
+                    <span className="rounded-md bg-[#FFEBD6] dark:bg-[#E87916]/15 border border-[#E87916]/25 px-2 py-0.5 text-[10px] font-bold text-[#B45309] dark:text-[#FF9D42]">
                       {effectiveFeeDisplay} Total
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] mt-0.5">
+                  <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                     Live channel permissions and associated transaction fees deducted per order
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EDF9F0] dark:bg-emerald-950/30 border border-[#CBEAD4] dark:border-emerald-900/40 px-2.5 py-1 text-xs font-bold text-[#087A50] dark:text-emerald-400">
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>{enabledEntitlements.length} / {entitlementItems.length} Enabled</span>
                   </span>
@@ -774,23 +777,23 @@ export default function SubscriptionBillingPage() {
                     key={item.key}
                     className={`relative flex flex-col justify-between rounded-2xl p-4 border transition-all ${
                       item.enabled
-                        ? 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] shadow-xs hover:border-[#DE8626]/40'
-                        : 'border-[#E7E1DA]/50 dark:border-[#2B3540]/50 bg-black/[0.02] dark:bg-white/[0.02] opacity-60'
+                        ? 'border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] shadow-xs hover:border-[#E87916]/45'
+                        : 'border-[#E8E5DF]/60 dark:border-[#26323E]/50 bg-[#F8F7F4]/60 dark:bg-[#11151B]/50 opacity-60'
                     }`}
                   >
                     <div>
                       {/* Category & Status */}
                       <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="rounded-md bg-stone-100 dark:bg-[#252C34] px-2 py-0.5 text-[9px] font-bold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+                        <span className="rounded-md bg-[#F8F7F4] dark:bg-[#11151B] px-2 py-0.5 text-[9px] font-bold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
                           {item.category}
                         </span>
                         {item.enabled ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#EDF9F0] dark:bg-emerald-950/30 border border-[#CBEAD4] dark:border-emerald-900/40 px-2 py-0.5 text-[10px] font-bold text-[#087A50] dark:text-emerald-400">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A] animate-pulse" />
                             Active
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-stone-200/80 dark:bg-stone-800 px-2 py-0.5 text-[10px] font-bold text-[#667085] dark:text-[#94A3B8]">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-stone-200/80 dark:bg-stone-800 px-2 py-0.5 text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8]">
                             <Lock className="h-2.5 w-2.5" />
                             Locked
                           </span>
@@ -802,8 +805,8 @@ export default function SubscriptionBillingPage() {
                         <div
                           className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${
                             item.enabled
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                              : 'bg-stone-100 dark:bg-stone-800 text-[#667085]'
+                              ? 'bg-[#EDF9F0] dark:bg-emerald-950/30 text-[#087A50] dark:text-emerald-400'
+                              : 'bg-stone-100 dark:bg-stone-800 text-[#64748B]'
                           }`}
                         >
                           {item.enabled ? (
@@ -816,13 +819,13 @@ export default function SubscriptionBillingPage() {
                           <h5
                             className={`text-xs font-bold leading-snug ${
                               item.enabled
-                                ? 'text-[#1E2930] dark:text-[#F3F4F6]'
-                                : 'text-[#667085] dark:text-[#94A3B8] line-through'
+                                ? 'text-[#172033] dark:text-[#F8FAFC]'
+                                : 'text-[#64748B] dark:text-[#94A3B8] line-through'
                             }`}
                           >
                             {item.label}
                           </h5>
-                          <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] mt-0.5 line-clamp-2 leading-relaxed">
+                          <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 line-clamp-2 leading-relaxed">
                             {item.description}
                           </p>
                         </div>
@@ -830,18 +833,18 @@ export default function SubscriptionBillingPage() {
                     </div>
 
                     {/* Commission Rate Footer */}
-                    <div className="mt-3.5 pt-3 border-t border-[#E7E1DA]/70 dark:border-[#2B3540]/70 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1 text-[10px] font-semibold text-[#667085] dark:text-[#94A3B8]">
-                        <Percent className="h-3 w-3 text-[#DE8626]" />
+                    <div className="mt-3.5 pt-3 border-t border-[#E8E5DF] dark:border-[#26323E] flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1 text-[10px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                        <Percent className="h-3 w-3 text-[#E87916]" />
                         <span>Commission:</span>
                       </div>
                       <span
                         className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold ${
                           !item.enabled
-                            ? 'bg-stone-100 dark:bg-stone-800 text-[#667085]'
+                            ? 'bg-stone-100 dark:bg-stone-800 text-[#64748B]'
                             : item.isSurcharge
-                            ? 'bg-amber-500/15 border border-amber-500/30 text-[#DE8626] dark:text-amber-400'
-                            : 'bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400'
+                            ? 'bg-[#FFEBD6] border border-[#E87916]/25 text-[#B45309] dark:text-amber-400'
+                            : 'bg-[#EDF9F0] dark:bg-emerald-950/30 border border-[#CBEAD4] dark:border-emerald-900/40 text-[#087A50] dark:text-emerald-400'
                         }`}
                         title={item.commissionDesc}
                       >
@@ -858,10 +861,10 @@ export default function SubscriptionBillingPage() {
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-[#667085] uppercase tracking-wider">
+                <h2 className="text-sm font-bold text-[#64748B] uppercase tracking-wider">
                   Available Store Plans ({plans.length})
                 </h2>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-0.5">
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                   Select any plan tier below to inspect its full commercial terms and consolidated feature checklist
                 </p>
               </div>
@@ -876,65 +879,74 @@ export default function SubscriptionBillingPage() {
                 const duration = plan.durationInDays || plan.durationDays || 30;
                 const planFeatures = getPlanFeatureList(plan as any);
                 const enabledCount = planFeatures.filter((f) => f.enabled).length;
+                const trialAlreadyUsed = hasRestaurantClaimedPlan(plan, activeSub, history);
 
                 return (
                   <div
                     key={plan.id}
-                    onClick={() => setSelectedPlanId(plan.id)}
-                    className={`relative flex flex-col justify-between rounded-3xl border p-6 cursor-pointer transition-all ${
-                      isSelected
-                        ? 'border-2 border-[#DE8626] bg-amber-500/5 shadow-md shadow-amber-500/10 ring-2 ring-[#DE8626]'
+                    onClick={() => {
+                      if (!trialAlreadyUsed) setSelectedPlanId(plan.id);
+                    }}
+                    className={`relative flex flex-col justify-between rounded-3xl border p-6 transition-all ${
+                      trialAlreadyUsed
+                        ? 'border-stone-200 dark:border-stone-800 bg-stone-100/70 dark:bg-stone-900/50 opacity-65 cursor-not-allowed'
+                        : isSelected
+                        ? 'border-2 border-[#E87916] bg-[#FFEBD6]/20 dark:bg-[#E87916]/10 shadow-md shadow-[#E87916]/10 ring-2 ring-[#E87916]/40 cursor-pointer'
                         : isCurrent
-                        ? 'border-2 border-[#DE8626]/60 bg-white dark:bg-[#1B2127] ring-1 ring-[#DE8626]/20'
-                        : 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] hover:border-[#DE8626]/60 hover:shadow-md'
+                        ? 'border-2 border-[#087A50]/60 bg-white dark:bg-[#161B22] ring-1 ring-[#087A50]/20 cursor-pointer'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] hover:border-[#E87916]/60 hover:shadow-card-hover cursor-pointer'
                     }`}
                   >
-                    {isCurrent ? (
-                      <span className="absolute top-4 right-4 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-600 uppercase">
+                    {trialAlreadyUsed ? (
+                      <span className="absolute top-4 right-4 rounded-full bg-stone-500/15 border border-stone-500/30 px-2.5 py-0.5 text-[10px] font-extrabold text-stone-600 dark:text-stone-300 uppercase">
+                        Trial Used
+                      </span>
+                    ) : isCurrent ? (
+                      <span className="absolute top-4 right-4 rounded-full bg-[#EDF9F0] dark:bg-emerald-950/30 border border-[#CBEAD4] dark:border-emerald-900/40 px-2.5 py-0.5 text-[10px] font-extrabold text-[#087A50] uppercase">
                         Current Plan
                       </span>
                     ) : isSelected ? (
-                      <span className="absolute top-4 right-4 rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-[10px] font-extrabold text-[#DE8626] uppercase">
+                      <span className="absolute top-4 right-4 rounded-full bg-[#FFEBD6] border border-[#E87916]/30 px-2.5 py-0.5 text-[10px] font-extrabold text-[#E87916] uppercase">
                         Selected Tier
                       </span>
                     ) : null}
 
                     <div>
                       <div className="flex items-center gap-1.5 mb-2">
-                        <Crown className="h-4 w-4 text-[#DE8626]" />
-                        <span className="text-xs font-bold text-[#DE8626] uppercase tracking-wider">
+                        <Crown className="h-4 w-4 text-[#E87916]" />
+                        <span className="text-xs font-bold text-[#E87916] uppercase tracking-wider">
                           {plan.billingCycle || 'Monthly'}
                         </span>
                       </div>
 
-                      <h3 className="text-lg font-bold text-[#1E2930] dark:text-[#F3F4F6] pr-20">
+                      <h3 className="text-lg font-bold text-[#172033] dark:text-[#F8FAFC] pr-20">
                         {plan.subscriptionName || plan.planName}
                       </h3>
-                      <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1 min-h-[32px]">
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1 min-h-[32px]">
                         {plan.description || 'Full POS, KOT ticketing, digital catalog, and reports.'}
                       </p>
 
-                      <div className="my-4 flex items-baseline gap-1.5">
-                        <span className="text-3xl font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                      <div className="my-4 flex items-baseline gap-1.5 tabular-nums">
+                        <span className="text-3xl font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                           ₹{price.toLocaleString('en-IN')}
                         </span>
                         {originalPrice > price && (
-                          <span className="text-xs text-[#667085] line-through">
+                          <span className="text-xs text-[#64748B] line-through">
                             ₹{originalPrice.toLocaleString('en-IN')}
                           </span>
                         )}
-                        <span className="text-xs text-[#667085]">
+                        <span className="text-xs text-[#64748B]">
                           / {duration} days
                         </span>
                       </div>
 
-                      <p className="text-[10px] text-[#667085] dark:text-[#94A3B8] -mt-2 mb-3">
-                        Includes GST • Menza Supplier GSTIN: <span className="font-mono font-semibold text-[#DE8626]">{activeSub?.platformGst?.platformGstin || '27AABCM8821F1ZX'}</span>
+                      <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] -mt-2 mb-3">
+                        Includes GST • Menza Supplier GSTIN: <span className="font-mono font-semibold text-[#E87916]">{activeSub?.platformGst?.platformGstin || '27AABCM8821F1ZX'}</span>
                       </p>
 
                       {/* Commercial & Benefit Badges */}
                       <div className="flex flex-wrap gap-1.5 mb-3.5">
-                        <span className="rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-extrabold text-[#92400E] dark:text-amber-300">
+                        <span className="rounded-md bg-[#FFEBD6] border border-[#E87916]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#B45309] dark:text-amber-300">
                           {plan.baseCommissionPercentage !== undefined && plan.baseCommissionPercentage > 0
                             ? `${plan.baseCommissionPercentage}% QR Platform Fee`
                             : '0% Platform Fee'}
@@ -942,21 +954,21 @@ export default function SubscriptionBillingPage() {
                             ? ` (Min ₹${plan.minCommissionFloorPerOrder})`
                             : ''}
                         </span>
-                        <span className="rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                        <span className="rounded-md bg-[#EDF9F0] dark:bg-emerald-950/30 border border-[#CBEAD4] dark:border-emerald-900/40 px-2 py-0.5 text-[10px] font-extrabold text-[#087A50] dark:text-emerald-300">
                           🛡️ Menza Absorbs PG Fee
                         </span>
                         {plan.includedWalletCredit ? (
-                          <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+                          <span className="rounded-md bg-[#EDF9F0] dark:bg-emerald-950/30 px-2 py-0.5 text-[10px] font-bold text-[#087A50]">
                             +₹{plan.includedWalletCredit} Wallet Bonus
                           </span>
                         ) : null}
                       </div>
 
                       {/* Consolidated Feature Entitlement Highlights Grid (Pills) */}
-                      <div className="border-t border-[#E7E1DA]/60 dark:border-[#2B3540]/60 pt-3">
-                        <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[#667085] dark:text-[#94A3B8] mb-2">
+                      <div className="border-t border-[#E8E5DF] dark:border-[#26323E] pt-3">
+                        <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8] mb-2">
                           <span>Plan Entitlements</span>
-                          <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                          <span className="text-[#087A50] dark:text-emerald-400 font-bold">
                             {enabledCount} / {planFeatures.length} Included
                           </span>
                         </div>
@@ -966,18 +978,18 @@ export default function SubscriptionBillingPage() {
                               key={`plan-${plan.id}-feat-${feat.key}`}
                               className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold border transition-all ${
                                 feat.enabled
-                                  ? 'border-emerald-500/20 bg-emerald-500/5 text-[#1E2930] dark:text-[#F3F4F6]'
-                                  : 'border-stone-200 dark:border-stone-800 bg-stone-100/40 dark:bg-stone-900/40 text-[#8C7A6B] dark:text-[#64748B] opacity-50'
+                                  ? 'border-[#CBEAD4] dark:border-emerald-900/40 bg-[#EDF9F0]/60 dark:bg-emerald-950/20 text-[#172033] dark:text-[#F8FAFC]'
+                                  : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4]/50 dark:bg-[#11151B]/50 text-[#64748B] opacity-55'
                               }`}
                             >
                               {feat.enabled ? (
-                                <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <CheckCircle2 className="h-3 w-3 text-[#087A50] dark:text-emerald-400 shrink-0" />
                               ) : (
                                 <Lock className="h-2.5 w-2.5 text-stone-400 shrink-0" />
                               )}
                               <span className="truncate">{feat.shortLabel}</span>
                               {feat.enabled && feat.commissionBadge ? (
-                                <span className="ml-auto text-[9px] font-extrabold text-[#DE8626] shrink-0">
+                                <span className="ml-auto text-[9px] font-extrabold text-[#E87916] shrink-0">
                                   {feat.commissionBadge}
                                 </span>
                               ) : null}
@@ -987,23 +999,33 @@ export default function SubscriptionBillingPage() {
                       </div>
                     </div>
 
-                    <div className="mt-5 pt-3 border-t border-[#E7E1DA]/40 dark:border-[#2B3540]/40">
+                    <div className="mt-5 pt-3 border-t border-[#E8E5DF] dark:border-[#26323E]">
                       <button
+                        disabled={trialAlreadyUsed}
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (trialAlreadyUsed) return;
                           useSubscriptionStore
                             .getState()
                             .openRenewalModal(plan, isCurrent ? 'renew' : 'explore');
                         }}
                         className={`w-full rounded-2xl border py-3 text-xs font-bold transition-all shadow-sm ${
-                          isCurrent
-                            ? 'border-[#DE8626] bg-[#DE8626] text-white hover:bg-[#C4721C]'
+                          trialAlreadyUsed
+                            ? 'border-stone-300 dark:border-stone-700 bg-stone-200 dark:bg-stone-800 text-stone-500 cursor-not-allowed'
+                            : isCurrent
+                            ? 'border-transparent bg-gradient-to-r from-[#087A50] to-[#063D30] text-white hover:opacity-95'
                             : isSelected
-                            ? 'border-[#DE8626] bg-[#DE8626] text-white hover:bg-[#C4721C]'
-                            : 'border-[#DE8626] bg-amber-500/10 text-[#DE8626] hover:bg-[#DE8626] hover:text-white'
+                            ? 'border-transparent bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white hover:from-[#F27408] hover:to-[#D66300]'
+                            : 'border-[#E87916]/35 bg-[#FFEBD6]/60 text-[#B45309] hover:bg-[#E87916] hover:text-white'
                         }`}
                       >
-                        {isCurrent ? 'Renew Current Plan' : isSelected ? 'Activate Selected Tier' : 'Select & Activate'}
+                        {trialAlreadyUsed
+                          ? 'Trial Already Used (One-Time Only)'
+                          : isCurrent
+                          ? 'Renew Current Plan'
+                          : isSelected
+                          ? 'Activate Selected Tier'
+                          : 'Select & Activate'}
                       </button>
                     </div>
                   </div>
@@ -1013,27 +1035,27 @@ export default function SubscriptionBillingPage() {
 
             {/* Detailed Consolidated Entitlement Breakdown for Selected Plan */}
             {selectedPlan && (
-              <div className="rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-6 space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E7E1DA]/80 dark:border-[#2B3540]/80 pb-4">
+              <div className="rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E8E5DF] dark:border-[#26323E] pb-4">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <Crown className="h-5 w-5 text-[#DE8626]" />
-                      <h3 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                      <Crown className="h-5 w-5 text-[#E87916]" />
+                      <h3 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                         Detailed Entitlements for {selectedPlan.subscriptionName || selectedPlan.planName}
                       </h3>
-                      <span className="rounded-md bg-stone-100 dark:bg-[#252C34] px-2.5 py-0.5 text-[10px] font-bold text-[#DE8626]">
+                      <span className="rounded-md bg-[#FFEBD6] dark:bg-[#E87916]/15 border border-[#E87916]/25 px-2.5 py-0.5 text-[10px] font-bold text-[#B45309] dark:text-[#FF9D42]">
                         {selectedPlan.baseCommissionPercentage !== undefined && selectedPlan.baseCommissionPercentage > 0
                           ? `${selectedPlan.baseCommissionPercentage}% QR Platform Fee`
                           : '0% Platform Fee'}
                       </span>
                     </div>
-                    <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
+                    <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
                       Consolidated 5-category feature entitlement checklist for store owner and cashier clarity
                     </p>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 px-3 py-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EDF9F0] dark:bg-emerald-950/30 border border-[#CBEAD4] dark:border-emerald-900/40 px-3 py-1.5 text-xs font-bold text-[#087A50] dark:text-emerald-400">
                       <CheckCircle2 className="h-4 w-4" />
                       <span>
                         {getPlanFeatureList(selectedPlan as any).filter((f) => f.enabled).length} / {getPlanFeatureList(selectedPlan as any).length} Included
@@ -1049,22 +1071,22 @@ export default function SubscriptionBillingPage() {
                       key={`selected-plan-ent-${item.key}`}
                       className={`flex flex-col justify-between rounded-2xl p-4 border transition-all ${
                         item.enabled
-                          ? 'border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] shadow-xs'
-                          : 'border-[#E7E1DA]/50 dark:border-[#2B3540]/50 bg-black/[0.02] dark:bg-white/[0.02] opacity-60'
+                          ? 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] shadow-xs'
+                          : 'border-[#E8E5DF]/50 dark:border-[#26323E]/50 bg-black/[0.02] dark:bg-white/[0.02] opacity-60'
                       }`}
                     >
                       <div>
                         <div className="flex items-center justify-between gap-1.5 mb-2">
-                          <span className="rounded-md bg-stone-100 dark:bg-[#252C34] px-2 py-0.5 text-[9px] font-bold text-[#667085] dark:text-[#94A3B8] uppercase tracking-wider">
+                          <span className="rounded-md bg-[#F8F7F4] dark:bg-[#11151B] px-2 py-0.5 text-[9px] font-bold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
                             {item.category}
                           </span>
                           {item.enabled ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#EDF9F0] dark:bg-emerald-950/30 border border-[#CBEAD4] dark:border-emerald-900/40 px-2 py-0.5 text-[10px] font-bold text-[#087A50] dark:text-emerald-400">
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A] animate-pulse" />
                               Included
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-stone-200/80 dark:bg-stone-800 px-2 py-0.5 text-[10px] font-bold text-[#667085] dark:text-[#94A3B8]">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-stone-200/80 dark:bg-stone-800 px-2 py-0.5 text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8]">
                               <Lock className="h-2.5 w-2.5" />
                               Locked
                             </span>
@@ -1075,8 +1097,8 @@ export default function SubscriptionBillingPage() {
                           <div
                             className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${
                               item.enabled
-                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                : 'bg-stone-100 dark:bg-stone-800 text-[#667085]'
+                                ? 'bg-[#EDF9F0] dark:bg-emerald-950/30 text-[#087A50] dark:text-emerald-400'
+                                : 'bg-stone-100 dark:bg-stone-800 text-[#64748B]'
                             }`}
                           >
                             {item.enabled ? (
@@ -1089,24 +1111,24 @@ export default function SubscriptionBillingPage() {
                             <h4
                               className={`text-xs font-bold leading-tight ${
                                 item.enabled
-                                  ? 'text-[#1E2930] dark:text-[#F3F4F6]'
-                                  : 'text-[#667085] dark:text-[#94A3B8] line-through'
+                                  ? 'text-[#172033] dark:text-[#F8FAFC]'
+                                  : 'text-[#64748B] dark:text-[#94A3B8] line-through'
                               }`}
                             >
                               {item.label}
                             </h4>
-                            <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] mt-1 line-clamp-2 leading-relaxed">
+                            <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-1 line-clamp-2 leading-relaxed">
                               {item.description}
                             </p>
                           </div>
                         </div>
                       </div>
 
-                      <div className="mt-3.5 pt-2.5 border-t border-[#E7E1DA]/70 dark:border-[#2B3540]/70 flex items-center justify-between text-[11px]">
-                        <span className="text-[#667085] dark:text-[#94A3B8]">Fee Structure:</span>
+                      <div className="mt-3.5 pt-2.5 border-t border-[#E8E5DF] dark:border-[#26323E] flex items-center justify-between text-[11px]">
+                        <span className="text-[#64748B] dark:text-[#94A3B8]">Fee Structure:</span>
                         <span
                           className={`font-bold ${
-                            item.enabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-[#667085]'
+                            item.enabled ? 'text-[#087A50] dark:text-emerald-400' : 'text-[#64748B]'
                           }`}
                         >
                           {item.enabled
@@ -1119,36 +1141,39 @@ export default function SubscriptionBillingPage() {
                 </div>
 
                 {/* Selected Plan Action Bar with Cashier vs Owner Differentiator */}
-                <div className="pt-2 border-t border-[#E7E1DA]/80 dark:border-[#2B3540]/80">
+                <div className="pt-2 border-t border-[#E8E5DF] dark:border-[#26323E]">
                   {isOwner ? (
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs text-[#667085] dark:text-[#94A3B8]">Selected Plan Total:</span>
-                          <span className="text-xl font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                          <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">Selected Plan Total:</span>
+                          <span className="text-xl font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                             ₹{Number(selectedPlan.finalPrice ?? selectedPlan.price ?? 0).toLocaleString('en-IN')}
                           </span>
-                          <span className="text-xs text-[#667085]">
+                          <span className="text-xs text-[#64748B]">
                             / {selectedPlan.durationInDays || selectedPlan.durationDays || 30} days
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#667085] dark:text-[#94A3B8] mt-0.5">
+                        <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                           Activates immediately with Razorpay instant settlement & automatic GST invoice generation
                         </p>
                       </div>
 
                       <button
                         type="button"
+                        disabled={hasRestaurantClaimedPlan(selectedPlan, activeSub, history)}
                         onClick={() =>
                           useSubscriptionStore
                             .getState()
                             .openRenewalModal(selectedPlan, selectedPlan.id === matchedPlan?.id ? 'renew' : 'explore')
                         }
-                        className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#DE8626] to-[#CB741B] py-3.5 px-6 text-xs font-extrabold text-white shadow-lg shadow-[#DE8626]/20 hover:from-[#C4721C] hover:to-[#B66415] transition-all hover:scale-[1.01] active:scale-[0.99]"
+                        className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] py-3.5 px-6 text-xs font-extrabold text-white shadow-lg shadow-[#E87916]/25 disabled:opacity-50 disabled:cursor-not-allowed transition-all hover:scale-[1.01] active:scale-[0.99]"
                       >
                         <CreditCard className="h-4 w-4" />
                         <span>
-                          {selectedPlan.id === matchedPlan?.id
+                          {hasRestaurantClaimedPlan(selectedPlan, activeSub, history)
+                            ? 'Trial Already Used'
+                            : selectedPlan.id === matchedPlan?.id
                             ? `Renew ${selectedPlan.subscriptionName || selectedPlan.planName}`
                             : `Activate ${selectedPlan.subscriptionName || selectedPlan.planName}`}
                         </span>
@@ -1156,14 +1181,14 @@ export default function SubscriptionBillingPage() {
                       </button>
                     </div>
                   ) : (
-                    <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3">
+                    <div className="rounded-2xl border border-[#E87916]/25 bg-[#FFEBD6]/45 p-3.5 text-xs text-[#92400E] dark:text-amber-200 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5">
-                        <AlertCircle className="h-4 w-4 text-[#DE8626] shrink-0" />
+                        <AlertCircle className="h-4 w-4 text-[#E87916] shrink-0" />
                         <span>
                           <strong>Staff Notice:</strong> You are viewing plan entitlements as a staff member. Only the <strong>Restaurant Owner</strong> can authorize billing or switch subscription tiers.
                         </span>
                       </div>
-                      <span className="rounded-full bg-amber-500/20 px-2.5 py-1 text-[10px] font-extrabold uppercase shrink-0 text-[#DE8626]">
+                      <span className="rounded-full bg-[#FFEBD6] px-2.5 py-1 text-[10px] font-extrabold uppercase shrink-0 text-[#E87916]">
                         View Only
                       </span>
                     </div>
@@ -1174,33 +1199,33 @@ export default function SubscriptionBillingPage() {
           </div>
 
           {/* Subscription & Billing History Ledger */}
-          <div className="rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] p-6 shadow-sm space-y-4">
+          <div className="rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-card space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/10 text-[#DE8626]">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916]">
                   <History className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-base font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                  <h2 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                     Subscription & Billing History
                   </h2>
-                  <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                     Complete audit trail of plan activations, renewals, upgrades, and transaction references
                   </p>
                 </div>
               </div>
-              <span className="rounded-full bg-[#FAF7F2] dark:bg-[#151A20] border border-[#E7E1DA] dark:border-[#2B3540] px-3 py-1 text-xs font-bold text-[#667085]">
+              <span className="rounded-full bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] px-3 py-1 text-xs font-bold text-[#64748B]">
                 {history.length} Records
               </span>
             </div>
 
             {history.length === 0 && !loading ? (
-              <div className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-6 text-center space-y-1.5">
-                <FileText className="h-6 w-6 text-[#667085] mx-auto opacity-60" />
-                <p className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6]">
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-6 text-center space-y-1.5">
+                <FileText className="h-6 w-6 text-[#64748B] mx-auto opacity-60" />
+                <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
                   No Historical Billing Events Recorded Yet
                 </p>
-                <p className="text-[11px] text-[#667085]">
+                <p className="text-[11px] text-[#64748B]">
                   Future renewals and plan changes will be logged here automatically.
                 </p>
               </div>
@@ -1212,20 +1237,20 @@ export default function SubscriptionBillingPage() {
                   return (
                     <div
                       key={item.id}
-                      className="rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
                               isPositive
-                                ? 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/30'
-                                : 'bg-amber-500/15 text-[#DE8626] border border-amber-500/30'
+                                ? 'bg-[#EDF9F0] text-[#087A50] border border-[#CBEAD4]'
+                                : 'bg-[#FFEBD6] text-[#E87916] border border-[#E87916]/30'
                             }`}
                           >
                             {evt}
                           </span>
-                          <h4 className="text-sm font-extrabold text-[#1E2930] dark:text-[#F3F4F6]">
+                          <h4 className="text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC]">
                             {item.subscriptionName || item.subscriptionCode || activeSub?.planName || 'Subscription Plan'}
                           </h4>
                           <span className="text-[11px] text-[#667085]">
@@ -1247,24 +1272,24 @@ export default function SubscriptionBillingPage() {
                       </div>
 
                       <div className="text-left sm:text-right shrink-0 space-y-1">
-                        <span className="text-[10px] font-semibold uppercase text-[#667085] block">
+                        <span className="text-[10px] font-semibold uppercase text-[#64748B] block">
                           Amount Paid
                         </span>
-                        <span className="text-base font-black text-[#1E2930] dark:text-[#F3F4F6] block">
+                        <span className="text-base font-black text-[#172033] dark:text-[#F8FAFC] block tabular-nums">
                           ?{Number(item.amountPaid || 0).toLocaleString('en-IN')}
                         </span>
                         <div className="flex items-center gap-2 sm:justify-end">
-                          <span className="text-[10px] text-emerald-600 font-bold uppercase">
+                          <span className="text-[10px] text-[#087A50] font-bold uppercase">
                             {item.newStatus || 'ACTIVE'}
                           </span>
                           {Boolean(item.invoiceNumber) && Number(item.amountPaid || 0) > 0 && (
                             <button
                               type="button"
                               onClick={() => handleOpenHistoryInvoice(item)}
-                              className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-mono font-bold transition-all cursor-pointer shadow-xs"
+                              className="inline-flex items-center gap-1 rounded-md bg-[#EDF9F0] dark:bg-emerald-950/30 hover:bg-emerald-500/20 text-[#087A50] dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-900/40 px-2 py-0.5 text-[10px] font-mono font-bold transition-all cursor-pointer shadow-xs"
                               title="Download / View GST Tax Invoice"
                             >
-                              <FileText className="h-3 w-3 text-emerald-600" />
+                              <FileText className="h-3 w-3 text-[#087A50]" />
                               <span>{item.invoiceNumber}</span>
                               <Download className="h-2.5 w-2.5 opacity-80" />
                             </button>

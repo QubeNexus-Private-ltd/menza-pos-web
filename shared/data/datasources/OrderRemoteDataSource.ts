@@ -266,6 +266,7 @@ export class OrderRemoteDataSource {
           contactPhone: item.contactPhone ?? item.ContactPhone ?? item.contactNumber ?? item.ContactNumber ?? undefined,
           logoUrl: item.logoUrl ?? item.LogoUrl ?? undefined,
           imageUrl: item.imageUrl ?? item.ImageUrl ?? undefined,
+          ...this.mapDeliveryFields(item),
           items: parsedItems,
         };
       });
@@ -360,6 +361,7 @@ export class OrderRemoteDataSource {
           pickupToken: item.pickupToken ?? item.PickupToken ?? (item.tokenNumber ? String(item.tokenNumber) : (item.TokenNumber ? String(item.TokenNumber) : undefined)),
           tokenNumber: item.tokenNumber ?? item.TokenNumber ?? item.token ?? item.Token ?? undefined,
           gstNumber: item.gstNumber ?? item.GstNumber ?? item.gstin ?? item.Gstin ?? undefined,
+          ...this.mapDeliveryFields(item),
           items: parsedItems,
         };
       });
@@ -432,6 +434,7 @@ export class OrderRemoteDataSource {
         createdAt: String(raw.createdDateUtc ?? raw.CreatedDateUtc ?? raw.createdAt ?? new Date().toISOString()),
         pickupToken: raw.pickupToken ?? raw.PickupToken ?? (raw.tokenNumber ? String(raw.tokenNumber) : (raw.TokenNumber ? String(raw.TokenNumber) : undefined)),
         tokenNumber: raw.tokenNumber ?? raw.TokenNumber ?? raw.token ?? raw.Token ?? undefined,
+        ...this.mapDeliveryFields(raw),
         items: parsedItems,
       };
     } catch {
@@ -502,6 +505,7 @@ export class OrderRemoteDataSource {
       contactPhone: raw?.contactPhone ?? raw?.ContactPhone ?? raw?.contactNumber ?? raw?.ContactNumber ?? undefined,
       logoUrl: raw?.logoUrl ?? raw?.LogoUrl ?? undefined,
       imageUrl: raw?.imageUrl ?? raw?.ImageUrl ?? undefined,
+      ...this.mapDeliveryFields(raw),
       items: this.parseOrderItems(raw?.items ?? raw?.Items ?? raw?.orderDetails ?? raw?.OrderDetails ?? raw?.orderItems ?? raw?.OrderItems ?? raw?.itemsList ?? raw?.details ?? raw?.data),
     };
   }
@@ -511,8 +515,13 @@ export class OrderRemoteDataSource {
       restaurantId: (order as any).restaurantId ?? (order as any).rId,
       name: (order as any).name || (order as any).customerName || 'Walk-in Customer',
       mobileNumber: order.mobileNumber || '',
-      remarks: (order as any).remarks || '',
-      isHomeDelivery: (order as any).isHomeDelivery || false,
+      remarks: (order as any).remarks || (order as any).deliveryInstructions || '',
+      deliveryAddress: (order as any).deliveryAddress || (order as any).address || undefined,
+      deliveryInstructions: (order as any).deliveryInstructions || undefined,
+      deliveryFee: (order as any).deliveryFee ?? undefined,
+      customerLatitude: (order as any).customerLatitude ?? undefined,
+      customerLongitude: (order as any).customerLongitude ?? undefined,
+      isHomeDelivery: (order as any).isHomeDelivery || Number(order.orderTypeId) === 3,
       orderTypeId: order.orderTypeId || 1,
       tableId: order.tableId || null,
       tableNumber: (order as any).tableNumber || undefined,
@@ -551,6 +560,85 @@ export class OrderRemoteDataSource {
       },
     });
     return response.data;
+  }
+
+  private mapDeliveryFields(raw: any) {
+    if (!raw) return {};
+    const orderTypeId = Number(raw.orderTypeId ?? raw.OrderTypeId ?? 1);
+    const rawTypeName = String(raw.orderTypeName ?? raw.OrderTypeName ?? '');
+    const isDelivery =
+      Boolean(raw.isHomeDelivery ?? raw.IsHomeDelivery) ||
+      orderTypeId === 3 ||
+      rawTypeName.toLowerCase().includes('delivery');
+    const addrObj =
+      raw.deliveryAddressObj ??
+      raw.DeliveryAddressObj ??
+      raw.deliveryAddressDetail ??
+      (typeof raw.deliveryAddress === 'object' ? raw.deliveryAddress : null);
+
+    const deliveryAddress =
+      (typeof raw.deliveryAddress === 'string' ? raw.deliveryAddress : undefined) ??
+      raw.DeliveryAddress ??
+      addrObj?.fullAddress ??
+      addrObj?.FullAddress ??
+      (isDelivery ? (raw.address ?? raw.Address) : undefined) ??
+      undefined;
+
+    const deliveryHouseFlatFloor =
+      raw.deliveryHouseFlatFloor ??
+      raw.DeliveryHouseFlatFloor ??
+      raw.houseFlatFloor ??
+      addrObj?.houseFlatFloor ??
+      addrObj?.HouseFlatFloor ??
+      undefined;
+
+    const deliveryLandmark =
+      raw.deliveryLandmark ??
+      raw.DeliveryLandmark ??
+      raw.landmark ??
+      addrObj?.landmark ??
+      addrObj?.Landmark ??
+      undefined;
+
+    const customerLatitudeRaw =
+      raw.customerLatitude ?? raw.CustomerLatitude ?? raw.deliveryLat ?? addrObj?.latitude ?? addrObj?.Latitude;
+    const customerLongitudeRaw =
+      raw.customerLongitude ?? raw.CustomerLongitude ?? raw.deliveryLng ?? addrObj?.longitude ?? addrObj?.Longitude;
+    const customerLatitude =
+      customerLatitudeRaw != null && Number.isFinite(Number(customerLatitudeRaw))
+        ? Number(customerLatitudeRaw)
+        : undefined;
+    const customerLongitude =
+      customerLongitudeRaw != null && Number.isFinite(Number(customerLongitudeRaw))
+        ? Number(customerLongitudeRaw)
+        : undefined;
+
+    return {
+      isDeliveryOrder: isDelivery,
+      deliveryAddress: deliveryAddress ? String(deliveryAddress) : undefined,
+      deliveryHouseFlatFloor: deliveryHouseFlatFloor ? String(deliveryHouseFlatFloor) : undefined,
+      deliveryLandmark: deliveryLandmark ? String(deliveryLandmark) : undefined,
+      deliveryInstructions:
+        raw.deliveryInstructions ?? raw.DeliveryInstructions ?? raw.remarks ?? raw.Remarks ?? undefined,
+      customerLatitude,
+      customerLongitude,
+      deliveryFee:
+        raw.deliveryFee != null || raw.DeliveryFee != null
+          ? Number(raw.deliveryFee ?? raw.DeliveryFee ?? 0)
+          : undefined,
+      deliveryGstAmount:
+        raw.deliveryGstAmount != null || raw.DeliveryGstAmount != null
+          ? Number(raw.deliveryGstAmount ?? raw.DeliveryGstAmount ?? 0)
+          : undefined,
+      platformFee:
+        raw.platformFee != null || raw.PlatformFee != null
+          ? Number(raw.platformFee ?? raw.PlatformFee ?? 0)
+          : undefined,
+      deliveryDistanceKm:
+        raw.deliveryDistanceKm != null || raw.DeliveryDistanceKm != null
+          ? Number(raw.deliveryDistanceKm ?? raw.DeliveryDistanceKm ?? 0)
+          : undefined,
+    };
   }
 
   async addItemToOrder(orderId: number, itemId: number, quantity: number): Promise<boolean> {
@@ -649,9 +737,9 @@ export class OrderRemoteDataSource {
   async getActiveOrderTypes(restaurantId: number): Promise<ActiveOrderType[]> {
     if (!restaurantId || restaurantId <= 0) {
       return [
-        { id: 4, code: 'COUNTER', typeName: 'Counter', configKey: 'IsCounterOrderingEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 1 },
-        { id: 1, code: 'DINE_IN', typeName: 'Dine-in', configKey: 'IsTableOrderingEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 2 },
-        { id: 2, code: 'TAKEAWAY', typeName: 'Takeaway', configKey: 'IsSelfPickupEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 3 },
+        { id: 1, code: 'DINE_IN', typeName: 'Dine-in', configKey: 'IsTableOrderingEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 1 },
+        { id: 2, code: 'TAKEAWAY', typeName: 'Takeaway', configKey: 'IsSelfPickupEnabled', isAllowedByPlan: true, isEnabledByStore: true, isActive: true, displayOrder: 2 },
+        { id: 3, code: 'DELIVERY', typeName: 'Delivery', configKey: 'IsDeliveryEnabled', isAllowedByPlan: true, isEnabledByStore: false, isActive: false, displayOrder: 3 },
       ];
     }
     try {

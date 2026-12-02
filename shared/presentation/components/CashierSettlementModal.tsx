@@ -40,6 +40,9 @@ import { RestaurantConfigRemoteDataSource } from '../../data/datasources/Restaur
 import { usePrinterStore } from '../state/usePrinterStore';
 import { ReceiptData } from '../../core/printer/EscPosBuilder';
 import { getSanitizedErrorMessage } from '../../core/utils/errorSanitizer';
+import { OrderEvents } from '../../core/utils/orderEvents';
+import { WalletEvents } from '../../core/utils/walletEvents';
+import { apiCacheManager } from '../../core/network/apiClient';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const orderDataSource = new OrderRemoteDataSource();
@@ -237,6 +240,17 @@ export const CashierSettlementModal: React.FC<CashierSettlementModalProps> = ({
       const result = await orderDataSource.settleOrder(targetOrderId, requestPayload);
 
       if (result.success || result.isAlreadySettled) {
+        apiCacheManager.invalidateOrderRelatedCaches();
+        WalletEvents.emit();
+        OrderEvents.emit({
+          restaurantId: restaurantId || order.restaurantId || 0,
+          type: 'ORDER_SETTLED',
+          orderId: targetOrderId,
+          amount: result.totalAmount || calculations.netTotal,
+          isNewOrder: false,
+          isSettled: true,
+        });
+
         // Auto-print thermal receipt if requested and printer connected
         if (autoPrint && connectedDevice) {
           try {

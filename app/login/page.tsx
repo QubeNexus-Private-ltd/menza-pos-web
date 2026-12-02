@@ -41,6 +41,8 @@ function LoginContent() {
 
   const {
     setAuthData,
+    isHydrating,
+    hydrateSession,
     isAuthenticated,
     isPinLocked,
     authMode,
@@ -117,6 +119,30 @@ function LoginContent() {
   const [currentTime, setCurrentTime] = useState<string>('');
   const otpInputRef = useRef<HTMLInputElement>(null);
   const isVerifyingRef = useRef(false);
+  const hasRedirectedRef = useRef(false);
+  const pendingPinSetupRef = useRef(false);
+
+  const redirectToLanding = (rolesOverride?: string[]) => {
+    if (hasRedirectedRef.current) return;
+    hasRedirectedRef.current = true;
+    const effectiveRoles = rolesOverride ?? useAuthStore.getState().user?.roles;
+    if (isSalesPersonUser(effectiveRoles)) {
+      router.replace('/sales/earnings');
+    } else {
+      router.replace('/dashboard');
+    }
+  };
+
+  // Ensure auth store finishes hydration when opening /login directly
+  useEffect(() => {
+    hydrateSession();
+  }, [hydrateSession]);
+
+  useEffect(() => {
+    if (activeMode === 'setup-pin') {
+      pendingPinSetupRef.current = false;
+    }
+  }, [activeMode]);
 
   useEffect(() => {
     const updateTime = () => {
@@ -140,14 +166,11 @@ function LoginContent() {
 
   // Redirect if already authenticated and unlocked (unless in setup-pin flow)
   useEffect(() => {
+    if (isHydrating || pendingPinSetupRef.current) return;
     if (isAuthenticated && !isPinLocked && activeMode !== 'setup-pin') {
-      if (isSalesPersonUser(user?.roles)) {
-        router.replace('/sales/earnings');
-      } else {
-        router.replace('/dashboard');
-      }
+      redirectToLanding(user?.roles);
     }
-  }, [isAuthenticated, isPinLocked, activeMode, user?.roles, router]);
+  }, [isHydrating, isAuthenticated, isPinLocked, activeMode, user?.roles]);
 
   // Resend OTP countdown timer for OTP login
   useEffect(() => {
@@ -320,6 +343,8 @@ function LoginContent() {
   };
 
   const completeLogin = (res: any, activeRestId?: number) => {
+    pendingPinSetupRef.current = !res.isPinConfigured;
+
     setAuthData(
       res.token,
       res.refreshToken,
@@ -342,13 +367,8 @@ function LoginContent() {
       return;
     }
 
-    useAuthStore.setState({ isPinLocked: false });
-
-    if (isSalesPersonUser(res.roles)) {
-      router.replace('/sales/earnings');
-    } else {
-      router.replace('/dashboard');
-    }
+    useAuthStore.setState({ isHydrating: false, isPinLocked: false });
+    redirectToLanding(res.roles);
   };
 
   const handleBackToMobile = () => {
@@ -378,11 +398,8 @@ function LoginContent() {
       setSetupLoading(true);
       setSetupError(null);
       await completePinSetup(setupPin);
-      if (isSalesPersonUser(user?.roles)) {
-        router.replace('/sales/earnings');
-      } else {
-        router.replace('/dashboard');
-      }
+      pendingPinSetupRef.current = false;
+      redirectToLanding();
     } catch (err: any) {
       setSetupError(err?.message || 'Failed to save PIN.');
     } finally {
@@ -391,12 +408,9 @@ function LoginContent() {
   };
 
   const handleSkipPinSetup = () => {
-    useAuthStore.setState({ isPinLocked: false, isPinConfigured: true, authMode: 'pin' });
-    if (isSalesPersonUser(user?.roles)) {
-      router.replace('/sales/earnings');
-    } else {
-      router.replace('/dashboard');
-    }
+    pendingPinSetupRef.current = false;
+    useAuthStore.setState({ isHydrating: false, isPinLocked: false, isPinConfigured: true, authMode: 'pin' });
+    redirectToLanding();
   };
 
   // --- FORGOT PIN HANDLERS ---
@@ -449,11 +463,8 @@ function LoginContent() {
       setResetError(null);
       const result = await resetPinWithOtp(resetMobile, resetOtp, newPin);
       if (result.success) {
-        if (isSalesPersonUser(user?.roles)) {
-          router.replace('/sales/earnings');
-        } else {
-          router.replace('/dashboard');
-        }
+        useAuthStore.setState({ isHydrating: false });
+        redirectToLanding();
       } else {
         setResetError(result.message || 'Failed to reset PIN. Invalid or expired OTP.');
       }
@@ -469,11 +480,7 @@ function LoginContent() {
     return (
       <PinLockView
         onSuccess={() => {
-          if (isSalesPersonUser(user?.roles)) {
-            router.replace('/sales/earnings');
-          } else {
-            router.replace('/dashboard');
-          }
+          redirectToLanding();
         }}
         onForgotPin={(prefilledMobile) => {
           if (prefilledMobile) {

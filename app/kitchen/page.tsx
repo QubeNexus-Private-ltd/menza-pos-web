@@ -615,12 +615,12 @@ export default function KitchenKdsPage() {
   const gridLayoutClass = useMemo(() => {
     switch (density) {
       case 'focus':
-        return 'grid grid-cols-1 md:grid-cols-2 gap-5';
+        return 'grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-5';
       case 'compact':
-        return 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5';
+        return 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 3xl:grid-cols-5 gap-3.5';
       case 'comfortable':
       default:
-        return 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4';
+        return 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 3xl:grid-cols-4 gap-4';
     }
   }, [density]);
 
@@ -628,7 +628,7 @@ export default function KitchenKdsPage() {
     <AuthGuard>
       <AppShell>
         <FeatureGate feature="kitchenRouting" title="Kitchen Display System (KDS)" planSuggestion="Enterprise or KDS Add-On">
-          <div className="p-4 sm:p-6 space-y-4 max-w-[1600px] mx-auto min-h-screen">
+          <div className="p-3 sm:p-6 space-y-4 max-w-[1760px] mx-auto min-h-full">
             {/* 1. Header Toolbar */}
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 bg-white dark:bg-[#161B22] rounded-2xl p-4 sm:p-5 border border-[#E8E5DF] dark:border-[#26323E] shadow-card">
               <div className="flex items-start sm:items-center gap-3.5 min-w-0">
@@ -939,7 +939,7 @@ export default function KitchenKdsPage() {
                     No custom stations configured yet. Click <strong>Initialize Default Stations</strong> to create Main Kitchen, Tandoor &amp; Grill, Bakery, Bar, and Pantry.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                  <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
                     {stations.map((st) => (
                       <div
                         key={st.id}

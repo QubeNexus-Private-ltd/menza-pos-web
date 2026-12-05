@@ -31,7 +31,7 @@ export default function HomePage() {
   }, [mounted, isHydrating, isAuthenticated, hasCompletedOnboarding, user?.roles, router]);
 
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-[#FAF7F2] dark:bg-[#111418]">
+    <div className="flex min-h-[100dvh] w-full items-center justify-center bg-[#FAF7F2] dark:bg-[#111418]">
       <div className="flex flex-col items-center gap-4 text-center">
         <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/10 text-[#DE8626]">
           <Loader2 className="h-8 w-8 animate-spin" />

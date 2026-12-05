@@ -427,11 +427,11 @@ export default function StaffPage() {
   return (
     <AuthGuard>
       <AppShell>
-        <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+        <div className="p-3 sm:p-6 lg:p-8 space-y-6 max-w-[1760px] mx-auto">
           {/* Toast Notification */}
           {toast && (
             <div
-              className={`fixed top-4 right-4 z-50 flex items-center gap-2.5 rounded-2xl px-4 py-3 shadow-xl text-xs font-semibold backdrop-blur-md border animate-in fade-in slide-in-from-top-2 duration-200 ${
+              className={`fixed top-4 inset-x-3 sm:inset-x-auto sm:right-4 z-50 flex items-center gap-2.5 rounded-2xl px-4 py-3 shadow-xl text-xs font-semibold backdrop-blur-md border animate-in fade-in slide-in-from-top-2 duration-200 ${
                 toast.type === 'danger'
                   ? 'bg-rose-50/95 dark:bg-rose-950/90 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-800'
                   : 'bg-emerald-50/95 dark:bg-emerald-950/90 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800'

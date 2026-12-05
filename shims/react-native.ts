@@ -79,10 +79,27 @@ export const Dimensions = {
   get: () => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1024,
     height: typeof window !== 'undefined' ? window.innerHeight : 768,
-    scale: 1,
+    scale: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
     fontScale: 1,
   }),
-  addEventListener: () => ({ remove: () => {} }),
+  addEventListener: (_type: string, listener?: (dims: { window: any; screen: any }) => void) => {
+    if (typeof window !== 'undefined' && typeof listener === 'function') {
+      const handleResize = () => {
+        const current = {
+          width: window.innerWidth,
+          height: window.innerHeight,
+          scale: window.devicePixelRatio || 1,
+          fontScale: 1,
+        };
+        listener({ window: current, screen: current });
+      };
+      window.addEventListener('resize', handleResize);
+      return {
+        remove: () => window.removeEventListener('resize', handleResize),
+      };
+    }
+    return { remove: () => {} };
+  },
 };
 
 export type AppStateStatus = 'active' | 'background' | 'inactive' | 'unknown' | 'extension';

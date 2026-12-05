@@ -547,7 +547,7 @@ export default function DashboardPage() {
   return (
     <AuthGuard>
       <AppShell>
-        <div className="p-4 sm:p-6 space-y-4 max-w-[1440px] mx-auto">
+        <div className="p-3 sm:p-6 space-y-4 max-w-[1760px] mx-auto">
           {/* Page Heading */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
@@ -951,7 +951,7 @@ export default function DashboardPage() {
 
               <div className="flex flex-wrap items-center gap-2">
                 {/* Search Box */}
-                <div className="relative min-w-[220px] flex-1 sm:flex-initial">
+                <div className="relative w-full sm:w-auto sm:min-w-[220px] flex-1 sm:flex-initial">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#64748B]" />
                   <input
                     type="text"
@@ -994,7 +994,117 @@ export default function DashboardPage() {
             {loading && recentOrders.length === 0 ? (
               <OrdersTableSkeleton rows={5} />
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                {/* Mobile Stacked Cards (< 768px) */}
+                <div className="md:hidden divide-y divide-[#E8E5DF]/70 dark:divide-[#26323E]/70">
+                  {filteredOrders.length === 0 ? (
+                    <div className="py-10 px-4 text-center">
+                      <div className="flex flex-col items-center justify-center">
+                        <ConciergeBell className="h-7 w-7 text-[#64748B]/70 mb-2 stroke-[1.75]" />
+                        <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
+                          {orderSearchQuery || activePipelineStage !== 'ALL'
+                            ? 'No orders match the current filter.'
+                            : 'No orders punched yet today.'}
+                        </p>
+                        <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                          {orderSearchQuery || activePipelineStage !== 'ALL'
+                            ? 'Clear search or select "All Active" in the funnel above.'
+                            : 'Click "Punch Order (POS)" to create the first sale.'}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    filteredOrders.map((order) => {
+                      const badge = getOrderStatusBadge(order.status);
+                      const norm = normalizeOrderStatus(order.status);
+                      const isSettled = isOrderSettled(order);
+                      const token = formatTokenDisplay(order);
+                      const nextProg = getNextRecommendedStatus(order.status, order.orderTypeName, order.tableId);
+                      const orderTypeLabel = order.orderTypeName || (order.tableName || order.tableId ? 'Dine-In' : 'Takeaway');
+
+                      return (
+                        <div
+                          key={`mobile-order-${order.id}`}
+                          onClick={() => setSelectedOrder(order)}
+                          className="p-3.5 space-y-2.5 active:bg-[#F8F7F4] dark:active:bg-white/[0.03] cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-bold text-[#E87916] bg-[#E87916]/10 px-2 py-0.5 rounded-lg text-[11px] tabular-nums shrink-0">
+                                {token}
+                              </span>
+                              <span className="text-[#64748B] text-[10px] tabular-nums shrink-0">#{order.id}</span>
+                              <span className="text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] truncate">
+                                • {order.tableName ? `Table ${order.tableName}` : orderTypeLabel}
+                              </span>
+                            </div>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase border inline-flex items-center gap-1 shrink-0 ${badge.bgClass} ${badge.textClass} ${badge.borderClass}`}
+                            >
+                              <span className={`inline-block h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
+                              {badge.label}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <p className="text-[#64748B] dark:text-[#94A3B8] truncate min-w-0 flex-1">
+                              {Array.isArray(order.items) && order.items.length > 0
+                                ? order.items.map((i) => `${i.quantity}x ${i.itemName}`).join(', ')
+                                : 'Order items'}
+                            </p>
+                            <span className="font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums shrink-0">
+                              ₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                            <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8] tabular-nums truncate">
+                              {order.createdAt
+                                ? new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                                : '—'}
+                              {order.customerName ? ` • ${order.customerName}` : ''}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {!isSettled && norm !== OrderStatuses.Cancelled ? (
+                                <>
+                                  {nextProg && nextProg.nextStatus !== OrderStatuses.Settled && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateOrderStatus(order.id, nextProg.nextStatus)}
+                                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#1B2127] px-2 text-[11px] font-semibold text-[#172033] dark:text-[#F8FAFC]"
+                                    >
+                                      <Sparkles className="h-3 w-3 text-[#E87916]" />
+                                      <span>{nextProg.nextStatus}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setSettlingOrder(order)}
+                                    className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#087A50] text-white px-2.5 text-[11px] font-semibold"
+                                  >
+                                    <Receipt className="h-3 w-3" />
+                                    <span>Settle</span>
+                                  </button>
+                                </>
+                              ) : (
+                                <span
+                                  className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${
+                                    isSettled ? 'text-[#16A34A] bg-[#16A34A]/10' : 'text-[#DC2626] bg-[#DC2626]/10'
+                                  }`}
+                                >
+                                  {isSettled ? 'Paid' : 'Void'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Desktop & Tablet Table (>= 768px) */}
+                <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-y border-[#E8E5DF] dark:border-[#26323E] bg-[#FAF8F5] dark:bg-[#11151B] text-xs font-bold text-[#172033] dark:text-[#CBD5E1]">
                     <tr>
@@ -1156,7 +1266,8 @@ export default function DashboardPage() {
                     )}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </div>
             </div>

@@ -442,7 +442,7 @@ export default function ReportsPage() {
   return (
     <AuthGuard>
       <AppShell>
-        <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+        <div className="p-3 sm:p-6 lg:p-8 space-y-6 max-w-[1760px] mx-auto">
           {isSubLoaded && isExpired && !isReportsAllowed ? (
             <div className="rounded-3xl border border-[#E87916]/30 bg-gradient-to-br from-[#FFEBD6]/40 via-white to-[#FFEBD6]/15 dark:from-[#2D2319] dark:via-[#161B22] dark:to-[#1F1811] p-8 text-center max-w-xl mx-auto shadow-card space-y-4 my-12">
               <div className="h-16 w-16 mx-auto rounded-2xl bg-[#FFEBD6] dark:bg-[#E87916]/20 flex items-center justify-center text-[#E87916]">

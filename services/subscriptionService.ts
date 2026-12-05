@@ -1,5 +1,9 @@
 import { apiClient } from '@/lib/api/client';
 import { SubscriptionPlan, UserSubscriptionStatus, RestaurantSubscriptionHistory } from '@/types/subscription';
+import {
+  hasRestaurantClaimedPlan as hasSharedRestaurantClaimedPlan,
+  isOneTimeTrialPlan,
+} from '@shared/core/utils/trialEligibility';
 
 export class SubscriptionService {
   static async getPlans(restaurantId?: number): Promise<SubscriptionPlan[]> {
@@ -665,3 +669,28 @@ export class SubscriptionService {
     }
   }
 }
+
+/**
+ * Web-typed adapter bridging `@/types/subscription` and `@shared/core/utils/trialEligibility`.
+ */
+export function hasRestaurantClaimedPlan(
+  plan: SubscriptionPlan,
+  currentSub: UserSubscriptionStatus | null | undefined,
+  history: RestaurantSubscriptionHistory[] = []
+): boolean {
+  const normalizedSub = currentSub
+    ? {
+        ...currentSub,
+        subscriptionId: currentSub.subscriptionId ?? 0,
+        endDate: currentSub.endDate ?? currentSub.expiryDate ?? '',
+      }
+    : currentSub;
+
+  return hasSharedRestaurantClaimedPlan(
+    plan as Parameters<typeof hasSharedRestaurantClaimedPlan>[0],
+    normalizedSub as Parameters<typeof hasSharedRestaurantClaimedPlan>[1],
+    history as Parameters<typeof hasSharedRestaurantClaimedPlan>[2]
+  );
+}
+
+export { isOneTimeTrialPlan };

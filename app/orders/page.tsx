@@ -558,7 +558,7 @@ export default function OrdersPage() {
   return (
     <AuthGuard>
       <AppShell>
-        <div className="p-4 sm:p-6 space-y-5 max-w-[1440px] mx-auto">
+        <div className="p-3 sm:p-6 space-y-5 max-w-[1760px] mx-auto">
           {/* Header & KPI Summary */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
@@ -751,16 +751,16 @@ export default function OrdersPage() {
 
               {/* Notice when Served orders exist */}
               {servedAwaitingCount > 0 && liveStatusFilter !== 'SERVED' && (
-                <div className="flex items-center justify-between rounded-2xl border border-[#F5B77E] bg-[#FFF9F2] dark:bg-amber-950/20 px-4 py-3 text-xs text-[#92400E] dark:text-amber-200">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-[#E87916]" />
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-[#F5B77E] bg-[#FFF9F2] dark:bg-amber-950/20 px-4 py-3 text-xs text-[#92400E] dark:text-amber-200">
+                  <div className="flex items-start sm:items-center gap-2 min-w-0">
+                    <Sparkles className="h-4 w-4 text-[#E87916] shrink-0 mt-0.5 sm:mt-0" />
                     <span>
                       <strong>{servedAwaitingCount} orders</strong> are marked <strong>SERVED</strong> by Menza Serve waitstaff and are waiting for bill settlement!
                     </span>
                   </div>
                   <button
                     onClick={() => setLiveStatusFilter('SERVED')}
-                    className="font-bold underline text-[#E87916] hover:text-[#C4721C] shrink-0"
+                    className="self-start sm:self-auto font-bold underline text-[#E87916] hover:text-[#C4721C] shrink-0"
                   >
                     View Served Orders
                   </button>
@@ -777,7 +777,7 @@ export default function OrdersPage() {
                   No active orders match your search or filter criteria.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 gap-4">
                   {filteredLiveOrders.map((order) => {
                     const isServed = order.status?.toUpperCase() === 'SERVED';
                     const items = Array.isArray(order.items) ? order.items : [];

@@ -219,7 +219,7 @@ export default function SettingsHubPage() {
   return (
     <AuthGuard>
       <AppShell>
-        <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-4xl mx-auto">
+        <div className="p-3 sm:p-6 lg:p-8 space-y-6 max-w-6xl mx-auto">
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
@@ -304,7 +304,7 @@ export default function SettingsHubPage() {
                 <h3 className="text-xs font-extrabold tracking-wider text-[#64748B] dark:text-[#94A3B8] uppercase mb-3">
                   Platform Operations & Master Controls
                 </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                   {superAdminActions.map((item) => {
                     const Icon = item.icon;
                     return (
@@ -340,7 +340,7 @@ export default function SettingsHubPage() {
             </div>
           ) : (
             /* RESTAURANT OPERATOR VIEW */
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {standardSettingsLinks.map((item) => {
                 const Icon = item.icon;
                 return (

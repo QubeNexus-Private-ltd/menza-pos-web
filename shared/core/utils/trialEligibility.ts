@@ -1,21 +1,16 @@
 import {
   RestaurantSubscriptionHistory,
   SubscriptionPlan,
+  UserSubscriptionStatus,
 } from '../../domain/models/Subscription';
-
-export interface SubscriptionStatusLike {
-  subscriptionConfigurationId?: number;
-  planId?: number;
-  status?: string;
-}
 
 export function isOneTimeTrialPlan(plan?: Partial<SubscriptionPlan> | null): boolean {
   if (!plan) return false;
-  const subType = String((plan as any).subscriptionType || '').trim().toUpperCase();
+  const subType = String(plan.subscriptionType || '').trim().toUpperCase();
   const subCode = String(plan.subscriptionCode || '').trim().toUpperCase();
   return Boolean(
-    (plan as any).isTrial ||
-      (plan as any).isOneTimePerRestaurant ||
+    plan.isTrial ||
+      plan.isOneTimePerRestaurant ||
       subType === 'TRIAL' ||
       subType === 'FREE_TRIAL' ||
       subCode === 'FREE_TRIAL'
@@ -23,18 +18,18 @@ export function isOneTimeTrialPlan(plan?: Partial<SubscriptionPlan> | null): boo
 }
 
 export function hasRestaurantClaimedPlan(
-  plan: Partial<SubscriptionPlan> & { id: number; planId?: number },
-  currentSub: SubscriptionStatusLike | null | undefined,
+  plan: SubscriptionPlan,
+  currentSub: UserSubscriptionStatus | null | undefined,
   history: RestaurantSubscriptionHistory[] = []
 ): boolean {
   if (!isOneTimeTrialPlan(plan)) return false;
-  if ((plan as any).isAlreadyClaimed === true || (plan as any).canSelect === false) return true;
+  if (plan.isAlreadyClaimed === true || plan.canSelect === false) return true;
 
-  const planId = plan.id || plan.planId || 0;
+  const planId = plan.id;
 
   if (
     currentSub &&
-    (currentSub.subscriptionConfigurationId === planId || currentSub.planId === planId) &&
+    currentSub.subscriptionConfigurationId === planId &&
     String(currentSub.status || '').trim().toUpperCase() !== 'PENDING'
   ) {
     return true;

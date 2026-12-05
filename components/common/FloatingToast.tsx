@@ -94,7 +94,7 @@ export function FloatingToast({ toast, onDismiss }: FloatingToastProps) {
     <div
       role="status"
       aria-live="polite"
-      className={`fixed top-4 right-4 z-[80] max-w-md flex items-start gap-2.5 rounded-2xl px-4 py-3 shadow-xl text-xs font-semibold backdrop-blur-md border animate-in fade-in slide-in-from-top-2 duration-200 ${TOAST_STYLES[toast.type]}`}
+      className={`fixed top-4 inset-x-3 sm:inset-x-auto sm:right-4 z-[80] sm:max-w-md flex items-start gap-2.5 rounded-2xl px-4 py-3 shadow-xl text-xs font-semibold backdrop-blur-md border animate-in fade-in slide-in-from-top-2 duration-200 ${TOAST_STYLES[toast.type]}`}
     >
       <div className="mt-0.5">
         <ToastIcon type={toast.type} />

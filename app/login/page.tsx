@@ -1036,7 +1036,7 @@ function LoginContent() {
 
 function LoginLoadingSkeleton() {
   return (
-    <div className="flex min-h-screen w-screen flex-col items-center justify-center bg-[#063D30] p-4 text-white">
+    <div className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-[#063D30] p-4 text-white">
       <div className="relative w-full max-w-sm rounded-3xl border border-white/15 bg-[#042D23]/90 p-8 shadow-2xl flex flex-col items-center">
         <MenzaLogo variant="full" theme="dark" className="mb-4" />
         <div className="flex items-center gap-2 text-xs font-bold text-[#F59E0B]">

@@ -38,22 +38,22 @@ export const TopSellingDishesChart: React.FC<TopSellingDishesChartProps> = ({ it
             key={item.itemId || idx}
             className="group rounded-xl border border-[#E7E1DA]/60 dark:border-[#2B3540]/60 bg-[#FAF7F2]/40 dark:bg-[#151A20]/40 p-3 hover:border-[#DE8626] transition-all"
           >
-            <div className="flex items-center justify-between text-xs mb-1.5">
-              <div className="flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-md bg-amber-500/10 text-[10px] font-bold text-[#DE8626]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-amber-500/10 text-[10px] font-bold text-[#DE8626]">
                   #{idx + 1}
                 </span>
-                <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6] line-clamp-1">
+                <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6] truncate">
                   {item.itemName}
                 </span>
                 {item.categoryName && (
-                  <span className="rounded-md bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-[10px] text-[#667085] dark:text-[#94A3B8]">
+                  <span className="hidden xs:inline-block shrink-0 rounded-md bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-[10px] text-[#667085] dark:text-[#94A3B8]">
                     {item.categoryName}
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-3 text-[11px]">
+              <div className="flex items-center gap-2.5 text-[11px] shrink-0">
                 <span className="text-[#667085] dark:text-[#94A3B8]">
                   {item.quantitySold} sold
                 </span>

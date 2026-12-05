@@ -142,6 +142,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [liveSyncMenuOpen, setLiveSyncMenuOpen] = useState(false);
   const [printerMenuOpen, setPrinterMenuOpen] = useState(false);
+  const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
   const [printerMeta, setPrinterMeta] = useState({
     channel: 'auto',
     bleConnected: false,
@@ -294,11 +295,39 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
+
+    const updateKeyboardVisibility = () => {
+      if (typeof window === 'undefined') return;
+      if (window.innerWidth >= 1024) {
+        setIsMobileKeyboardOpen(false);
+        return;
+      }
+      const vv = window.visualViewport;
+      const activeEl = document.activeElement?.tagName;
+      const isInputFocused = activeEl === 'INPUT' || activeEl === 'TEXTAREA' || activeEl === 'SELECT';
+      const viewportShrunk = vv ? vv.height < window.innerHeight * 0.78 : false;
+      setIsMobileKeyboardOpen(Boolean(isInputFocused && viewportShrunk));
+    };
+
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    vv?.addEventListener('resize', updateKeyboardVisibility);
+    window.addEventListener('resize', updateKeyboardVisibility);
+    document.addEventListener('focusin', updateKeyboardVisibility);
+    document.addEventListener('focusout', updateKeyboardVisibility);
+
     return () => {
       unsubBle();
       document.removeEventListener('mousedown', handleClickOutside);
+      vv?.removeEventListener('resize', updateKeyboardVisibility);
+      window.removeEventListener('resize', updateKeyboardVisibility);
+      document.removeEventListener('focusin', updateKeyboardVisibility);
+      document.removeEventListener('focusout', updateKeyboardVisibility);
     };
   }, []);
+
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [pathname]);
 
   // Auto-dismiss floating toast alert after 8 seconds
   useEffect(() => {
@@ -559,7 +588,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#F8F7F4] dark:bg-[#0E1217] text-[#172033] dark:text-[#F8FAFC]">
+    <div className="flex h-[100dvh] w-full overflow-hidden bg-[#F8F7F4] dark:bg-[#0E1217] text-[#172033] dark:text-[#F8FAFC]">
       {/* 1. Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
@@ -570,7 +599,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
       {/* 2. Desktop & Tablet Sidebar (Premium Dark Forest Green #063D30) */}
       <aside
-        className={`relative fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[#042D23] bg-[#063D30] text-white transition-all duration-200 ease-in-out lg:static lg:translate-x-0 overflow-hidden ${
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[#042D23] bg-[#063D30] text-white transition-all duration-200 ease-in-out lg:relative lg:translate-x-0 overflow-hidden ${
           sidebarCollapsed ? 'w-64 lg:w-[76px]' : 'w-64'
         } ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
@@ -806,11 +835,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       </aside>
 
       {/* 3. Main Workspace Area */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex flex-1 min-w-0 flex-col overflow-hidden">
         {/* Top Clean Sticky Enterprise Header */}
-        <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-[#E8E5DF] dark:border-[#26323E] bg-white/95 dark:bg-[#161B22]/95 glass-topbar px-4 sm:px-6 transition-colors shrink-0 gap-3">
+        <header className="sticky top-0 z-30 flex h-14 sm:h-16 w-full items-center justify-between border-b border-[#E8E5DF] dark:border-[#26323E] bg-white/95 dark:bg-[#161B22]/95 glass-topbar px-2.5 sm:px-6 transition-colors shrink-0 gap-1.5 sm:gap-3">
           {/* LEFT: Mobile Toggle + Outlet Logo + Outlet Name & Dropdown + Status Pill & Subtitle */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex flex-1 items-center gap-1.5 sm:gap-3 min-w-0">
             {/* Mobile Sidebar Hamburger Trigger */}
             <button
               type="button"
@@ -861,11 +890,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 </div>
               </div>
             ) : (
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0">
                 {/* Store Logo Thumbnail */}
                 <div
                   onClick={() => restaurants.length > 1 && setOutletMenuOpen(!outletMenuOpen)}
-                  className={`h-9 w-9 relative rounded-xl overflow-hidden border border-[#E7E1DA] dark:border-[#2B3540] bg-amber-500/5 shrink-0 shadow-2xs flex items-center justify-center ${
+                  className={`h-8 w-8 sm:h-9 sm:w-9 relative rounded-xl overflow-hidden border border-[#E7E1DA] dark:border-[#2B3540] bg-amber-500/5 shrink-0 shadow-2xs flex items-center justify-center ${
                     restaurants.length > 1 ? 'cursor-pointer hover:border-[#DE8626] transition-colors' : ''
                   }`}
                   title={restaurants.length > 1 ? 'Switch Outlet' : (activeRestaurant?.restaurantName || 'Outlet Logo')}
@@ -890,16 +919,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 </div>
 
                 {/* Outlet Name & Subtitle Row with Operating Status */}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="relative" ref={outletMenuRef}>
                     <button
                       type="button"
                       onClick={() => restaurants.length > 1 && setOutletMenuOpen(!outletMenuOpen)}
-                      className={`flex items-center gap-1.5 text-left ${
+                      className={`flex items-center gap-1 sm:gap-1.5 text-left max-w-full min-w-0 ${
                         restaurants.length > 1 ? 'cursor-pointer group' : 'cursor-default'
                       }`}
                     >
-                      <h2 className="text-xs sm:text-sm font-extrabold text-[#1E2930] dark:text-[#F3F4F6] truncate max-w-[120px] sm:max-w-[200px] md:max-w-[280px] group-hover:text-[#DE8626] transition-colors">
+                      <h2 className="min-w-0 text-xs sm:text-sm font-extrabold text-[#1E2930] dark:text-[#F3F4F6] truncate sm:max-w-[200px] md:max-w-[280px] group-hover:text-[#DE8626] transition-colors">
                         {activeRestaurant?.restaurantName || 'Select Outlet'}
                       </h2>
                       {restaurants.length > 1 && (
@@ -909,7 +938,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
                     {/* Outlet Switcher Popover */}
                     {outletMenuOpen && (
-                      <div className="absolute left-0 mt-2 w-72 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-2 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150">
+                      <div className="absolute left-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-2 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150">
                         <div className="flex items-center justify-between px-3 py-1.5 border-b border-[#E7E1DA]/60 dark:border-[#2B3540]/60 mb-1">
                           <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#667085]">
                             Switch Outlet ({restaurants.length})
@@ -1018,9 +1047,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           </div>
 
           {/* RIGHT: Clean SaaS Telemetry & Header Utilities */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {/* Live Sync Status Indicator Button */}
-            <div className="relative" ref={liveSyncMenuRef}>
+            <div className="hidden md:block relative" ref={liveSyncMenuRef}>
               <button
                 type="button"
                 onClick={() => setLiveSyncMenuOpen((o) => !o)}
@@ -1036,7 +1065,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               </button>
 
               {liveSyncMenuOpen && (
-                <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-3.5 shadow-2xl z-50 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-3.5 shadow-2xl z-50 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC]">Real-Time Gateway</span>
                     <span
@@ -1107,7 +1136,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               <button
                 type="button"
                 onClick={() => setNotifDrawerOpen(!notifDrawerOpen)}
-                className={`relative flex items-center justify-center h-9 w-9 rounded-xl transition-colors ${
+                className={`relative flex items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-xl transition-colors ${
                   unreadCount > 0
                     ? 'text-[#E87916] bg-[#FFF5EB] dark:bg-orange-500/10'
                     : 'text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5 dark:hover:bg-white/5'
@@ -1126,7 +1155,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
               {/* Notification Drawer Popover */}
               {notifDrawerOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                <div className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 top-[4.25rem] sm:top-auto sm:mt-2 w-auto sm:w-96 rounded-3xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
                   <div className="flex items-center justify-between border-b border-[#E7E1DA] dark:border-[#2B3540] px-4 py-3.5 bg-[#FAF7F2] dark:bg-[#151A20]">
                     <div className="flex items-center gap-2">
                       <Bell className="h-4 w-4 text-[#DE8626]" />
@@ -1243,9 +1272,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               )}
             </div>
 
-            {/* Quick Bluetooth / Thermal Printer Status Action */}
+            {/* Quick Bluetooth / Thermal Printer Status Action (Topbar on >= sm, inside Profile menu on mobile) */}
             {!isSuperAdmin && !isSalesPerson && (
-              <div className="relative" ref={printerMenuRef}>
+              <div className="hidden sm:block relative" ref={printerMenuRef}>
                 <button
                   type="button"
                   onClick={() => {
@@ -1268,7 +1297,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 </button>
 
                 {printerMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-3.5 shadow-2xl z-50 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 top-[4.25rem] sm:top-auto sm:mt-2 w-auto sm:w-72 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-3.5 shadow-2xl z-50 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-extrabold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-1.5">
                         <Printer className="h-3.5 w-3.5 text-[#E87916]" />
@@ -1343,11 +1372,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               </div>
             )}
 
-            {/* Day / Night Theme Toggle Button */}
+            {/* Day / Night Theme Toggle Button (Topbar on >= sm, inside Profile menu on mobile) */}
             <button
               type="button"
               onClick={toggleTheme}
-              className="flex items-center justify-center h-9 w-9 rounded-xl text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+              className="hidden sm:flex items-center justify-center h-9 w-9 rounded-xl text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
               title={`Switch to ${isDark ? 'Light' : 'Dark'} Mode`}
             >
               {isDark ? <Sun className="h-[18px] w-[18px] text-[#F59E0B]" /> : <Moon className="h-[18px] w-[18px]" />}
@@ -1380,17 +1409,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               <button
                 type="button"
                 onClick={() => setProfileMenuOpen(!profileMenuOpen)}
-                className="flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-1 hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                className="flex items-center gap-1 rounded-full py-0.5 pl-0.5 pr-0.5 sm:pr-1 hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
                 title="User Profile & Quick Actions"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#F97316] to-[#C65D18] text-xs font-bold text-white shadow-2xs">
+                <span className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#F97316] to-[#C65D18] text-[11px] sm:text-xs font-bold text-white shadow-2xs">
                   {(activeStaffName || user?.name) ? (activeStaffName || user?.name || '').slice(0, 2).toUpperCase() : 'QU'}
                 </span>
-                <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" />
+                <ChevronDown className="hidden xs:block h-3.5 w-3.5 text-[#64748B]" />
               </button>
 
               {profileMenuOpen && (
-                <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-2 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FFFFFF] dark:bg-[#1B2127] p-2 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150">
                   <div className="px-3 py-2 border-b border-[#E7E1DA]/60 dark:border-[#2B3540]/60 mb-1">
                     <p className="text-xs font-bold text-[#1E2930] dark:text-[#F3F4F6] truncate">
                       {user?.name || user?.mobile || 'Admin'}
@@ -1398,6 +1427,49 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                     <p className="text-[10px] text-[#DE8626] font-semibold uppercase tracking-wider">
                       {roleName}
                     </p>
+                  </div>
+                  {/* Mobile-only header utilities moved from crowded topbar (< 640px) */}
+                  <div className="sm:hidden border-b border-[#E7E1DA]/60 dark:border-[#2B3540]/60 pb-1 mb-1 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleTheme();
+                        setProfileMenuOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                    >
+                      <span className="flex items-center gap-2">
+                        {isDark ? <Sun className="h-3.5 w-3.5 text-[#F59E0B]" /> : <Moon className="h-3.5 w-3.5 text-[#64748B]" />}
+                        <span>{isDark ? 'Light Mode' : 'Dark Mode'}</span>
+                      </span>
+                    </button>
+                    {!isSuperAdmin && !isSalesPerson && (
+                      <Link
+                        href="/settings/printer"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Printer className="h-3.5 w-3.5 text-[#E87916]" />
+                          <span>Thermal Printer</span>
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                            printerMeta.bleConnected || printerMeta.serialConnected
+                              ? 'bg-[#EDF9F0] text-[#087A50]'
+                              : printerMeta.hasSavedBle
+                              ? 'bg-[#FFEBD6] text-[#B45309]'
+                              : 'bg-black/5 dark:bg-white/10 text-[#64748B]'
+                          }`}
+                        >
+                          {printerMeta.bleConnected || printerMeta.serialConnected
+                            ? 'Live'
+                            : printerMeta.hasSavedBle
+                            ? 'Saved'
+                            : 'Setup'}
+                        </span>
+                      </Link>
+                    )}
                   </div>
                   {!isSuperAdmin && !isSalesPerson && (
                     <button
@@ -1523,7 +1595,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
           return (
             <div
-              className={`fixed top-20 right-4 z-50 flex w-80 sm:w-96 items-start gap-3 rounded-2xl border p-4 shadow-2xl transition-all ${borderTheme}`}
+              className={`fixed top-20 inset-x-3 sm:inset-x-auto sm:right-4 z-50 flex w-auto sm:w-96 items-start gap-3 rounded-2xl border p-4 shadow-2xl transition-all ${borderTheme}`}
             >
               <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconTheme}`}>
                 {isBillRequest ? (
@@ -1666,32 +1738,38 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         <SubscriptionGraceBanner />
 
         {/* Viewport Content */}
-        <main className={`flex-1 min-h-0 ${pathname === '/pos' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto pb-16 lg:pb-0'}`}>
+        <main
+          className={`flex-1 min-h-0 min-w-0 ${
+            pathname === '/pos' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto'
+          } ${isMobileKeyboardOpen ? 'pb-0' : 'pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0'}`}
+        >
           {children}
         </main>
 
         {/* 4. Mobile Bottom Navigation Bar (< 1024px) */}
-        <nav className="fixed bottom-0 inset-x-0 z-40 flex h-16 items-center justify-around border-t border-[#E8E2D9] dark:border-[#26323E] bg-[#FFFFFF]/95 dark:bg-[#161B22]/95 backdrop-blur-md px-2 lg:hidden shadow-lg">
-          {mobileNavItems.map((item) => {
-            const isActive = pathname === item.href;
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.href}
-                onClick={() => router.push(item.href)}
-                className={`relative flex flex-col items-center justify-center gap-1 flex-1 py-1 transition-colors ${
-                  isActive ? 'text-[#DE8626] font-bold' : 'text-[#667085] dark:text-[#94A3B8] hover:text-[#1E2930]'
-                }`}
-              >
-                {isActive && (
-                  <span className="absolute -top-1.5 h-1 w-8 rounded-full bg-[#DE8626]" />
-                )}
-                <Icon className={`h-5 w-5 ${isActive ? 'stroke-[2.5]' : ''}`} />
-                <span className="text-[10px] tracking-tight">{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {!isMobileKeyboardOpen && (
+          <nav className="fixed bottom-0 inset-x-0 z-40 flex min-h-16 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] items-center justify-around border-t border-[#E8E2D9] dark:border-[#26323E] bg-[#FFFFFF]/95 dark:bg-[#161B22]/95 backdrop-blur-md px-2 lg:hidden shadow-lg">
+            {mobileNavItems.map((item) => {
+              const isActive = pathname === item.href;
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.href}
+                  onClick={() => router.push(item.href)}
+                  className={`relative flex flex-col items-center justify-center gap-1 flex-1 py-1 transition-colors ${
+                    isActive ? 'text-[#DE8626] font-bold' : 'text-[#667085] dark:text-[#94A3B8] hover:text-[#1E2930]'
+                  }`}
+                >
+                  {isActive && (
+                    <span className="absolute -top-1.5 h-1 w-8 rounded-full bg-[#DE8626]" />
+                  )}
+                  <Icon className={`h-5 w-5 ${isActive ? 'stroke-[2.5]' : ''}`} />
+                  <span className="text-[10px] tracking-tight">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
 
         {/* Store Shift / Operating Timings Modal */}
         {shiftModalOpen && (

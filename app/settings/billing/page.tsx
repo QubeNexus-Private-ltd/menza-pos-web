@@ -35,8 +35,11 @@ import {
   getSubscriptionFeatureList,
   CANONICAL_FEATURES,
 } from '@shared/core/utils/entitlementCatalog';
-import { SubscriptionService } from '@/services/subscriptionService';
-import { hasRestaurantClaimedPlan, isOneTimeTrialPlan } from '@shared/core/utils/trialEligibility';
+import {
+  SubscriptionService,
+  hasRestaurantClaimedPlan,
+  isOneTimeTrialPlan,
+} from '@/services/subscriptionService';
 import {
   SubscriptionPlan,
   UserSubscriptionStatus,

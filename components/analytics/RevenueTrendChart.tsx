@@ -83,7 +83,7 @@ export const RevenueTrendChart: React.FC<RevenueTrendChartProps> = ({
 
       {/* SVG Bar Chart Area */}
       <div className="relative w-full overflow-x-auto select-none pt-4">
-        <div className="min-w-[320px]">
+        <div className="min-w-[260px] sm:min-w-[320px]">
           <svg
             className="w-full overflow-visible"
             height={height}

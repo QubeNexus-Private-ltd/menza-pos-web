@@ -65,7 +65,7 @@ export const AuthGuard: React.FC<{ children: React.ReactNode }> = ({ children })
 
   if (isHydrating) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-[#FAF7F2] dark:bg-[#111418]">
+      <div className="flex min-h-[100dvh] w-full items-center justify-center bg-[#FAF7F2] dark:bg-[#111418]">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-8 w-8 animate-spin text-[#DE8626]" />
           <p className="text-sm font-medium text-[#667085] dark:text-[#94A3B8]">Validating session...</p>

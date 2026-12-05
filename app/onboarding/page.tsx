@@ -76,7 +76,7 @@ export default function OnboardingPage() {
   };
 
   return (
-    <div className="flex min-h-screen w-screen items-center justify-center bg-[#F8F7F4] dark:bg-[#0E1217] p-4">
+    <div className="flex min-h-[100dvh] w-full items-center justify-center bg-[#F8F7F4] dark:bg-[#0E1217] p-4">
       <div className="relative w-full max-w-lg rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] p-8 sm:p-10 shadow-2xl shadow-[#172033]/5">
         {/* Header skip link */}
         <div className="flex items-center justify-between mb-8">

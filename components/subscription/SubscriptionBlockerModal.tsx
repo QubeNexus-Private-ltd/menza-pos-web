@@ -35,7 +35,7 @@ import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { SubscriptionPlan } from '@/types/subscription';
 import { PaymentGatewayService } from '@/payments/paymentGatewayService.web';
 import { WalletEvents } from '@shared/core/utils/walletEvents';
-import { hasRestaurantClaimedPlan, isOneTimeTrialPlan } from '@shared/core/utils/trialEligibility';
+import { hasRestaurantClaimedPlan, isOneTimeTrialPlan } from '@/services/subscriptionService';
 import { TaxInvoiceModal, TaxInvoiceItem } from '@/components/invoice/TaxInvoiceModal';
 import {
   getSubscriptionFeatureList,

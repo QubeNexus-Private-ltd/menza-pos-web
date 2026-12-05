@@ -1,18 +1,13 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useEffect } from 'react';
+import LandingPage from '@/components/landing/LandingPage';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
-import { isSalesPersonUser } from '@/lib/auth/permissions';
-import { Loader2 } from 'lucide-react';
 
 export default function HomePage() {
-  const router = useRouter();
-  const { isHydrating, isAuthenticated, hasCompletedOnboarding, hasAcceptedTerms, hydrateSession, user } = useAuthStore();
-  const [mounted, setMounted] = useState(false);
+  const { hydrateSession } = useAuthStore();
 
   useEffect(() => {
-    setMounted(true);
     hydrateSession();
   }, [hydrateSession]);
 

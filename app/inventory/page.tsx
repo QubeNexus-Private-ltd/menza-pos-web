@@ -1062,7 +1062,7 @@ export default function InventoryPage() {
   return (
     <AuthGuard>
       <AppShell>
-        <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+        <div className="p-3 sm:p-6 lg:p-8 max-w-[1760px] mx-auto space-y-6">
           {/* Top Hero Banner */}
           <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#FFEBD6]/55 via-white to-[#EDF9F0]/45 dark:from-[#E87916]/15 dark:via-[#161B22] dark:to-emerald-950/15 border border-[#E8E5DF] dark:border-[#26323E] p-6 sm:p-8 shadow-card">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">

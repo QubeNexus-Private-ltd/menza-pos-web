@@ -2394,7 +2394,7 @@ export default function PosPage() {
                       <Check className="h-4 w-4" />
                       <span>{isUpdatingStatus ? 'Confirming...' : 'Confirm Order & Fire KOT'}</span>
                     </button>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={handlePrintGuestCheck}
@@ -2432,7 +2432,7 @@ export default function PosPage() {
                         Multi-Round KOT
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={handlePrintGuestCheck}
@@ -2464,7 +2464,7 @@ export default function PosPage() {
             );
           })() : activeTableOrder && cart.length > 0 ? (
             /* Scenario B: Table is running AND cashier has staged new add-on dishes */
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
               <button
                 type="button"
                 disabled={isKotLoading || isSettling}
@@ -2498,7 +2498,7 @@ export default function PosPage() {
             </div>
           ) : (
             /* Scenario C: Fresh table seating (first round) */
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
               <button
                 type="button"
                 disabled={cart.length === 0 || isKotLoading || isSettling}
@@ -2534,7 +2534,7 @@ export default function PosPage() {
         ) : (
           /* Standard Counter / Upfront Settle Actions */
           <>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
               {/* Send KOT (Pay Later) */}
               <button
                 type="button"
@@ -2725,13 +2725,13 @@ export default function PosPage() {
           {/* ======================================================== */}
           {/* 3. MAIN WORKSPACE (LEFT CATALOG + RIGHT CHECKOUT PANEL)  */}
           {/* ======================================================== */}
-          <div className="flex-1 flex flex-col lg:flex-row overflow-hidden pt-1.5">
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col lg:flex-row overflow-hidden pt-1.5">
             {/* LEFT SIDE: Order Types, Search, Category Pills & Dish Catalog */}
-            <div className="flex-1 flex flex-col overflow-hidden bg-[#F8F7F4] dark:bg-[#0E1217]">
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-[#F8F7F4] dark:bg-[#0E1217]">
               {/* Dynamic Order Types / Locked Dine-In Table Banner / Search Bar */}
-              <div className="px-4 sm:px-5 pt-2.5 pb-2 space-y-2.5 shrink-0">
+              <div className="px-3 sm:px-5 pt-2.5 pb-2 space-y-2.5 shrink-0">
                 {selectedTable ? (
-                  <div className="flex items-center justify-between rounded-2xl border border-[#F5B77E] dark:border-amber-500/35 bg-[#FFF9F2] dark:from-amber-950/30 dark:to-[#161B22] px-3.5 py-2.5 shadow-card">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-[#F5B77E] dark:border-amber-500/35 bg-[#FFF9F2] dark:from-amber-950/30 dark:to-[#161B22] px-3.5 py-2.5 shadow-card">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#FF8C1A] to-[#E86D00] text-white shrink-0">
                         <Utensils className="h-4 w-4" />
@@ -2867,7 +2867,7 @@ export default function PosPage() {
                     {selectedOrderType === 1 && !selectedTable && (
                       <div
                         onClick={handleOpenTablePicker}
-                        className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl border border-[#F5B77E] bg-[#FFF9F2] dark:bg-amber-950/20 hover:bg-[#FFF5EB] cursor-pointer transition-colors shadow-card"
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl border border-[#F5B77E] bg-[#FFF9F2] dark:bg-amber-950/20 hover:bg-[#FFF5EB] cursor-pointer transition-colors shadow-card"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#FF8C1A] to-[#E86D00] text-white shrink-0">
@@ -2890,9 +2890,9 @@ export default function PosPage() {
                 )}
 
                 {/* Search Pill & All / Veg / Non-Veg Capsule Row */}
-                <div className="flex items-center gap-2.5 pt-0.5">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-2.5 pt-0.5">
                   {/* Search Input Pill */}
-                  <div className="relative flex-1">
+                  <div className="relative flex-1 min-w-[180px]">
                     <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#E87916]" />
                     <input
                       id="pos-menu-search-input"
@@ -2913,12 +2913,27 @@ export default function PosPage() {
                     )}
                   </div>
 
+                  {/* Tablet & Mobile Cart Drawer Trigger Button (< xl so 1024px laptops have spacious catalog) */}
+                  <button
+                    type="button"
+                    onClick={() => setCartDrawerOpen(true)}
+                    className={`xl:hidden relative flex items-center gap-1.5 px-3.5 h-10 rounded-full border text-xs font-bold transition-all shrink-0 sm:order-last ${
+                      cartTotalItems > 0
+                        ? 'border-[#E87916] bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#64748B]'
+                    }`}
+                    title="Open Order Cart"
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5" />
+                    <span>{cartTotalItems}</span>
+                  </button>
+
                   {/* Rounded-Full Veg / Non-Veg Capsule Matching Mockup */}
-                  <div className="flex items-center gap-1 rounded-full border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-1 text-xs shrink-0 shadow-2xs">
+                  <div className="flex w-full sm:w-auto items-center justify-between sm:justify-start gap-1 rounded-full border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-1 text-xs shrink-0 shadow-2xs overflow-x-auto scrollbar-none">
                     <button
                       type="button"
                       onClick={() => setVegFilter('ALL')}
-                      className={`h-8 rounded-full px-3.5 font-semibold transition-colors ${
+                      className={`h-8 flex-1 sm:flex-initial rounded-full px-3 sm:px-3.5 font-semibold transition-colors ${
                         vegFilter === 'ALL'
                           ? 'bg-gradient-to-r from-[#087A50] to-[#063D30] text-white shadow-2xs'
                           : 'text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5'
@@ -2929,7 +2944,7 @@ export default function PosPage() {
                     <button
                       type="button"
                       onClick={() => setVegFilter('VEG')}
-                      className={`flex h-8 items-center gap-1.5 rounded-full px-3 font-semibold transition-colors ${
+                      className={`flex h-8 flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3 font-semibold transition-colors ${
                         vegFilter === 'VEG'
                           ? 'bg-[#087A50] text-white shadow-2xs'
                           : 'text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5'
@@ -2941,7 +2956,7 @@ export default function PosPage() {
                     <button
                       type="button"
                       onClick={() => setVegFilter('NON_VEG')}
-                      className={`flex h-8 items-center gap-1.5 rounded-full px-3 font-semibold transition-colors ${
+                      className={`flex h-8 flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3 font-semibold transition-colors whitespace-nowrap ${
                         vegFilter === 'NON_VEG'
                           ? 'bg-[#DC2626] text-white shadow-2xs'
                           : 'text-[#172033] dark:text-[#CBD5E1] hover:bg-black/5'
@@ -2951,21 +2966,6 @@ export default function PosPage() {
                       Non-Veg
                     </button>
                   </div>
-
-                  {/* Tablet & Mobile Cart Drawer Trigger Button */}
-                  <button
-                    type="button"
-                    onClick={() => setCartDrawerOpen(true)}
-                    className={`lg:hidden relative flex items-center gap-1.5 px-3.5 h-10 rounded-full border text-xs font-bold transition-all shrink-0 ${
-                      cartTotalItems > 0
-                        ? 'border-[#E87916] bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
-                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#64748B]'
-                    }`}
-                    title="Open Order Cart"
-                  >
-                    <ShoppingBag className="h-3.5 w-3.5" />
-                    <span>{cartTotalItems}</span>
-                  </button>
                 </div>
               </div>
 
@@ -3003,7 +3003,7 @@ export default function PosPage() {
               </div>
 
               {/* Product Menu Dishes Responsive Grid */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-5 pb-28 lg:pb-5">
+              <div className="flex-1 overflow-y-auto p-3 sm:p-5 pb-24 xl:pb-5">
                 {loading ? (
                   <PosGridSkeleton count={8} />
                 ) : filteredItems.length === 0 ? (
@@ -3011,7 +3011,7 @@ export default function PosPage() {
                     No dishes found matching your search keywords or filters.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5">
+                  <div className="grid grid-cols-1 min-[380px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-3 sm:gap-3.5">
                     {filteredItems.map((dish) => {
                       const dishId = dish.id;
                       const isAvailable = isItemAvailable(dish);
@@ -3109,7 +3109,7 @@ export default function PosPage() {
                             </div>
 
                             {/* Bottom Row: Price & Stepper or + ADD Pill + Customize */}
-                            <div className="mt-3 flex items-center justify-between gap-2">
+                            <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-1.5">
                               <span className="text-sm sm:text-[15px] font-extrabold tabular-nums text-[#172033] dark:text-[#F8FAFC]">
                                 ₹{dish.price}
                               </span>
@@ -3163,14 +3163,14 @@ export default function PosPage() {
                                     </button>
                                   </div>
                                 ) : (
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1 sm:gap-1.5">
                                     <button
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         addToCartQuick(dish);
                                       }}
-                                      className="flex h-8 items-center gap-1 rounded-xl bg-[#FFF3E6] border border-[#F5B77E] px-3 text-xs font-bold text-[#E87916] hover:bg-[#E87916] hover:text-white hover:border-[#E87916] transition-colors pos-tap"
+                                      className="flex h-7 sm:h-8 items-center gap-1 rounded-xl bg-[#FFF3E6] border border-[#F5B77E] px-2.5 sm:px-3 text-[11px] sm:text-xs font-bold text-[#E87916] hover:bg-[#E87916] hover:text-white hover:border-[#E87916] transition-colors pos-tap"
                                     >
                                       <Plus className="h-3 w-3 stroke-[3]" />
                                       <span>ADD</span>
@@ -3184,7 +3184,7 @@ export default function PosPage() {
                                         setCustomizingItem(dish);
                                       }}
                                       title="Customize Portions & Notes"
-                                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] hover:text-[#E87916] hover:border-[#E87916] hover:bg-[#FFF5EB] transition-colors pos-tap"
+                                      className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] hover:text-[#E87916] hover:border-[#E87916] hover:bg-[#FFF5EB] transition-colors pos-tap"
                                     >
                                       <SlidersHorizontal className="h-3.5 w-3.5" />
                                     </button>
@@ -3201,8 +3201,8 @@ export default function PosPage() {
               </div>
             </div>
 
-            {/* RIGHT SIDE: Pinned Desktop Checkout Drawer Panel (>= 1024px) */}
-            <div className="hidden lg:flex w-[335px] xl:w-[375px] 2xl:w-[410px] flex-col border-l border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] h-full overflow-hidden shrink-0">
+            {/* RIGHT SIDE: Pinned Desktop Checkout Drawer Panel (>= 1280px) */}
+            <div className="hidden xl:flex w-[355px] xl:w-[375px] 2xl:w-[410px] 3xl:w-[440px] flex-col border-l border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] h-full overflow-hidden shrink-0">
               {/* Drawer Header Matching Mockup */}
               <div className="flex items-center justify-between border-b border-[#E8E5DF] dark:border-[#26323E] px-4 py-3 bg-white dark:bg-[#161B22] shrink-0">
                 <div className="flex items-center gap-2.5">
@@ -3262,7 +3262,7 @@ export default function PosPage() {
           {/* 4. RESPONSIVE FLOATING CART STICKY BANNER (MOBILE/TABLET)*/}
           {/* ======================================================== */}
           {cart.length > 0 && (
-            <div className="lg:hidden fixed bottom-20 left-3 right-3 max-w-lg mx-auto z-40">
+            <div className="xl:hidden fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-4 left-3 right-3 max-w-lg mx-auto z-40">
               <button
                 type="button"
                 onClick={() => setCartDrawerOpen(true)}
@@ -3289,19 +3289,19 @@ export default function PosPage() {
           )}
 
           {/* ======================================================== */}
-          {/* 5. RESPONSIVE CART DRAWER BOTTOM SHEET (MOBILE/TABLET)   */}
+          {/* 5. RESPONSIVE CART DRAWER BOTTOM SHEET / SLIDE-OVER (<xl)*/}
           {/* ======================================================== */}
           {cartDrawerOpen && (
             <div
-              className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+              className="xl:hidden fixed inset-0 z-50 flex flex-col justify-end lg:flex-row lg:justify-end bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
               onClick={() => setCartDrawerOpen(false)}
             >
               <div
-                className="w-full max-h-[90vh] rounded-t-3xl border-t border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200"
+                className="w-full max-h-[90dvh] lg:max-h-none lg:h-full lg:w-[420px] rounded-t-3xl lg:rounded-t-none lg:rounded-l-3xl border-t lg:border-t-0 lg:border-l border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200"
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Top Handle */}
-                <div className="flex justify-center pt-3 pb-1 shrink-0">
+                <div className="flex lg:hidden justify-center pt-3 pb-1 shrink-0">
                   <div className="h-1.5 w-12 rounded-full bg-gray-300 dark:bg-gray-600" />
                 </div>
 

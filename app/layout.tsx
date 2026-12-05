@@ -30,8 +30,9 @@ export const viewport: Viewport = {
   themeColor: '#063D30',
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  maximumScale: 5,
+  userScalable: true,
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({
@@ -41,7 +42,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${inter.variable} font-sans min-h-screen bg-[#F8F7F4] dark:bg-[#0E1217] text-[#172033] dark:text-[#F8FAFC] transition-colors duration-200 antialiased selection:bg-[#E87916]/15 selection:text-[#E87916]`}>
+      <body className={`${inter.variable} font-sans min-h-[100dvh] bg-[#F8F7F4] dark:bg-[#0E1217] text-[#172033] dark:text-[#F8FAFC] transition-colors duration-200 antialiased selection:bg-[#E87916]/15 selection:text-[#E87916]`}>
         <ThemeProvider>
           {children}
         </ThemeProvider>

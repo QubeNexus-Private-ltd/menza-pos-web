@@ -656,7 +656,7 @@ export default function TablesPage() {
     <AuthGuard>
       <AppShell>
         <FeatureGate feature="tableConfiguration" title="Table & Floor Layout Designer" planSuggestion="Dine-In Pro">
-        <div className="p-3 sm:p-6 lg:p-8 space-y-5 max-w-7xl mx-auto">
+        <div className="p-3 sm:p-6 lg:p-8 space-y-5 max-w-[1760px] mx-auto">
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
             <div>
@@ -1023,7 +1023,7 @@ export default function TablesPage() {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3 sm:gap-4">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 3xl:grid-cols-7 gap-3 sm:gap-4">
               {filteredTables.map((tbl) => {
                 const activeOrder = getOrderForTable(tbl);
                 const statusUpper = (tbl.status || '').toUpperCase();

@@ -145,8 +145,8 @@ export default function TermsPage() {
     <div className="min-h-screen bg-[#FAF7F2] dark:bg-[#111418] text-[#1E2930] dark:text-[#F3F4F6] transition-colors">
       {/* Top Header / Navigation Bar */}
       <header className="sticky top-0 z-30 border-b border-[#E7E1DA] dark:border-[#2B3540] bg-white/90 dark:bg-[#1B2127]/90 backdrop-blur-md">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => router.push(getReturnRoute())}
@@ -170,18 +170,19 @@ export default function TermsPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1 sm:gap-3 shrink-0">
             <Link
               href="/privacy"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[#667085] dark:text-[#94A3B8] hover:text-[#DE8626] hover:bg-amber-500/10 transition-colors"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl text-xs font-semibold text-[#667085] dark:text-[#94A3B8] hover:text-[#DE8626] hover:bg-amber-500/10 transition-colors"
             >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>Privacy Policy</span>
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span className="sm:hidden">Privacy</span>
+              <span className="hidden sm:inline">Privacy Policy</span>
             </Link>
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[#667085] dark:text-[#94A3B8] hover:text-[#1E2930] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+              className="hidden xs:inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold text-[#667085] dark:text-[#94A3B8] hover:text-[#1E2930] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
               title="Print Document"
             >
               <Printer className="h-3.5 w-3.5" />
@@ -191,7 +192,7 @@ export default function TermsPage() {
               <button
                 type="button"
                 onClick={() => router.push('/dashboard')}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold text-white bg-[#DE8626] hover:bg-[#C9751D] shadow-xs transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl text-xs font-bold text-white bg-[#DE8626] hover:bg-[#C9751D] shadow-xs transition-colors"
               >
                 <span>Dashboard</span>
               </button>

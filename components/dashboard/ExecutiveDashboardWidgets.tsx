@@ -181,7 +181,7 @@ export const TopStatusAndPulseStrip: React.FC<TopStatusAndPulseStripProps> = ({
         )}
 
         {/* Banner 2 (Soft Warm Peach/Rose): Low Stock Alert & Waste Today */}
-        <div className="lg:col-span-7 rounded-2xl border border-[#F8D0C8] dark:border-orange-500/25 bg-gradient-to-r from-[#FFF1EB] via-[#FFF4F2] to-[#FFEAEA] dark:from-orange-950/30 dark:to-rose-950/25 px-4 py-2.5 flex items-center justify-between gap-3">
+        <div className="lg:col-span-7 rounded-2xl border border-[#F8D0C8] dark:border-orange-500/25 bg-gradient-to-r from-[#FFF1EB] via-[#FFF4F2] to-[#FFEAEA] dark:from-orange-950/30 dark:to-rose-950/25 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
           <button
             type="button"
             onClick={onOpenStock}

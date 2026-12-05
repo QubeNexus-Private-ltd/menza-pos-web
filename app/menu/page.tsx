@@ -795,7 +795,7 @@ function MenuCatalogContent() {
   return (
     <AuthGuard>
       <AppShell>
-        <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+        <div className="p-3 sm:p-6 lg:p-8 space-y-6 max-w-[1760px] mx-auto">
           {/* Outlet Switcher Banner for SuperAdmin, SalesManager, Multi-Outlet Owners */}
           {(isSuperAdmin || isSalesPerson || availableStores.length > 1) && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#E87916]/30 bg-gradient-to-r from-[#FFEBD6]/60 via-[#FFFFFF] to-[#FFEBD6]/30 dark:from-[#2A1E11] dark:via-[#161B22] dark:to-transparent p-3.5 sm:p-4 shadow-card">
@@ -826,7 +826,7 @@ function MenuCatalogContent() {
                 </div>
               </div>
 
-              <div className="w-full sm:w-auto min-w-[260px] sm:min-w-[340px]">
+              <div className="w-full sm:w-auto sm:min-w-[300px]">
                 <SearchableStoreSelect
                   stores={availableStores}
                   value={effectiveRestId}
@@ -1228,7 +1228,7 @@ function MenuCatalogContent() {
             </div>
           ) : viewMode === 'grid' ? (
             /* ===================== GRID CARDS VIEW (Menza Standard) ===================== */
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-4">
               {paginatedItems.map((item) => {
                 const cat = categories.find((c) => c.id === item.categoryId);
                 const routedStation = stations.find((s) => s.id === item.kitchenStationId)
@@ -1376,7 +1376,90 @@ function MenuCatalogContent() {
           ) : (
             /* ===================== TABLE VIEW ===================== */
             <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FFFFFF] dark:bg-[#161B22] shadow-card overflow-hidden">
-              <div className="overflow-x-auto">
+              {/* Mobile List Cards (< 768px) */}
+              <div className="md:hidden divide-y divide-[#E8E5DF] dark:divide-[#26323E]">
+                {paginatedItems.map((item) => {
+                  const cat = categories.find((c) => c.id === item.categoryId);
+                  const catName = cat?.categoryName || 'General';
+                  return (
+                    <div key={`mobile-table-${item.id}`} className="p-3.5 space-y-2.5">
+                      <div className="flex items-start gap-3">
+                        <div className="h-12 w-12 shrink-0 rounded-xl overflow-hidden border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B]">
+                          <DishImage
+                            src={item.imageUrl}
+                            alt={item.itemName}
+                            isVeg={item.isVeg}
+                            showDietBadge
+                            fallbackIconSize={18}
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-bold text-sm text-[#172033] dark:text-[#F8FAFC] break-words">
+                              {item.itemName}
+                            </p>
+                            <p className="font-extrabold text-sm text-[#172033] dark:text-[#F8FAFC] tabular-nums shrink-0">
+                              ₹{item.price}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-[#64748B] dark:text-[#94A3B8]">
+                            <span className="rounded-md bg-[#F8F7F4] dark:bg-white/5 border border-[#E8E5DF] dark:border-[#26323E] px-1.5 py-0.5 font-medium">
+                              {catName}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 tabular-nums">
+                              <Clock className="h-2.5 w-2.5" />
+                              {item.preparationTimeMinutes || 15}m
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleStatus(item)}
+                          disabled={togglingItemId === item.id}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                            item.isAvailable !== false
+                              ? 'bg-[#EDF9F0] text-[#087A50] border border-[#CBEAD4]'
+                              : 'bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]'
+                          }`}
+                        >
+                          <span className={`h-1.5 w-1.5 rounded-full ${item.isAvailable !== false ? 'bg-[#16A34A]' : 'bg-[#DC2626]'}`} />
+                          <span>{item.isAvailable !== false ? 'Available' : 'Out of Stock'}</span>
+                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setManagingVariantsItem(item)}
+                            className="flex items-center gap-1 rounded-xl border border-[#E87916]/30 bg-[#FFEBD6] dark:bg-[#E87916]/15 px-2.5 py-1.5 text-[11px] font-bold text-[#E87916]"
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                            <span>Variants</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(item)}
+                            className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] p-1.5 text-[#64748B]"
+                            title="Edit Dish"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteItem(item)}
+                            className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] p-1.5 text-[#64748B]"
+                            title="Delete Dish"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] dark:text-[#94A3B8]">
                     <tr>

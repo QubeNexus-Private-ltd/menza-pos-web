@@ -142,7 +142,7 @@ export const PosLoginShell: React.FC<PosLoginShellProps> = ({
 
   return (
     <div
-      className={`flex min-h-screen w-full flex-col justify-between select-none transition-colors ${
+      className={`flex min-h-[100dvh] w-full flex-col justify-between select-none transition-colors ${
         isOverlay
           ? 'fixed inset-0 z-50 overflow-y-auto bg-[#F8F7F4] dark:bg-[#0E1217]'
           : 'relative overflow-x-hidden bg-[#F8F7F4] dark:bg-[#0E1217]'
@@ -160,24 +160,24 @@ export const PosLoginShell: React.FC<PosLoginShellProps> = ({
       />
 
       {/* 1. TOP DARK FOREST-GREEN SUITE HEADER */}
-      <header className="relative z-20 flex h-14 sm:h-15 w-full items-center justify-between border-b border-[#042D23] bg-[#063D30] px-4 sm:px-6 text-white shadow-sm shrink-0">
+      <header className="relative z-20 flex h-14 sm:h-15 w-full items-center justify-between gap-2 border-b border-[#042D23] bg-[#063D30] px-3 sm:px-6 text-white shadow-sm shrink-0">
         {/* Left: Menza Brand Mark */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           <MenzaLogo variant="badge" className="h-9 w-9 shrink-0" />
           <div className="min-w-0">
-            <span className="block text-sm sm:text-base font-extrabold tracking-tight text-white leading-none">
+            <span className="block text-sm sm:text-base font-extrabold tracking-tight text-white leading-none whitespace-nowrap">
               Menza
             </span>
-            <span className="mt-0.5 block text-[9px] sm:text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-[#F59E0B] leading-none">
+            <span className="mt-0.5 block text-[9px] sm:text-[9.5px] font-extrabold uppercase tracking-[0.18em] text-[#F59E0B] leading-none whitespace-nowrap">
               Restaurant Suite
             </span>
           </div>
         </div>
 
         {/* Right: Active Terminal Pill, Live Clock & Utilities */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {/* Active Outlet Status Pill */}
-          <div className="flex items-center gap-2 rounded-full border border-white/15 bg-[#042D23]/90 px-3 py-1">
+          <div className="hidden sm:flex items-center gap-2 rounded-full border border-white/15 bg-[#042D23]/90 px-3 py-1">
             <span
               className={`h-2 w-2 rounded-full shrink-0 ${
                 isOnline ? 'bg-[#22C55E] animate-pulse' : 'bg-[#F59E0B]'
@@ -254,7 +254,7 @@ export const PosLoginShell: React.FC<PosLoginShellProps> = ({
             <button
               type="button"
               onClick={toggleFullscreen}
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-white/85 hover:bg-white/10 hover:text-white transition-colors"
+              className="hidden sm:flex h-8 w-8 items-center justify-center rounded-xl text-white/85 hover:bg-white/10 hover:text-white transition-colors"
               title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
               aria-label="Toggle Fullscreen"
             >
@@ -278,7 +278,7 @@ export const PosLoginShell: React.FC<PosLoginShellProps> = ({
 
             {/* Header Popovers */}
             {activePopover === 'network' && (
-              <div className="absolute right-0 top-11 w-64 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-3.5 text-[#172033] dark:text-[#F8FAFC] shadow-2xl z-50 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-0 top-11 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-3.5 text-[#172033] dark:text-[#F8FAFC] shadow-2xl z-50 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold">Network Connection</span>
                   <span
@@ -311,7 +311,7 @@ export const PosLoginShell: React.FC<PosLoginShellProps> = ({
             )}
 
             {activePopover === 'printer' && (
-              <div className="absolute right-0 top-11 w-72 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-3.5 text-[#172033] dark:text-[#F8FAFC] shadow-2xl z-50 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-0 top-11 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-3.5 text-[#172033] dark:text-[#F8FAFC] shadow-2xl z-50 space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold flex items-center gap-1.5">
                     <Printer className="h-3.5 w-3.5 text-[#E87916]" />
@@ -371,7 +371,7 @@ export const PosLoginShell: React.FC<PosLoginShellProps> = ({
             )}
 
             {activePopover === 'settings' && (
-              <div className="absolute right-0 top-11 w-64 rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-2 text-[#172033] dark:text-[#F8FAFC] shadow-2xl z-50 space-y-1 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-0 top-11 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-2 text-[#172033] dark:text-[#F8FAFC] shadow-2xl z-50 space-y-1 animate-in fade-in zoom-in-95 duration-150">
                 <button
                   type="button"
                   onClick={() => {
@@ -479,7 +479,7 @@ export const PosLoginShell: React.FC<PosLoginShellProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+              <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-5 gap-1.5 sm:gap-2">
                 {POS_FEATURES.map((feat) => {
                   const Icon = feat.icon;
                   return (

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   ChefHat,
   Plus,
@@ -53,6 +53,17 @@ import {
   OrderStatuses,
   isOrderSettled as isOrderCanonicalSettled,
 } from '@/lib/utils/orderStatusEngine';
+import {
+  KdsAudioMode,
+  KdsVoiceLanguage,
+  KdsVoiceSettings,
+  DEFAULT_KDS_VOICE_SETTINGS,
+  loadKdsVoiceSettings,
+  saveKdsVoiceSettings,
+  unlockKitchenAudio,
+  announceKitchenEvent,
+  testKitchenVoice,
+} from '@/lib/sound/kitchenVoiceAnnouncer';
 
 const orderDataSource = new OrderRemoteDataSource();
 
@@ -133,7 +144,8 @@ export default function KitchenKdsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
   const [printingOrderId, setPrintingOrderId] = useState<number | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [voiceSettings, setVoiceSettings] = useState<KdsVoiceSettings>(DEFAULT_KDS_VOICE_SETTINGS);
+  const voiceSettingsRef = useRef<KdsVoiceSettings>(DEFAULT_KDS_VOICE_SETTINGS);
   const [manageStationsOpen, setManageStationsOpen] = useState(false);
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
@@ -192,39 +204,42 @@ export default function KitchenKdsPage() {
     return () => clearInterval(timer);
   }, []);
 
-  // Play two-tone Web Audio chime when a new order arrives
-  const playKitchenChime = useCallback(() => {
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const now = ctx.currentTime;
+  // Load saved KDS voice & audio preferences and unlock browser audio on first tap
+  useEffect(() => {
+    const loaded = loadKdsVoiceSettings();
+    setVoiceSettings(loaded);
+    voiceSettingsRef.current = loaded;
 
-      const osc1 = ctx.createOscillator();
-      const gain1 = ctx.createGain();
-      osc1.type = 'sine';
-      osc1.frequency.setValueAtTime(587.33, now);
-      gain1.gain.setValueAtTime(0.15, now);
-      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-      osc1.connect(gain1);
-      gain1.connect(ctx.destination);
-      osc1.start(now);
-      osc1.stop(now + 0.25);
-
-      const osc2 = ctx.createOscillator();
-      const gain2 = ctx.createGain();
-      osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(880, now + 0.12);
-      gain2.gain.setValueAtTime(0.2, now + 0.12);
-      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-      osc2.connect(gain2);
-      gain2.connect(ctx.destination);
-      osc2.start(now + 0.12);
-      osc2.stop(now + 0.45);
-    } catch {
-      // Audio playback best-effort
-    }
+    const handleUnlock = () => unlockKitchenAudio();
+    window.addEventListener('pointerdown', handleUnlock, { once: true });
+    return () => window.removeEventListener('pointerdown', handleUnlock);
   }, []);
+
+  const updateVoiceSettings = useCallback((patch: Partial<KdsVoiceSettings>) => {
+    unlockKitchenAudio();
+    setVoiceSettings((prev) => {
+      const next = { ...prev, ...patch };
+      voiceSettingsRef.current = next;
+      saveKdsVoiceSettings(next);
+      return next;
+    });
+  }, []);
+
+  const cycleAudioMode = useCallback(() => {
+    const order: KdsAudioMode[] = ['voice', 'chime', 'mute'];
+    const nextIdx = (order.indexOf(voiceSettingsRef.current.mode) + 1) % order.length;
+    const nextMode = order[nextIdx];
+    updateVoiceSettings({ mode: nextMode });
+    if (nextMode !== 'mute') {
+      void testKitchenVoice({ ...voiceSettingsRef.current, mode: nextMode });
+    }
+  }, [updateVoiceSettings]);
+
+  const cycleVoiceLanguage = useCallback(() => {
+    const langs: KdsVoiceLanguage[] = ['en', 'hi', 'both'];
+    const nextIdx = (langs.indexOf(voiceSettingsRef.current.language) + 1) % langs.length;
+    updateVoiceSettings({ language: langs[nextIdx] });
+  }, [updateVoiceSettings]);
 
   // Add Station Modal state
   const [stationModalOpen, setStationModalOpen] = useState(false);
@@ -265,12 +280,71 @@ export default function KitchenKdsPage() {
 
     if (currentRestId) {
       startPosSignalRConnection(currentRestId).catch(() => {});
-      const unsub1 = onPosOrderCreated(() => {
-        if (soundEnabled) playKitchenChime();
+      const unsub1 = onPosOrderCreated((orderEvent: any) => {
+        const eventOrderId = Number(orderEvent?.orderId || orderEvent?.id || 0);
+        if (eventOrderId > 0) {
+          announceKitchenEvent(
+            'new_order',
+            {
+              orderId: eventOrderId,
+              pickupToken: orderEvent?.pickupToken,
+              tokenNumber: orderEvent?.tokenNumber,
+              orderNumber: orderEvent?.orderNumber,
+              tableName: orderEvent?.tableName || orderEvent?.orderTypeName,
+              orderTypeName: orderEvent?.orderTypeName || orderEvent?.deliveryType,
+              roundNumber: orderEvent?.roundNumber || orderEvent?.ticketVersion,
+              isAddOn: Boolean(orderEvent?.isAddOn),
+              items: Array.isArray(orderEvent?.items) ? orderEvent.items : [],
+            },
+            voiceSettingsRef.current
+          );
+        }
         loadData();
       });
-      const unsub2 = onPosOrderStatusChanged(() => loadData());
-      const unsub3 = onKitchenStatusChanged(() => loadData());
+      const unsub2 = onPosOrderStatusChanged((statusEvent: any) => {
+        const nextSt = String(
+          statusEvent?.newStatus || statusEvent?.kitchenStatus || statusEvent?.status || ''
+        ).toUpperCase();
+        const eventOrderId = Number(statusEvent?.orderId || 0);
+        if (nextSt === 'READY' && eventOrderId > 0) {
+          announceKitchenEvent(
+            'order_ready',
+            {
+              orderId: eventOrderId,
+              pickupToken: statusEvent?.pickupToken || statusEvent?.orderDetails?.pickupToken,
+              tokenNumber: statusEvent?.tokenNumber || statusEvent?.orderDetails?.tokenNumber,
+              orderNumber: statusEvent?.orderNumber || statusEvent?.orderDetails?.orderNumber,
+              tableName: statusEvent?.tableName || statusEvent?.orderDetails?.tableName,
+              orderTypeName: statusEvent?.orderTypeName || statusEvent?.orderDetails?.orderTypeName,
+              ticketVersion: statusEvent?.ticketVersion || statusEvent?.orderDetails?.ticketVersion,
+              items: Array.isArray(statusEvent?.items) ? statusEvent.items : [],
+            },
+            voiceSettingsRef.current
+          );
+        }
+        loadData();
+      });
+      const unsub3 = onKitchenStatusChanged((statusEvent: any) => {
+        const nextKitchenStatus = String(statusEvent?.kitchenStatus || statusEvent?.status || '').toUpperCase();
+        const eventOrderId = Number(statusEvent?.orderId || 0);
+        if (nextKitchenStatus === 'READY' && eventOrderId > 0) {
+          announceKitchenEvent(
+            'order_ready',
+            {
+              orderId: eventOrderId,
+              pickupToken: statusEvent?.pickupToken,
+              tokenNumber: statusEvent?.tokenNumber,
+              orderNumber: statusEvent?.orderNumber,
+              tableName: statusEvent?.tableName,
+              orderTypeName: statusEvent?.orderTypeName,
+              ticketVersion: statusEvent?.ticketVersion,
+              items: Array.isArray(statusEvent?.items) ? statusEvent.items : [],
+            },
+            voiceSettingsRef.current
+          );
+        }
+        loadData();
+      });
       const unsub4 = onPosOrderSettled(() => loadData());
       const unsub5 = onSignalRReconnected(() => loadData());
 
@@ -285,12 +359,32 @@ export default function KitchenKdsPage() {
         unsub5();
       };
     }
-  }, [currentRestId, loadData, playKitchenChime, soundEnabled]);
+  }, [currentRestId, loadData]);
 
-  const handleUpdateStatus = async (orderId: number, nextStatus: string) => {
+  const handleUpdateStatus = async (orderId: number, nextStatus: string, sourceOrder?: OrderMaster) => {
     try {
       setUpdatingOrderId(orderId);
       await orderDataSource.updateOrderStatus(orderId, nextStatus);
+      if (nextStatus.toUpperCase() === 'READY') {
+        announceKitchenEvent(
+          'order_ready',
+          {
+            orderId,
+            pickupToken: sourceOrder?.pickupToken,
+            tokenNumber: sourceOrder?.tokenNumber,
+            orderNumber: sourceOrder?.orderNumber,
+            tableName: sourceOrder?.tableName || sourceOrder?.orderTypeName,
+            orderTypeName: sourceOrder?.orderTypeName,
+            items: Array.isArray(sourceOrder?.items)
+              ? sourceOrder.items.map((item) => ({
+                  itemName: item.itemName,
+                  quantity: item.quantity,
+                }))
+              : [],
+          },
+          voiceSettingsRef.current
+        );
+      }
       await loadData();
     } catch (err: any) {
       alert(err?.message || 'Failed to update order status');
@@ -480,7 +574,7 @@ export default function KitchenKdsPage() {
   const handleBumpOrder = useCallback(
     async (order: OrderMaster) => {
       const nextStatus = getNextStatus(order);
-      await handleUpdateStatus(order.id, nextStatus);
+      await handleUpdateStatus(order.id, nextStatus, order);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
@@ -696,29 +790,48 @@ export default function KitchenKdsPage() {
                   </button>
                 </div>
 
-                {/* Sound Chime Toggle & Test */}
+                {/* KDS Voice, Language & Chime Controls */}
                 <div className="flex items-center rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] overflow-hidden">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSoundEnabled((prev) => !prev);
-                      if (!soundEnabled) playKitchenChime();
-                    }}
+                    onClick={cycleAudioMode}
                     className={`flex h-9 items-center gap-1.5 px-3 text-xs font-bold transition-all ${
-                      soundEnabled
+                      voiceSettings.mode === 'voice'
                         ? 'bg-[#EBF9EE] text-[#087A50] dark:bg-emerald-500/15 dark:text-emerald-400'
+                        : voiceSettings.mode === 'chime'
+                        ? 'bg-[#FFF5EC] text-[#C85A00] dark:bg-amber-500/15 dark:text-amber-300'
                         : 'text-[#64748B] hover:bg-black/5'
                     }`}
-                    title={soundEnabled ? 'Kitchen Chime Active (Click to Mute)' : 'Kitchen Chime Muted (Click to Unmute)'}
+                    title="Cycle KDS audio mode: Voice + Chime -> Chime Only -> Muted"
                   >
-                    {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-                    <span>{soundEnabled ? 'Chime ON' : 'Muted'}</span>
+                    {voiceSettings.mode === 'mute' ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                    <span>
+                      {voiceSettings.mode === 'voice'
+                        ? 'Voice ON'
+                        : voiceSettings.mode === 'chime'
+                        ? 'Chime Only'
+                        : 'Muted'}
+                    </span>
                   </button>
-                  {soundEnabled && (
+                  {voiceSettings.mode === 'voice' && (
                     <button
                       type="button"
-                      onClick={playKitchenChime}
-                      title="Test Audio Chime"
+                      onClick={cycleVoiceLanguage}
+                      title="Switch KDS Voice Language: English (EN) / Hindi (HI) / Both (EN+HI)"
+                      className="h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:text-[#E87916] hover:bg-black/5"
+                    >
+                      {voiceSettings.language === 'en'
+                        ? 'EN'
+                        : voiceSettings.language === 'hi'
+                        ? 'HI'
+                        : 'EN+HI'}
+                    </button>
+                  )}
+                  {voiceSettings.mode !== 'mute' && (
+                    <button
+                      type="button"
+                      onClick={() => void testKitchenVoice(voiceSettings)}
+                      title="Test KDS Voice & Chime"
                       className="h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold text-[#64748B] hover:text-[#E87916] hover:bg-black/5"
                     >
                       Test

@@ -847,76 +847,85 @@ export default function KitchenKdsPage() {
       <AppShell>
         <FeatureGate feature="kitchenRouting" title="Kitchen Display System (KDS)" planSuggestion="Enterprise or KDS Add-On">
           <div className="p-3 sm:p-6 space-y-4 max-w-[1760px] mx-auto min-h-full">
-            {/* 1. Header Toolbar */}
-            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 bg-white dark:bg-[#161B22] rounded-2xl p-4 sm:p-5 border border-[#E8E5DF] dark:border-[#26323E] shadow-card">
-              <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFF3E6] text-[#E87916] border border-[#FAD7B4]">
-                  <ChefHat className="h-6 w-6" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
-                      Kitchen Display System
-                    </h1>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFEBD6] px-2.5 py-0.5 text-xs font-bold text-[#E87916] whitespace-nowrap">
-                      <span className="h-2 w-2 rounded-full bg-[#E87916] animate-pulse" />
-                      {stageCounts.activeKitchen} Active Tickets
-                    </span>
-                    <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#F8F7F4] dark:bg-white/5 border border-[#E8E5DF] dark:border-white/10 px-2.5 py-0.5 text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
-                      {stations.length || availableStations.length - 1} Stations
-                    </span>
+            {/* 1. Studio Header Card (Clean Two-Tier Layout) */}
+            <div className="bg-white dark:bg-[#161B22] rounded-3xl p-4 sm:p-5 border border-[#E8E5DF] dark:border-[#26323E] shadow-card space-y-3.5">
+              {/* Tier 1: KDS Title + Status Pills + Workspace Actions */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FFF3E6] to-[#FFE1C2] dark:from-[#E87916]/20 dark:to-[#E87916]/10 text-[#E87916] border border-[#FAD7B4] dark:border-[#E87916]/30 shadow-2xs">
+                    <ChefHat className="h-6 w-6" />
                   </div>
-                  <p className="mt-0.5 text-xs sm:text-sm text-[#64748B] dark:text-[#94A3B8] truncate">
-                    Real-time KOT preparation queue, station routing & bump-bar line control
-                  </p>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-[#F8FAFC]">
+                        Kitchen Display System
+                      </h1>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFEBD6] dark:bg-[#E87916]/20 px-2.5 py-0.5 text-xs font-extrabold text-[#E87916] whitespace-nowrap">
+                        <span className="h-2 w-2 rounded-full bg-[#E87916] animate-pulse" />
+                        {stageCounts.activeKitchen} Active
+                      </span>
+                      <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#F8F7F4] dark:bg-white/5 border border-[#E8E5DF] dark:border-white/10 px-2.5 py-0.5 text-xs font-semibold text-[#64748B] dark:text-[#94A3B8] whitespace-nowrap">
+                        {stations.length || availableStations.length - 1} Stations
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs sm:text-sm text-[#64748B] dark:text-[#94A3B8]">
+                      Real-time KOT preparation queue, station routing & bump-bar control
+                    </p>
+                  </div>
+                </div>
+
+                {/* Primary Kitchen Workspace Actions */}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={toggleFullscreen}
+                    title={isFullscreen ? 'Exit Fullscreen (Press F)' : 'Enter Fullscreen (Press F)'}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FAF9F6] dark:bg-[#11151B] px-3 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] transition-colors whitespace-nowrap"
+                  >
+                    {isFullscreen ? <Minimize2 className="h-3.5 w-3.5 text-[#E87916]" /> : <Maximize2 className="h-3.5 w-3.5 text-[#E87916]" />}
+                    <span>{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setManageStationsOpen((prev) => !prev)}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-all whitespace-nowrap ${
+                      manageStationsOpen
+                        ? 'border-[#E87916] bg-[#FFF5EB] text-[#E87916]'
+                        : 'border-[#E8E5DF] dark:border-[#26323E] bg-[#FAF9F6] dark:bg-[#11151B] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]'
+                    }`}
+                  >
+                    <Settings2 className="h-3.5 w-3.5 text-[#E87916]" />
+                    <span>Stations ({stations.length})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={loadData}
+                    disabled={loading}
+                    title="Refresh Queue (Press R)"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#FAF9F6] dark:bg-[#11151B] px-3 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] transition-colors disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStationModalOpen(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D46200] px-3.5 text-xs font-extrabold text-white shadow-xs transition-all whitespace-nowrap"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>New Station</span>
+                  </button>
                 </div>
               </div>
 
-              {/* Controls & Quick Actions */}
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {/* Density Switcher */}
-                <div className="hidden sm:flex items-center rounded-full border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-1">
-                  <button
-                    type="button"
-                    onClick={() => changeDensity('focus')}
-                    title="Focus View (2 Columns - Large display / Tablet)"
-                    className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
-                      density === 'focus'
-                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
-                        : 'text-[#64748B] hover:text-[#172033]'
-                    }`}
-                  >
-                    Large
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => changeDensity('comfortable')}
-                    title="Comfortable View (3 Columns - Recommended)"
-                    className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
-                      density === 'comfortable'
-                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
-                        : 'text-[#64748B] hover:text-[#172033]'
-                    }`}
-                  >
-                    Standard
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => changeDensity('compact')}
-                    title="Compact View (4 Columns - Dense high volume)"
-                    className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
-                      density === 'compact'
-                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
-                        : 'text-[#64748B] hover:text-[#172033]'
-                    }`}
-                  >
-                    Compact
-                  </button>
-                </div>
-
+              {/* Tier 2: Dedicated Voice Broadcast Dock & Layout Density Switcher */}
+              <div className="pt-3 border-t border-[#EFECE6] dark:border-[#26323E] flex flex-wrap items-center justify-between gap-2.5">
                 {/* KDS Voice Announcer Studio Capsule */}
                 <div
-                  className={`flex items-center rounded-2xl border bg-white/95 dark:bg-[#161B22] shadow-xs overflow-hidden transition-colors ${
+                  className={`flex flex-wrap items-center rounded-xl border bg-[#FAF9F6] dark:bg-[#11151B] shadow-2xs overflow-hidden transition-colors ${
                     voiceSettings.mode === 'voice'
                       ? 'border-[#087A50]/35 ring-1 ring-[#087A50]/10 dark:border-emerald-500/35'
                       : voiceSettings.mode === 'chime'
@@ -927,7 +936,7 @@ export default function KitchenKdsPage() {
                   <button
                     type="button"
                     onClick={cycleAudioMode}
-                    className={`flex h-9 items-center gap-2 px-3 text-xs font-extrabold transition-all ${
+                    className={`flex h-9 items-center gap-2 px-3 text-xs font-extrabold transition-all whitespace-nowrap ${
                       voiceSettings.mode === 'voice'
                         ? 'bg-gradient-to-r from-[#EBF9F0] to-[#F3FBF6] text-[#087A50] dark:from-emerald-500/20 dark:to-emerald-500/10 dark:text-emerald-400'
                         : voiceSettings.mode === 'chime'
@@ -945,35 +954,36 @@ export default function KitchenKdsPage() {
                         <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[#16A34A] ring-2 ring-white dark:ring-[#161B22] animate-pulse" />
                       )}
                     </span>
-                    <span className="tracking-tight">
+                    <span>
                       {voiceSettings.mode === 'voice'
-                        ? 'Announcer'
+                        ? 'Voice Announcer'
                         : voiceSettings.mode === 'chime'
-                        ? 'Chime'
-                        : 'Muted'}
+                        ? 'Chime Only'
+                        : 'Audio Muted'}
                     </span>
                   </button>
+
                   {voiceSettings.mode === 'voice' && (
                     <>
                       <button
                         type="button"
                         onClick={cycleVoiceLanguage}
                         title="Switch KDS Voice Language: English (EN) / Hindi (HI) / Hinglish / Both (EN+HI)"
-                        className="h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-extrabold text-[#172033] dark:text-[#F8FAFC] hover:text-[#E87916] hover:bg-black/[0.03] transition-colors"
+                        className="h-9 px-3 border-l border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[11px] font-extrabold text-[#172033] dark:text-[#F8FAFC] hover:text-[#E87916] hover:bg-black/[0.03] transition-colors whitespace-nowrap"
                       >
                         {voiceSettings.language === 'en'
-                          ? 'EN'
+                          ? 'English'
                           : voiceSettings.language === 'hi'
-                          ? 'HI'
+                          ? 'Hindi'
                           : voiceSettings.language === 'hinglish'
                           ? 'Hinglish'
-                          : 'EN+HI'}
+                          : 'EN + HI'}
                       </button>
                       <button
                         type="button"
                         onClick={() => updateVoiceSettings({ includeItems: !voiceSettings.includeItems })}
                         title="Toggle reading dish item names aloud (OFF = fastest Token + Table announcement)"
-                        className={`h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold transition-colors ${
+                        className={`h-9 px-3 border-l border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[11px] font-bold transition-colors whitespace-nowrap ${
                           voiceSettings.includeItems
                             ? 'text-[#087A50] dark:text-emerald-400 hover:bg-black/[0.03]'
                             : 'text-[#64748B] hover:text-[#172033] hover:bg-black/[0.03]'
@@ -983,17 +993,19 @@ export default function KitchenKdsPage() {
                       </button>
                     </>
                   )}
+
                   {voiceSettings.mode !== 'mute' && (
                     <button
                       type="button"
                       onClick={() => void testKitchenVoice(voiceSettings)}
                       title="Play sample voice announcement"
-                      className="flex h-9 items-center gap-1 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold text-[#64748B] hover:text-[#E87916] hover:bg-black/[0.03] transition-colors"
+                      className="flex h-9 items-center gap-1 px-3 border-l border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[11px] font-bold text-[#64748B] hover:text-[#E87916] hover:bg-black/[0.03] transition-colors whitespace-nowrap"
                     >
-                      <Zap className="h-3 w-3" />
+                      <Zap className="h-3.5 w-3.5 text-[#E87916]" />
                       <span>Test</span>
                     </button>
                   )}
+
                   {(() => {
                     const fallbackOrder = kitchenQueueOrders[0];
                     const quickTarget =
@@ -1020,7 +1032,7 @@ export default function KitchenKdsPage() {
                             ? `Max ${MAX_MANUAL_REPLAYS_PER_STAGE} manual announcements played for Order #${quickTarget.payload.orderId}`
                             : `Replay ${quickTarget.kind === 'order_ready' ? 'Order Ready' : 'New Order'} announcement for Order #${quickTarget.payload.orderId} (${quickRemaining} left)`
                         }
-                        className={`flex h-9 items-center gap-1.5 px-3 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-extrabold transition-all ${
+                        className={`flex h-9 items-center gap-1.5 px-3 border-l border-[#E8E5DF] dark:border-[#26323E] text-[11px] font-extrabold transition-all whitespace-nowrap ${
                           quickExhausted
                             ? 'text-[#94A3B8] opacity-55 cursor-not-allowed bg-[#F8F7F4] dark:bg-white/[0.02]'
                             : 'text-[#C95E00] dark:text-amber-300 bg-[#FFF8F1] hover:bg-[#FFEBD6] dark:bg-[#E87916]/10 dark:hover:bg-[#E87916]/20'
@@ -1030,7 +1042,7 @@ export default function KitchenKdsPage() {
                           variant={quickExhausted ? 'replayDone' : 'replay'}
                           className="h-3.5 w-3.5 shrink-0"
                         />
-                        <span>Repeat</span>
+                        <span>Repeat #{quickTarget.payload.orderId}</span>
                         <span className="inline-flex items-center gap-0.5 ml-0.5" aria-hidden="true">
                           {[0, 1].map((pipIdx) => (
                             <span
@@ -1048,52 +1060,45 @@ export default function KitchenKdsPage() {
                   })()}
                 </div>
 
-                {/* Fullscreen Button */}
-                <button
-                  type="button"
-                  onClick={toggleFullscreen}
-                  title={isFullscreen ? 'Exit Fullscreen (Press F)' : 'Enter Fullscreen (Press F)'}
-                  className="flex h-9 items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] transition-colors"
-                >
-                  {isFullscreen ? <Minimize2 className="h-4 w-4 text-[#E87916]" /> : <Maximize2 className="h-4 w-4 text-[#E87916]" />}
-                  <span className="hidden sm:inline">{isFullscreen ? 'Exit' : 'Full'}</span>
-                </button>
-
-                {/* Stations Drawer */}
-                <button
-                  type="button"
-                  onClick={() => setManageStationsOpen((prev) => !prev)}
-                  className={`flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-all ${
-                    manageStationsOpen
-                      ? 'border-[#E87916] bg-[#FFF5EB] text-[#E87916]'
-                      : 'border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]'
-                  }`}
-                >
-                  <Settings2 className="h-4 w-4 text-[#E87916]" />
-                  <span>Stations ({stations.length})</span>
-                </button>
-
-                {/* Refresh */}
-                <button
-                  type="button"
-                  onClick={loadData}
-                  disabled={loading}
-                  title="Refresh Queue (Press R)"
-                  className="flex h-9 items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] transition-colors disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                  <span className="hidden sm:inline">Refresh</span>
-                </button>
-
-                {/* Add Station */}
-                <button
-                  type="button"
-                  onClick={() => setStationModalOpen(true)}
-                  className="flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D46200] px-3.5 text-xs font-bold text-white shadow-xs transition-all"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>New Station</span>
-                </button>
+                {/* Density Switcher */}
+                <div className="hidden sm:flex items-center rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-1 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => changeDensity('focus')}
+                    title="Focus View (2 Columns - Large display / Tablet)"
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                      density === 'focus'
+                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
+                        : 'text-[#64748B] hover:text-[#172033] dark:hover:text-white'
+                    }`}
+                  >
+                    Large
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changeDensity('comfortable')}
+                    title="Comfortable View (3 Columns - Recommended)"
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                      density === 'comfortable'
+                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
+                        : 'text-[#64748B] hover:text-[#172033] dark:hover:text-white'
+                    }`}
+                  >
+                    Standard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changeDensity('compact')}
+                    title="Compact View (4 Columns - Dense high volume)"
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                      density === 'compact'
+                        ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-2xs'
+                        : 'text-[#64748B] hover:text-[#172033] dark:hover:text-white'
+                    }`}
+                  >
+                    Compact
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1207,7 +1212,7 @@ export default function KitchenKdsPage() {
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[#087A50] dark:text-emerald-400">
                         Ready on Pass
                       </span>
-                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#16A34A]/15 text-[#16A34A]">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#16A34A]/15 text-[#16A34A]">
                         <CheckCircle2 className="h-4 w-4" />
                       </span>
                     </div>

@@ -139,15 +139,28 @@ export default function TablesPage() {
   }
   const [serviceRequests, setServiceRequests] = useState<TableServiceRequestItem[]>([]);
 
-  // Clean slate and show skeleton immediately upon restaurant switch
+  const prevRestIdRef = useRef<number>(currentRestId);
+
+  // Clean slate and show skeleton ONLY upon an actual restaurant switch (never wipe cached tables on initial mount)
   useEffect(() => {
-    setTables([]);
+    if (prevRestIdRef.current === currentRestId) return;
+    prevRestIdRef.current = currentRestId;
+
+    const storeSnapshot = usePosCatalogStore.getState();
+    const nextHasCached = Boolean(
+      storeSnapshot.restaurantId === currentRestId && storeSnapshot.tables.length > 0
+    );
+
+    setTables(nextHasCached ? storeSnapshot.tables : []);
     setActiveOrders([]);
+    setRestaurantConfig(
+      storeSnapshot.restaurantId === currentRestId ? storeSnapshot.restaurantConfig : null
+    );
     setActionTable(null);
     setQrTable(null);
     setSettlingOrder(null);
     setServiceRequests([]);
-    setLoading(true);
+    setLoading(!nextHasCached);
   }, [currentRestId]);
 
 
@@ -193,13 +206,12 @@ export default function TablesPage() {
       }
       if (cfgRes.status === 'fulfilled' && cfgRes.value) {
         setRestaurantConfig(cfgRes.value);
+        usePosCatalogStore.getState().updateRestaurantConfig(cfgRes.value);
       }
     } catch (err) {
       console.warn('Failed to load table floor', err);
     } finally {
-      if (showLoading) {
-        setLoading(false);
-      }
+      setLoading(false);
       inFlightRef.current = false;
       if (queuedRefreshRef.current) {
         queuedRefreshRef.current = false;
@@ -219,7 +231,11 @@ export default function TablesPage() {
   }, [loadData]);
 
   useEffect(() => {
-    loadData(tables.length === 0);
+    const storeSnapshot = usePosCatalogStore.getState();
+    const hasWarmTables = Boolean(
+      storeSnapshot.restaurantId === currentRestId && storeSnapshot.tables.length > 0
+    );
+    loadData(!hasWarmTables);
 
     if (currentRestId) {
       startPosSignalRConnection(currentRestId).catch(() => {});

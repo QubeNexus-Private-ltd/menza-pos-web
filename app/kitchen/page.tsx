@@ -236,7 +236,7 @@ export default function KitchenKdsPage() {
   }, [updateVoiceSettings]);
 
   const cycleVoiceLanguage = useCallback(() => {
-    const langs: KdsVoiceLanguage[] = ['en', 'hi', 'both'];
+    const langs: KdsVoiceLanguage[] = ['en', 'hi', 'hinglish', 'both'];
     const nextIdx = (langs.indexOf(voiceSettingsRef.current.language) + 1) % langs.length;
     updateVoiceSettings({ language: langs[nextIdx] });
   }, [updateVoiceSettings]);
@@ -814,18 +814,34 @@ export default function KitchenKdsPage() {
                     </span>
                   </button>
                   {voiceSettings.mode === 'voice' && (
-                    <button
-                      type="button"
-                      onClick={cycleVoiceLanguage}
-                      title="Switch KDS Voice Language: English (EN) / Hindi (HI) / Both (EN+HI)"
-                      className="h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:text-[#E87916] hover:bg-black/5"
-                    >
-                      {voiceSettings.language === 'en'
-                        ? 'EN'
-                        : voiceSettings.language === 'hi'
-                        ? 'HI'
-                        : 'EN+HI'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={cycleVoiceLanguage}
+                        title="Switch KDS Voice Language: English (EN) / Hindi (HI) / Hinglish / Both (EN+HI)"
+                        className="h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:text-[#E87916] hover:bg-black/5"
+                      >
+                        {voiceSettings.language === 'en'
+                          ? 'EN'
+                          : voiceSettings.language === 'hi'
+                          ? 'HI'
+                          : voiceSettings.language === 'hinglish'
+                          ? 'Hinglish'
+                          : 'EN+HI'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateVoiceSettings({ includeItems: !voiceSettings.includeItems })}
+                        title="Toggle reading dish item names aloud (OFF = fastest Token + Table announcement)"
+                        className={`h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold transition-colors ${
+                          voiceSettings.includeItems
+                            ? 'text-[#087A50] dark:text-emerald-400 hover:bg-black/5'
+                            : 'text-[#64748B] hover:text-[#172033] hover:bg-black/5'
+                        }`}
+                      >
+                        {voiceSettings.includeItems ? 'Items ON' : 'Items OFF'}
+                      </button>
+                    </>
                   )}
                   {voiceSettings.mode !== 'mute' && (
                     <button

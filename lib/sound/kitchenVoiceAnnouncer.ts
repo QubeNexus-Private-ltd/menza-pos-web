@@ -38,9 +38,11 @@ export const DEFAULT_KDS_VOICE_SETTINGS: KdsVoiceSettings = {
 };
 
 const STORAGE_KEY = 'menza_kds_voice_settings_v1';
+const MANUAL_REPLAY_STORAGE_PREFIX = 'menza_kds_manual_replays_v1_';
 const DEDUPE_TTL_MS = 10_000;
 const MAX_QUEUE_LENGTH = 6;
 const MAX_AUDIO_CACHE = 40;
+export const MAX_MANUAL_REPLAYS_PER_STAGE = 2;
 
 let sharedAudioCtx: AudioContext | null = null;
 const recentEvents = new Map<string, number>();
@@ -53,6 +55,7 @@ interface QueuedAnnouncement {
   hiText: string;
   hinglishText: string;
   settings: KdsVoiceSettings;
+  isManual?: boolean;
 }
 
 const announcementQueue: QueuedAnnouncement[] = [];
@@ -403,14 +406,14 @@ async function processQueue(): Promise<void> {
       const next = announcementQueue.shift();
       if (!next) break;
 
-      if (currentSettingsSnapshot.mode === 'mute') {
+      if (!next.isManual && currentSettingsSnapshot.mode === 'mute') {
         announcementQueue.length = 0;
         break;
       }
 
       await playKitchenBellChime(next.kind);
 
-      if (next.settings.mode !== 'voice') {
+      if (!next.isManual && next.settings.mode !== 'voice') {
         continue;
       }
 
@@ -422,7 +425,7 @@ async function processQueue(): Promise<void> {
         await speakCleanText(next.hinglishText, 'hi');
       } else {
         await speakCleanText(next.enText, 'en');
-        if (currentSettingsSnapshot.mode === 'voice') {
+        if (next.isManual || currentSettingsSnapshot.mode === 'voice') {
           await speakCleanText(next.hiText, 'hi');
         }
       }
@@ -438,6 +441,45 @@ function pruneDedupeCache(now: number): void {
       recentEvents.delete(k);
     }
   }
+}
+
+function enqueueAnnouncement(
+  kind: 'new_order' | 'order_ready',
+  payload: KdsOrderAnnouncementPayload,
+  settings: KdsVoiceSettings,
+  options?: { isManual?: boolean }
+): void {
+  const isManual = Boolean(options?.isManual);
+  const { enText, hiText, hinglishText } = buildAnnouncementScripts(kind, payload, settings.includeItems !== false);
+  const versionPart = kind === 'new_order' ? payload.roundNumber || 1 : payload.ticketVersion || 1;
+  const eventKey = `${kind}:${payload.orderId}:${versionPart}${isManual ? `:manual:${Date.now()}` : ''}`;
+
+  if (announcementQueue.length >= MAX_QUEUE_LENGTH) {
+    if (isManual) {
+      announcementQueue.pop();
+    } else {
+      announcementQueue.shift();
+    }
+  }
+
+  const entry: QueuedAnnouncement = {
+    eventKey,
+    kind,
+    enText,
+    hiText,
+    hinglishText,
+    settings,
+    isManual,
+  };
+
+  if (isManual) {
+    // Manual replay jumps ahead of buffered automatic announcements for instant pass feedback
+    announcementQueue.unshift(entry);
+  } else {
+    announcementQueue.push(entry);
+  }
+
+  void processQueue();
 }
 
 export function announceKitchenEvent(
@@ -460,22 +502,47 @@ export function announceKitchenEvent(
   }
   recentEvents.set(eventKey, now + DEDUPE_TTL_MS);
 
-  const { enText, hiText, hinglishText } = buildAnnouncementScripts(kind, payload, settings.includeItems !== false);
+  enqueueAnnouncement(kind, payload, settings, { isManual: false });
+}
 
-  if (announcementQueue.length >= MAX_QUEUE_LENGTH) {
-    announcementQueue.shift();
+export function replayKitchenEvent(
+  kind: 'new_order' | 'order_ready',
+  payload: KdsOrderAnnouncementPayload,
+  settings: KdsVoiceSettings
+): void {
+  unlockKitchenAudio();
+  const manualSettings: KdsVoiceSettings = { ...settings, mode: 'voice' };
+  enqueueAnnouncement(kind, payload, manualSettings, { isManual: true });
+}
+
+export function loadManualReplayCounts(restId: number): Record<string, number> {
+  if (typeof window === 'undefined' || !restId) return {};
+  try {
+    const raw = window.sessionStorage.getItem(`${MANUAL_REPLAY_STORAGE_PREFIX}${restId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const clean: Record<string, number> = {};
+    for (const [key, val] of Object.entries(parsed || {})) {
+      const num = Number(val);
+      if (Number.isFinite(num) && num > 0) {
+        clean[key] = Math.min(MAX_MANUAL_REPLAYS_PER_STAGE, Math.trunc(num));
+      }
+    }
+    return clean;
+  } catch {
+    return {};
   }
+}
 
-  announcementQueue.push({
-    eventKey,
-    kind,
-    enText,
-    hiText,
-    hinglishText,
-    settings,
-  });
-
-  void processQueue();
+export function saveManualReplayCounts(restId: number, counts: Record<string, number>): void {
+  if (typeof window === 'undefined' || !restId) return;
+  try {
+    const entries = Object.entries(counts);
+    const trimmed = entries.length > 200 ? Object.fromEntries(entries.slice(-200)) : counts;
+    window.sessionStorage.setItem(`${MANUAL_REPLAY_STORAGE_PREFIX}${restId}`, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 export async function testKitchenVoice(settings: KdsVoiceSettings): Promise<void> {

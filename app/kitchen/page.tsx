@@ -16,8 +16,6 @@ import {
   UtensilsCrossed,
   Sparkles,
   Printer,
-  Volume2,
-  VolumeX,
   Zap,
   Keyboard,
   Search,
@@ -57,11 +55,16 @@ import {
   KdsAudioMode,
   KdsVoiceLanguage,
   KdsVoiceSettings,
+  KdsOrderAnnouncementPayload,
   DEFAULT_KDS_VOICE_SETTINGS,
+  MAX_MANUAL_REPLAYS_PER_STAGE,
   loadKdsVoiceSettings,
   saveKdsVoiceSettings,
   unlockKitchenAudio,
   announceKitchenEvent,
+  replayKitchenEvent,
+  loadManualReplayCounts,
+  saveManualReplayCounts,
   testKitchenVoice,
 } from '@/lib/sound/kitchenVoiceAnnouncer';
 
@@ -69,6 +72,94 @@ const orderDataSource = new OrderRemoteDataSource();
 
 type KdsStageFilter = 'ACTIVE_KITCHEN' | 'NEW' | 'PREPARING' | 'READY' | 'SERVED';
 type KdsDensity = 'comfortable' | 'compact' | 'focus';
+
+/** Custom PA Voice Announcer Emblem — conveys live voice broadcast / chime / mute clearly at kitchen glance */
+const VoiceAnnouncerIcon: React.FC<{
+  variant: 'voice' | 'chime' | 'mute' | 'replay' | 'replayDone';
+  className?: string;
+}> = ({ variant, className = 'h-4 w-4' }) => {
+  if (variant === 'mute' || variant === 'replayDone') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+        <path
+          d="M11 5.5L6.8 9H4a1.5 1.5 0 0 0-1.5 1.5v3A1.5 1.5 0 0 0 4 15h2.8l4.2 3.5a.75.75 0 0 0 1.2-.6V6.1a.75.75 0 0 0-1.2-.6Z"
+          fill="currentColor"
+          fillOpacity="0.22"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M16 9.5l5 5M21 9.5l-5 5"
+          stroke="currentColor"
+          strokeWidth="1.85"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  if (variant === 'chime') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+        <path
+          d="M18 14.5c0-3.3-2.4-6-6-6s-6 2.7-6 6c0 1.7-.7 2.8-1.4 3.5-.3.3-.1.9.4.9h14c.5 0 .7-.6.4-.9-.7-.7-1.4-1.8-1.4-3.5Z"
+          fill="currentColor"
+          fillOpacity="0.18"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M10.2 20.5a2 2 0 0 0 3.6 0M12 5V3.5"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+        />
+        <path
+          d="M4.8 7.5A9 9 0 0 1 8 5.2M19.2 7.5A9 9 0 0 0 16 5.2"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  // 'voice' or 'replay' — studio PA megaphone + acoustic arcs
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M4.5 10.2a1.7 1.7 0 0 0-1.7 1.7v.2a1.7 1.7 0 0 0 1.7 1.7h2l5.8 3.8a.9.9 0 0 0 1.4-.75V7.15a.9.9 0 0 0-1.4-.75l-5.8 3.8h-2Z"
+        fill="currentColor"
+        fillOpacity="0.22"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M7 14l1.1 4.1a1.2 1.2 0 0 0 1.15.9h.85a1 1 0 0 0 .96-1.27L10.3 15"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16.5 9.2a4.2 4.2 0 0 1 0 5.6"
+        stroke="currentColor"
+        strokeWidth="1.85"
+        strokeLinecap="round"
+      />
+      <path
+        d="M19.2 6.8a7.4 7.4 0 0 1 0 10.4"
+        stroke="currentColor"
+        strokeWidth="1.85"
+        strokeLinecap="round"
+        strokeOpacity="0.72"
+      />
+    </svg>
+  );
+};
 
 /** High-Fidelity Kitchen Order Ticket Skeleton for fluid loading transitions */
 const KdsTicketSkeleton: React.FC = () => {
@@ -225,6 +316,58 @@ export default function KitchenKdsPage() {
     });
   }, []);
 
+  const [manualReplayCounts, setManualReplayCounts] = useState<Record<string, number>>({});
+  const manualReplayCountsRef = useRef<Record<string, number>>({});
+  const [latestAnnouncedTarget, setLatestAnnouncedTarget] = useState<{
+    kind: 'new_order' | 'order_ready';
+    payload: KdsOrderAnnouncementPayload;
+  } | null>(null);
+
+  useEffect(() => {
+    const loaded = loadManualReplayCounts(currentRestId);
+    manualReplayCountsRef.current = loaded;
+    setManualReplayCounts(loaded);
+  }, [currentRestId]);
+
+  const buildOrderAnnouncementPayload = useCallback(
+    (sourceOrder: OrderMaster): KdsOrderAnnouncementPayload => ({
+      orderId: sourceOrder.id,
+      pickupToken: sourceOrder.pickupToken,
+      tokenNumber: sourceOrder.tokenNumber,
+      orderNumber: sourceOrder.orderNumber,
+      tableName: sourceOrder.tableName || sourceOrder.orderTypeName,
+      orderTypeName: sourceOrder.orderTypeName,
+      items: Array.isArray(sourceOrder.items)
+        ? sourceOrder.items.map((item) => ({
+            itemName: item.itemName,
+            quantity: item.quantity,
+          }))
+        : [],
+    }),
+    []
+  );
+
+  const handleManualReplay = useCallback(
+    (kind: 'new_order' | 'order_ready', payload: KdsOrderAnnouncementPayload) => {
+      const replayKey = `${payload.orderId}:${kind}`;
+      const currentCount = manualReplayCountsRef.current[replayKey] || 0;
+      if (currentCount >= MAX_MANUAL_REPLAYS_PER_STAGE) {
+        return;
+      }
+
+      const next = {
+        ...manualReplayCountsRef.current,
+        [replayKey]: currentCount + 1,
+      };
+      manualReplayCountsRef.current = next;
+      setManualReplayCounts(next);
+      saveManualReplayCounts(currentRestId, next);
+      setLatestAnnouncedTarget({ kind, payload });
+      replayKitchenEvent(kind, payload, voiceSettingsRef.current);
+    },
+    [currentRestId]
+  );
+
   const cycleAudioMode = useCallback(() => {
     const order: KdsAudioMode[] = ['voice', 'chime', 'mute'];
     const nextIdx = (order.indexOf(voiceSettingsRef.current.mode) + 1) % order.length;
@@ -283,21 +426,19 @@ export default function KitchenKdsPage() {
       const unsub1 = onPosOrderCreated((orderEvent: any) => {
         const eventOrderId = Number(orderEvent?.orderId || orderEvent?.id || 0);
         if (eventOrderId > 0) {
-          announceKitchenEvent(
-            'new_order',
-            {
-              orderId: eventOrderId,
-              pickupToken: orderEvent?.pickupToken,
-              tokenNumber: orderEvent?.tokenNumber,
-              orderNumber: orderEvent?.orderNumber,
-              tableName: orderEvent?.tableName || orderEvent?.orderTypeName,
-              orderTypeName: orderEvent?.orderTypeName || orderEvent?.deliveryType,
-              roundNumber: orderEvent?.roundNumber || orderEvent?.ticketVersion,
-              isAddOn: Boolean(orderEvent?.isAddOn),
-              items: Array.isArray(orderEvent?.items) ? orderEvent.items : [],
-            },
-            voiceSettingsRef.current
-          );
+          const payload: KdsOrderAnnouncementPayload = {
+            orderId: eventOrderId,
+            pickupToken: orderEvent?.pickupToken,
+            tokenNumber: orderEvent?.tokenNumber,
+            orderNumber: orderEvent?.orderNumber,
+            tableName: orderEvent?.tableName || orderEvent?.orderTypeName,
+            orderTypeName: orderEvent?.orderTypeName || orderEvent?.deliveryType,
+            roundNumber: orderEvent?.roundNumber || orderEvent?.ticketVersion,
+            isAddOn: Boolean(orderEvent?.isAddOn),
+            items: Array.isArray(orderEvent?.items) ? orderEvent.items : [],
+          };
+          setLatestAnnouncedTarget({ kind: 'new_order', payload });
+          announceKitchenEvent('new_order', payload, voiceSettingsRef.current);
         }
         loadData();
       });
@@ -307,20 +448,18 @@ export default function KitchenKdsPage() {
         ).toUpperCase();
         const eventOrderId = Number(statusEvent?.orderId || 0);
         if (nextSt === 'READY' && eventOrderId > 0) {
-          announceKitchenEvent(
-            'order_ready',
-            {
-              orderId: eventOrderId,
-              pickupToken: statusEvent?.pickupToken || statusEvent?.orderDetails?.pickupToken,
-              tokenNumber: statusEvent?.tokenNumber || statusEvent?.orderDetails?.tokenNumber,
-              orderNumber: statusEvent?.orderNumber || statusEvent?.orderDetails?.orderNumber,
-              tableName: statusEvent?.tableName || statusEvent?.orderDetails?.tableName,
-              orderTypeName: statusEvent?.orderTypeName || statusEvent?.orderDetails?.orderTypeName,
-              ticketVersion: statusEvent?.ticketVersion || statusEvent?.orderDetails?.ticketVersion,
-              items: Array.isArray(statusEvent?.items) ? statusEvent.items : [],
-            },
-            voiceSettingsRef.current
-          );
+          const payload: KdsOrderAnnouncementPayload = {
+            orderId: eventOrderId,
+            pickupToken: statusEvent?.pickupToken || statusEvent?.orderDetails?.pickupToken,
+            tokenNumber: statusEvent?.tokenNumber || statusEvent?.orderDetails?.tokenNumber,
+            orderNumber: statusEvent?.orderNumber || statusEvent?.orderDetails?.orderNumber,
+            tableName: statusEvent?.tableName || statusEvent?.orderDetails?.tableName,
+            orderTypeName: statusEvent?.orderTypeName || statusEvent?.orderDetails?.orderTypeName,
+            ticketVersion: statusEvent?.ticketVersion || statusEvent?.orderDetails?.ticketVersion,
+            items: Array.isArray(statusEvent?.items) ? statusEvent.items : [],
+          };
+          setLatestAnnouncedTarget({ kind: 'order_ready', payload });
+          announceKitchenEvent('order_ready', payload, voiceSettingsRef.current);
         }
         loadData();
       });
@@ -328,20 +467,18 @@ export default function KitchenKdsPage() {
         const nextKitchenStatus = String(statusEvent?.kitchenStatus || statusEvent?.status || '').toUpperCase();
         const eventOrderId = Number(statusEvent?.orderId || 0);
         if (nextKitchenStatus === 'READY' && eventOrderId > 0) {
-          announceKitchenEvent(
-            'order_ready',
-            {
-              orderId: eventOrderId,
-              pickupToken: statusEvent?.pickupToken,
-              tokenNumber: statusEvent?.tokenNumber,
-              orderNumber: statusEvent?.orderNumber,
-              tableName: statusEvent?.tableName,
-              orderTypeName: statusEvent?.orderTypeName,
-              ticketVersion: statusEvent?.ticketVersion,
-              items: Array.isArray(statusEvent?.items) ? statusEvent.items : [],
-            },
-            voiceSettingsRef.current
-          );
+          const payload: KdsOrderAnnouncementPayload = {
+            orderId: eventOrderId,
+            pickupToken: statusEvent?.pickupToken,
+            tokenNumber: statusEvent?.tokenNumber,
+            orderNumber: statusEvent?.orderNumber,
+            tableName: statusEvent?.tableName,
+            orderTypeName: statusEvent?.orderTypeName,
+            ticketVersion: statusEvent?.ticketVersion,
+            items: Array.isArray(statusEvent?.items) ? statusEvent.items : [],
+          };
+          setLatestAnnouncedTarget({ kind: 'order_ready', payload });
+          announceKitchenEvent('order_ready', payload, voiceSettingsRef.current);
         }
         loadData();
       });
@@ -366,24 +503,11 @@ export default function KitchenKdsPage() {
       setUpdatingOrderId(orderId);
       await orderDataSource.updateOrderStatus(orderId, nextStatus);
       if (nextStatus.toUpperCase() === 'READY') {
-        announceKitchenEvent(
-          'order_ready',
-          {
-            orderId,
-            pickupToken: sourceOrder?.pickupToken,
-            tokenNumber: sourceOrder?.tokenNumber,
-            orderNumber: sourceOrder?.orderNumber,
-            tableName: sourceOrder?.tableName || sourceOrder?.orderTypeName,
-            orderTypeName: sourceOrder?.orderTypeName,
-            items: Array.isArray(sourceOrder?.items)
-              ? sourceOrder.items.map((item) => ({
-                  itemName: item.itemName,
-                  quantity: item.quantity,
-                }))
-              : [],
-          },
-          voiceSettingsRef.current
-        );
+        const payload: KdsOrderAnnouncementPayload = sourceOrder
+          ? buildOrderAnnouncementPayload(sourceOrder)
+          : { orderId };
+        setLatestAnnouncedTarget({ kind: 'order_ready', payload });
+        announceKitchenEvent('order_ready', payload, voiceSettingsRef.current);
       }
       await loadData();
     } catch (err: any) {
@@ -790,26 +914,42 @@ export default function KitchenKdsPage() {
                   </button>
                 </div>
 
-                {/* KDS Voice, Language & Chime Controls */}
-                <div className="flex items-center rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] overflow-hidden">
+                {/* KDS Voice Announcer Studio Capsule */}
+                <div
+                  className={`flex items-center rounded-2xl border bg-white/95 dark:bg-[#161B22] shadow-xs overflow-hidden transition-colors ${
+                    voiceSettings.mode === 'voice'
+                      ? 'border-[#087A50]/35 ring-1 ring-[#087A50]/10 dark:border-emerald-500/35'
+                      : voiceSettings.mode === 'chime'
+                      ? 'border-[#E87916]/35 ring-1 ring-[#E87916]/10'
+                      : 'border-[#E8E5DF] dark:border-[#26323E]'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={cycleAudioMode}
-                    className={`flex h-9 items-center gap-1.5 px-3 text-xs font-bold transition-all ${
+                    className={`flex h-9 items-center gap-2 px-3 text-xs font-extrabold transition-all ${
                       voiceSettings.mode === 'voice'
-                        ? 'bg-[#EBF9EE] text-[#087A50] dark:bg-emerald-500/15 dark:text-emerald-400'
+                        ? 'bg-gradient-to-r from-[#EBF9F0] to-[#F3FBF6] text-[#087A50] dark:from-emerald-500/20 dark:to-emerald-500/10 dark:text-emerald-400'
                         : voiceSettings.mode === 'chime'
                         ? 'bg-[#FFF5EC] text-[#C85A00] dark:bg-amber-500/15 dark:text-amber-300'
                         : 'text-[#64748B] hover:bg-black/5'
                     }`}
-                    title="Cycle KDS audio mode: Voice + Chime -> Chime Only -> Muted"
+                    title="Cycle KDS audio mode: Voice Announcer -> Chime Only -> Muted"
                   >
-                    {voiceSettings.mode === 'mute' ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                    <span>
+                    <span className="relative flex items-center justify-center">
+                      <VoiceAnnouncerIcon
+                        variant={voiceSettings.mode === 'mute' ? 'mute' : voiceSettings.mode === 'chime' ? 'chime' : 'voice'}
+                        className="h-4 w-4"
+                      />
+                      {voiceSettings.mode === 'voice' && (
+                        <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[#16A34A] ring-2 ring-white dark:ring-[#161B22] animate-pulse" />
+                      )}
+                    </span>
+                    <span className="tracking-tight">
                       {voiceSettings.mode === 'voice'
-                        ? 'Voice ON'
+                        ? 'Announcer'
                         : voiceSettings.mode === 'chime'
-                        ? 'Chime Only'
+                        ? 'Chime'
                         : 'Muted'}
                     </span>
                   </button>
@@ -819,7 +959,7 @@ export default function KitchenKdsPage() {
                         type="button"
                         onClick={cycleVoiceLanguage}
                         title="Switch KDS Voice Language: English (EN) / Hindi (HI) / Hinglish / Both (EN+HI)"
-                        className="h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:text-[#E87916] hover:bg-black/5"
+                        className="h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-extrabold text-[#172033] dark:text-[#F8FAFC] hover:text-[#E87916] hover:bg-black/[0.03] transition-colors"
                       >
                         {voiceSettings.language === 'en'
                           ? 'EN'
@@ -835,11 +975,11 @@ export default function KitchenKdsPage() {
                         title="Toggle reading dish item names aloud (OFF = fastest Token + Table announcement)"
                         className={`h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold transition-colors ${
                           voiceSettings.includeItems
-                            ? 'text-[#087A50] dark:text-emerald-400 hover:bg-black/5'
-                            : 'text-[#64748B] hover:text-[#172033] hover:bg-black/5'
+                            ? 'text-[#087A50] dark:text-emerald-400 hover:bg-black/[0.03]'
+                            : 'text-[#64748B] hover:text-[#172033] hover:bg-black/[0.03]'
                         }`}
                       >
-                        {voiceSettings.includeItems ? 'Items ON' : 'Items OFF'}
+                        {voiceSettings.includeItems ? 'Dishes ON' : 'Dishes OFF'}
                       </button>
                     </>
                   )}
@@ -847,12 +987,65 @@ export default function KitchenKdsPage() {
                     <button
                       type="button"
                       onClick={() => void testKitchenVoice(voiceSettings)}
-                      title="Test KDS Voice & Chime"
-                      className="h-9 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold text-[#64748B] hover:text-[#E87916] hover:bg-black/5"
+                      title="Play sample voice announcement"
+                      className="flex h-9 items-center gap-1 px-2.5 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-bold text-[#64748B] hover:text-[#E87916] hover:bg-black/[0.03] transition-colors"
                     >
-                      Test
+                      <Zap className="h-3 w-3" />
+                      <span>Test</span>
                     </button>
                   )}
+                  {(() => {
+                    const fallbackOrder = kitchenQueueOrders[0];
+                    const quickTarget =
+                      latestAnnouncedTarget ||
+                      (fallbackOrder
+                        ? {
+                            kind: (getOrderStage(fallbackOrder.status) === 'READY' ? 'order_ready' : 'new_order') as
+                              | 'new_order'
+                              | 'order_ready',
+                            payload: buildOrderAnnouncementPayload(fallbackOrder),
+                          }
+                        : null);
+                    if (!quickTarget) return null;
+                    const quickUsed = manualReplayCounts[`${quickTarget.payload.orderId}:${quickTarget.kind}`] || 0;
+                    const quickRemaining = Math.max(0, MAX_MANUAL_REPLAYS_PER_STAGE - quickUsed);
+                    const quickExhausted = quickRemaining === 0;
+                    return (
+                      <button
+                        type="button"
+                        disabled={quickExhausted}
+                        onClick={() => handleManualReplay(quickTarget.kind, quickTarget.payload)}
+                        title={
+                          quickExhausted
+                            ? `Max ${MAX_MANUAL_REPLAYS_PER_STAGE} manual announcements played for Order #${quickTarget.payload.orderId}`
+                            : `Replay ${quickTarget.kind === 'order_ready' ? 'Order Ready' : 'New Order'} announcement for Order #${quickTarget.payload.orderId} (${quickRemaining} left)`
+                        }
+                        className={`flex h-9 items-center gap-1.5 px-3 border-l border-[#E8E5DF] dark:border-[#26323E] text-[10px] font-extrabold transition-all ${
+                          quickExhausted
+                            ? 'text-[#94A3B8] opacity-55 cursor-not-allowed bg-[#F8F7F4] dark:bg-white/[0.02]'
+                            : 'text-[#C95E00] dark:text-amber-300 bg-[#FFF8F1] hover:bg-[#FFEBD6] dark:bg-[#E87916]/10 dark:hover:bg-[#E87916]/20'
+                        }`}
+                      >
+                        <VoiceAnnouncerIcon
+                          variant={quickExhausted ? 'replayDone' : 'replay'}
+                          className="h-3.5 w-3.5 shrink-0"
+                        />
+                        <span>Repeat</span>
+                        <span className="inline-flex items-center gap-0.5 ml-0.5" aria-hidden="true">
+                          {[0, 1].map((pipIdx) => (
+                            <span
+                              key={pipIdx}
+                              className={`h-1.5 w-1.5 rounded-full transition-colors ${
+                                pipIdx < quickRemaining
+                                  ? 'bg-[#E87916]'
+                                  : 'bg-[#CBD5E1] dark:bg-[#334155]'
+                              }`}
+                            />
+                          ))}
+                        </span>
+                      </button>
+                    );
+                  })()}
                 </div>
 
                 {/* Fullscreen Button */}
@@ -1327,26 +1520,28 @@ export default function KitchenKdsPage() {
                   return (
                     <div
                       key={order.id}
-                      className={`rounded-2xl border overflow-hidden flex flex-col justify-between transition-all shadow-card hover:shadow-card-hover bg-white dark:bg-[#161B22] ${
+                      className={`rounded-2xl border border-t-4 overflow-hidden flex flex-col justify-between transition-all shadow-card hover:shadow-card-hover bg-white dark:bg-[#161B22] ${
                         isOverdue
-                          ? 'border-[#DC2626]/70 ring-2 ring-[#DC2626]/20'
+                          ? 'border-[#FECACA] border-t-[#DC2626] ring-1 ring-[#DC2626]/20 dark:border-rose-900/50 dark:border-t-[#DC2626]'
+                          : isWarning
+                          ? 'border-[#FDE68A] border-t-[#F59E0B] dark:border-amber-800/50 dark:border-t-[#F59E0B]'
                           : isReady
-                          ? 'border-[#CBEAD4] ring-1 ring-[#087A50]/25 dark:border-emerald-700/60'
+                          ? 'border-[#CBEAD4] border-t-[#087A50] ring-1 ring-[#087A50]/20 dark:border-emerald-800/50 dark:border-t-[#16A34A]'
                           : isPreparing
-                          ? 'border-[#E87916]/60 ring-1 ring-[#E87916]/20'
-                          : 'border-[#E8E5DF] dark:border-[#26323E]'
+                          ? 'border-[#FCD9B6] border-t-[#E87916] dark:border-[#E87916]/40 dark:border-t-[#E87916]'
+                          : 'border-[#E8E5DF] border-t-[#172033] dark:border-[#26323E] dark:border-t-[#94A3B8]'
                       }`}
                     >
-                      {/* TICKET HEADER: Two Un-crowded, High-Contrast Rows */}
+                      {/* TICKET HEADER: Clean Dual Row (No action clutter crowding station badges) */}
                       <div
-                        className={`px-4 py-3.5 border-b transition-colors ${
+                        className={`px-4 py-3 border-b transition-colors ${
                           isOverdue
-                            ? 'bg-[#FEF2F2] dark:bg-rose-950/30 border-[#FECACA] dark:border-rose-900/40'
+                            ? 'bg-[#FEF2F2]/80 dark:bg-rose-950/25 border-[#FECACA]/70 dark:border-rose-900/40'
                             : isReady
-                            ? 'bg-[#EDF9F0] dark:bg-emerald-950/30 border-[#CBEAD4] dark:border-emerald-900/40'
+                            ? 'bg-[#EDF9F0]/80 dark:bg-emerald-950/25 border-[#CBEAD4]/80 dark:border-emerald-900/40'
                             : isPreparing
-                            ? 'bg-[#FFEBD6]/60 dark:bg-[#E87916]/15 border-[#E87916]/20'
-                            : 'bg-[#F8F7F4] dark:bg-[#11151B] border-[#E8E5DF] dark:border-[#26323E]'
+                            ? 'bg-[#FFF5EC]/80 dark:bg-[#E87916]/10 border-[#FCD9B6]/70 dark:border-[#E87916]/20'
+                            : 'bg-[#F8F7F4]/90 dark:bg-[#11151B] border-[#E8E5DF] dark:border-[#26323E]'
                         }`}
                       >
                         {/* Row 1: Service Destination Badge and SLA Status Pill */}
@@ -1422,7 +1617,7 @@ export default function KitchenKdsPage() {
                             </span>
                           </div>
 
-                          {/* Routed Stations - Clean, Dedicated Badges with zero overlap */}
+                          {/* Routed Stations ONLY (Clean & spacious alignment) */}
                           <div className="flex items-center gap-1 flex-wrap justify-end">
                             {orderStations.map((st) => (
                               <span
@@ -1529,16 +1724,25 @@ export default function KitchenKdsPage() {
                         )}
                       </div>
 
-                      {/* TICKET FOOTER: Summary Bar & Large Tactile Bump Button */}
-                      <div className="p-3.5 border-t border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4]/90 dark:bg-[#11151B]/90 space-y-2.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-[#64748B] dark:text-[#94A3B8] font-medium truncate max-w-[130px]">
-                              {order.customerName || 'Walk-in Guest'}
+                      {/* TICKET FOOTER: Prep Telemetry + Twin Utility Pills (Voice Replay & Print) + Bump Action */}
+                      <div className="p-3.5 border-t border-[#E8E5DF] dark:border-[#26323E] bg-[#FAF9F6] dark:bg-[#11151B] space-y-2.5">
+                        {items.length > 0 && checkedCount > 0 && (
+                          <div className="h-1 w-full rounded-full bg-[#E8E5DF] dark:bg-[#222B36] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-[#FF7E0F] to-[#087A50] transition-all duration-300"
+                              style={{ width: `${Math.round((checkedCount / items.length) * 100)}%` }}
+                            />
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-[#64748B] dark:text-[#94A3B8] font-semibold truncate max-w-[100px]">
+                              {order.customerName || 'Walk-in'}
                             </span>
-                            <span className="text-[#64748B] dark:text-[#94A3B8]">•</span>
+                            <span className="text-[#CBD5E1] dark:text-[#334155]">•</span>
                             <span
-                              className={`text-[11px] font-bold tabular-nums ${
+                              className={`text-[11px] font-bold tabular-nums whitespace-nowrap ${
                                 isAllChecked
                                   ? 'text-[#087A50] dark:text-emerald-400'
                                   : 'text-[#64748B] dark:text-[#94A3B8]'
@@ -1550,16 +1754,67 @@ export default function KitchenKdsPage() {
                             </span>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => handlePrintKot(order)}
-                            disabled={printingOrderId === order.id}
-                            title="Print KOT Slip (Press P)"
-                            className="flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-2.5 py-1 text-[11px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] hover:text-[#E87916] disabled:opacity-50 transition-colors shadow-2xs"
-                          >
-                            <Printer className="h-3.5 w-3.5 text-[#E87916]" />
-                            <span>{printingOrderId === order.id ? 'Printing...' : 'Print KOT'}</span>
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!isServed && (() => {
+                              const replayKind: 'new_order' | 'order_ready' = isReady ? 'order_ready' : 'new_order';
+                              const replayKey = `${order.id}:${replayKind}`;
+                              const replayUsed = manualReplayCounts[replayKey] || 0;
+                              const replayRemaining = Math.max(0, MAX_MANUAL_REPLAYS_PER_STAGE - replayUsed);
+                              const replayExhausted = replayRemaining === 0;
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={replayExhausted}
+                                  onClick={() => handleManualReplay(replayKind, buildOrderAnnouncementPayload(order))}
+                                  title={
+                                    replayExhausted
+                                      ? `Maximum ${MAX_MANUAL_REPLAYS_PER_STAGE} manual announcements played for this ${isReady ? 'prepared' : 'new'} order`
+                                      : `Play ${isReady ? 'Order Ready' : 'New Order'} voice announcement (${replayRemaining} of ${MAX_MANUAL_REPLAYS_PER_STAGE} left)`
+                                  }
+                                  className={`group/voice inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] font-bold border shadow-2xs transition-all tabular-nums whitespace-nowrap ${
+                                    replayExhausted
+                                      ? 'border-[#E8E5DF] dark:border-[#26323E] bg-white/60 dark:bg-white/[0.02] text-[#94A3B8] opacity-55 cursor-not-allowed'
+                                      : isReady
+                                      ? 'border-[#087A50]/35 bg-white dark:bg-[#161B22] text-[#087A50] dark:text-emerald-400 hover:bg-[#087A50] hover:text-white hover:border-[#087A50]'
+                                      : 'border-[#E87916]/35 bg-white dark:bg-[#161B22] text-[#C95E00] dark:text-amber-300 hover:bg-[#E87916] hover:text-white hover:border-[#E87916]'
+                                  }`}
+                                >
+                                  <VoiceAnnouncerIcon
+                                    variant={replayExhausted ? 'replayDone' : 'replay'}
+                                    className="h-3.5 w-3.5 shrink-0 transition-transform group-hover/voice:scale-110"
+                                  />
+                                  <span>{replayExhausted ? 'Max' : isReady ? 'Announce' : 'Call'}</span>
+                                  <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                                    {[0, 1].map((pipIdx) => (
+                                      <span
+                                        key={pipIdx}
+                                        className={`h-1.5 w-1.5 rounded-full transition-colors ${
+                                          replayExhausted
+                                            ? 'bg-[#CBD5E1] dark:bg-[#334155]'
+                                            : pipIdx < replayRemaining
+                                            ? isReady
+                                              ? 'bg-[#087A50] group-hover/voice:bg-white'
+                                              : 'bg-[#E87916] group-hover/voice:bg-white'
+                                            : 'bg-[#CBD5E1] dark:bg-[#475569]'
+                                        }`}
+                                      />
+                                    ))}
+                                  </span>
+                                </button>
+                              );
+                            })()}
+
+                            <button
+                              type="button"
+                              onClick={() => handlePrintKot(order)}
+                              disabled={printingOrderId === order.id}
+                              title="Print KOT Slip (Press P)"
+                              className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-2 text-[11px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] hover:text-[#E87916] disabled:opacity-50 transition-colors shadow-2xs whitespace-nowrap"
+                            >
+                              <Printer className="h-3.5 w-3.5 text-[#E87916]" />
+                              <span>{printingOrderId === order.id ? 'Printing...' : 'KOT'}</span>
+                            </button>
+                          </div>
                         </div>
 
                         {/* Large Full-Width Bump Button */}

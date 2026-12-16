@@ -52,6 +52,12 @@ import { WhatsAppShareModal } from '@/components/orders/WhatsAppShareModal';
 import { WebOrderHistoryService } from '@/services/orderHistoryService';
 import { ReceiptData } from '@shared/core/printer/EscPosBuilder';
 import {
+  resolveOrderTypeLabel,
+  resolveKotTableName,
+  buildDeliveryReceiptExtras,
+} from '@shared/domain/utils/deliveryHelpers';
+import { buildOrderReceiptData } from '@/lib/utils/receiptMapper';
+import {
   startPosSignalRConnection,
   onPosOrderCreated,
   onPosOrderStatusChanged,
@@ -295,59 +301,17 @@ export default function OrdersPage() {
     }
   };
 
-  // Quick Print Receipt (supports standard, duplicate reprint, or proforma/guest check)
-  const handlePrintReceipt = async (order: OrderMaster, isDuplicate = false, isProforma = false) => {
+  // Quick Print Bill / Receipt (supports full customer details, GSTIN, & item-wise GST breakup)
+  const handlePrintReceipt = async (order: OrderMaster, isDuplicate = false, isBill = false) => {
     try {
       setPrintingOrderId(order.id);
-      const receiptData: ReceiptData = {
-        restaurantName: restaurantConfig?.restaurantName || activeRestaurant?.restaurantName || order.restaurantName || 'Menza Restaurant',
-        logoUrl: restaurantConfig?.logoUrl || activeRestaurant?.logoUrl || undefined,
-        address: restaurantConfig?.address || activeRestaurant?.address,
-        city: restaurantConfig?.city || activeRestaurant?.city,
-        state: restaurantConfig?.state || activeRestaurant?.state,
-        contactPhone: restaurantConfig?.contactNumber || (activeRestaurant as any)?.contactNumber || activeRestaurant?.ownerMobile || '',
-        gstNumber: restaurantConfig?.gstNumber || (activeRestaurant as any)?.gstNumber || (activeRestaurant as any)?.gstin,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        tableName: order.tableName,
-        orderType: order.orderTypeName,
-        date: order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN'),
-        customerName: order.customerName,
-        customerPhone: order.mobileNumber,
-        items: Array.isArray(order.items)
-          ? order.items.map((i) => ({
-              itemName: i.itemName,
-              quantity: i.quantity,
-              unitPrice: Number(i.unitPrice || 0),
-              totalPrice: Number(i.totalPrice || (i.quantity * (i.unitPrice || 0))),
-            }))
-          : [],
-        subtotal: Number(order.subtotal || order.totalAmount),
-        taxAmount: Number(order.cgst || 0) + Number(order.sgst || 0),
-        discountAmount: Number(order.discountAmount || 0),
-        grandTotal: Number(order.totalAmount),
-        paymentMode: order.paymentMode || 'CASH',
-        tenderedAmount: Number(order.tenderedAmount || 0),
-        changeAmount: Number(order.changeAmount || 0),
-        footerMessage: customFooter || 'Thank you for dining with us! Please visit again.',
+      const receiptData = buildOrderReceiptData(order, {
+        restaurantConfig,
+        activeRestaurant,
+        customFooter,
         isDuplicate,
-        isProforma,
-        upiId: (
-          restaurantConfig?.bankerUpiId ||
-          (restaurantConfig as any)?.upiId ||
-          (activeRestaurant as any)?.bankerUpiId ||
-          (activeRestaurant as any)?.upiId ||
-          ''
-        ).trim(),
-        upiPayeeName:
-          restaurantConfig?.bankerAccountHolderName ||
-          restaurantConfig?.restaurantName ||
-          activeRestaurant?.restaurantName ||
-          'Menza Restaurant',
-        showUpiQr:
-          restaurantConfig?.printUpiQrOnReceipts !== false &&
-          (activeRestaurant as any)?.printUpiQrOnReceipts !== false,
-      };
+        isProforma: isBill,
+      });
 
       await WebPrinterService.printReceipt(receiptData, paperWidth);
     } catch (err: any) {
@@ -361,22 +325,29 @@ export default function OrdersPage() {
   const handlePrintKot = async (order: OrderMaster) => {
     try {
       setPrintingOrderId(order.id);
+      const resolvedOrderType = resolveOrderTypeLabel(order);
+      const deliveryExtras = buildDeliveryReceiptExtras(order);
       const kotData: ReceiptData = {
         restaurantName: activeRestaurant?.restaurantName || order.restaurantName || 'Menza Restaurant',
         orderId: order.id,
         orderNumber: order.orderNumber,
-        pickupToken: order.orderNumber || String(order.id),
-        tableName: order.tableName,
-        orderType: order.orderTypeName || (order.tableId ? 'DINE_IN' : 'COUNTER'),
+        pickupToken: order.pickupToken || (order.tokenNumber ? String(order.tokenNumber) : (order.orderNumber || String(order.id))),
+        tableName: resolveKotTableName(order),
+        orderType: resolvedOrderType,
+        source: order.source,
         date: order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN'),
         customerName: order.customerName,
         customerPhone: order.mobileNumber,
+        ...deliveryExtras,
         items: Array.isArray(order.items)
           ? order.items.map((i) => ({
               itemName: i.itemName,
               quantity: i.quantity,
               unitPrice: Number(i.unitPrice || 0),
               totalPrice: Number(i.totalPrice || (i.quantity * (i.unitPrice || 0))),
+              cookingInstruction: i.cookingInstruction,
+              stationName: i.stationName,
+              stationCode: i.stationCode,
             }))
           : [],
         grandTotal: Number(order.totalAmount || 0),
@@ -917,7 +888,7 @@ export default function OrdersPage() {
                             </span>
                           </div>
 
-                          {/* Quick Operations Strip: KOT, Guest Check, Void */}
+                          {/* Quick Operations Strip: KOT, Bill, Void */}
                           <div className="flex items-center justify-between gap-1.5 mb-2.5 pb-2 border-b border-[#E8E5DF] dark:border-[#26323E]">
                             <button
                               onClick={() => handlePrintKot(order)}
@@ -932,11 +903,11 @@ export default function OrdersPage() {
                             <button
                               onClick={() => handlePrintReceipt(order, false, true)}
                               disabled={printingOrderId === order.id}
-                              title="Print Proforma / Guest Check Bill"
+                              title="Print Customer Bill with GST & Address"
                               className="flex items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-500/20 transition-colors disabled:opacity-50"
                             >
                               <FileText className="h-3 w-3 text-blue-600" />
-                              <span>Guest Check</span>
+                              <span>Bill</span>
                             </button>
 
                             <button
@@ -1211,7 +1182,7 @@ export default function OrdersPage() {
                                 : '-'}
                             </td>
                             <td className="py-3 px-4 font-semibold text-[#172033] dark:text-[#F8FAFC]">
-                              {order.tableName || order.orderTypeName || 'Counter'}
+                              {resolveKotTableName(order) || resolveOrderTypeLabel(order)}
                             </td>
                             <td className="py-3 px-4 text-[#64748B] dark:text-[#94A3B8]">
                               <div>{order.customerName || 'Guest'}</div>
@@ -1559,7 +1530,7 @@ export default function OrdersPage() {
                   >
                     <Printer className="h-3.5 w-3.5 text-[#087A50]" />
                     <span>
-                      {isOrderSettled(viewingOrder) ? 'Reprint Receipt' : 'Guest Check'}
+                      {isOrderSettled(viewingOrder) ? 'Reprint Bill' : 'Bill'}
                     </span>
                   </button>
                 </div>
@@ -1624,39 +1595,76 @@ export default function OrdersPage() {
               </div>
 
               {/* Printable Receipt Card */}
-              <div className="rounded-2xl border border-dashed border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 text-xs font-mono mb-4 space-y-2">
+              {(() => {
+                const previewReceipt = buildOrderReceiptData(receiptModalOrder, {
+                  restaurantConfig,
+                  activeRestaurant,
+                  customFooter,
+                });
+                const previewCgst = Number(previewReceipt.cgstAmount || 0);
+                const previewSgst = Number(previewReceipt.sgstAmount || 0);
+                const previewTotalGst = previewCgst + previewSgst;
+                return (
+              <div className="rounded-2xl border border-dashed border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 text-xs font-mono mb-4 space-y-2 max-h-[60vh] overflow-y-auto">
                 <div className="text-center pb-2 border-b border-dashed border-[#E8E5DF] dark:border-[#26323E]">
-                  {(restaurantConfig?.logoUrl || (activeRestaurant as any)?.logoUrl) && (
+                  {previewReceipt.logoUrl && (
                     <div className="flex justify-center pb-2">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={restaurantConfig?.logoUrl || (activeRestaurant as any)?.logoUrl}
+                        src={previewReceipt.logoUrl}
                         alt="Store Logo"
-                        className="max-h-28 max-w-[140px] object-contain mx-auto"
+                        className="max-h-24 max-w-[130px] object-contain mx-auto"
                       />
                     </div>
                   )}
                   <h4 className="font-bold text-sm uppercase text-[#172033] dark:text-[#F8FAFC]">
-                    {restaurantConfig?.restaurantName || activeRestaurant?.restaurantName || 'Menza Restaurant'}
+                    {previewReceipt.restaurantName}
                   </h4>
-                  <p className="text-[10px] text-[#64748B]">{activeRestaurant?.address}</p>
-                  <p className="text-[10px] text-[#64748B]">Phone: {(activeRestaurant as any)?.contactNumber || activeRestaurant?.ownerMobile || '-'}</p>
+                  {(previewReceipt.address || previewReceipt.city || previewReceipt.state) && (
+                    <p className="text-[10px] text-[#64748B]">
+                      {[previewReceipt.address, previewReceipt.city, previewReceipt.state].filter(Boolean).join(', ')}
+                    </p>
+                  )}
+                  <p className="text-[10px] text-[#64748B]">Phone: {previewReceipt.contactPhone || '-'}</p>
+                  {previewReceipt.gstNumber && (
+                    <p className="text-[10px] font-bold text-[#172033] dark:text-[#F8FAFC]">
+                      GSTIN: {previewReceipt.gstNumber}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex justify-between text-[11px] text-[#172033] dark:text-[#F8FAFC]">
                   <span>Order: #{receiptModalOrder.id}</span>
-                  <span>{receiptModalOrder.tableName || receiptModalOrder.orderTypeName || 'Counter'}</span>
+                  <span>{previewReceipt.tableName || previewReceipt.orderType}</span>
                 </div>
                 <div className="flex justify-between text-[10px] text-[#64748B]">
                   <span>Date: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleDateString() : '-'}</span>
                   <span>Time: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}</span>
                 </div>
+                <div className="text-[10px] text-[#172033] dark:text-[#F8FAFC] space-y-0.5 pt-1 border-t border-dashed border-[#E8E5DF] dark:border-[#26323E]">
+                  <div>
+                    Customer: <strong>{previewReceipt.customerName}</strong>
+                    {previewReceipt.customerPhone ? ` (${previewReceipt.customerPhone})` : ''}
+                  </div>
+                  {previewReceipt.deliveryAddress && (
+                    <div className="text-[#64748B] break-words">
+                      Address: {previewReceipt.deliveryAddress}
+                    </div>
+                  )}
+                </div>
 
-                <div className="py-2 border-t border-b border-dashed border-[#E8E5DF] dark:border-[#26323E] space-y-1 text-[#172033] dark:text-[#F8FAFC]">
-                  {(Array.isArray(receiptModalOrder.items) ? receiptModalOrder.items : []).map((it, idx) => (
-                    <div key={idx} className="flex justify-between items-start gap-2 text-[11px]">
-                      <span className="break-words flex-1 min-w-0">{it.quantity}x {it.itemName}</span>
-                      <span className="shrink-0 tabular-nums">₹{it.totalPrice || (it.quantity * it.unitPrice)}</span>
+                <div className="py-2 border-t border-b border-dashed border-[#E8E5DF] dark:border-[#26323E] space-y-1.5 text-[#172033] dark:text-[#F8FAFC]">
+                  {previewReceipt.items.map((it, idx) => (
+                    <div key={idx} className="space-y-0.5">
+                      <div className="flex justify-between items-start gap-2 text-[11px]">
+                        <span className="break-words flex-1 min-w-0 font-semibold">{it.quantity}x {it.itemName}</span>
+                        <span className="shrink-0 tabular-nums font-semibold">₹{Number(it.totalPrice ?? (it.quantity * it.unitPrice)).toFixed(2)}</span>
+                      </div>
+                      {(Number(it.gstAmount || 0) > 0 || Number(it.gstRate || 0) > 0) && (
+                        <div className="text-[9.5px] text-[#64748B] pl-2">
+                          Rate ₹{Number(it.unitPrice || 0).toFixed(2)} • GST {Number(it.gstRate || 0).toFixed(1)}% (CGST {Number(it.cgstRate || 0)}% ₹{Number(it.cgstAmount || 0).toFixed(2)} + SGST {Number(it.sgstRate || 0)}% ₹{Number(it.sgstAmount || 0).toFixed(2)})
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1664,17 +1672,51 @@ export default function OrdersPage() {
                 <div className="space-y-1 pt-1 text-[11px] text-[#172033] dark:text-[#F8FAFC]">
                   <div className="flex justify-between">
                     <span>Subtotal:</span>
-                    <span className="tabular-nums">₹{receiptModalOrder.subtotal || receiptModalOrder.totalAmount}</span>
+                    <span className="tabular-nums">₹{Number(previewReceipt.subtotal || 0).toFixed(2)}</span>
                   </div>
-                  {Number(receiptModalOrder.discountAmount || 0) > 0 && (
+                  {Number(previewReceipt.discountAmount || 0) > 0 && (
                     <div className="flex justify-between text-[#087A50] dark:text-emerald-400">
                       <span>Discount:</span>
-                      <span className="tabular-nums">-₹{receiptModalOrder.discountAmount}</span>
+                      <span className="tabular-nums">-₹{Number(previewReceipt.discountAmount || 0).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {(previewTotalGst > 0 || Boolean(previewReceipt.gstNumber)) && (
+                    <>
+                      <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                        <span>CGST ({previewReceipt.cgstPercentage ?? 0}%):</span>
+                        <span className="tabular-nums">₹{previewCgst.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                        <span>SGST ({previewReceipt.sgstPercentage ?? 0}%):</span>
+                        <span className="tabular-nums">₹{previewSgst.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-[10.5px] font-bold">
+                        <span>Total GST:</span>
+                        <span className="tabular-nums">₹{previewTotalGst.toFixed(2)}</span>
+                      </div>
+                    </>
+                  )}
+                  {Number(previewReceipt.deliveryFee || 0) > 0 && (
+                    <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                      <span>Delivery Fee:</span>
+                      <span className="tabular-nums">₹{Number(previewReceipt.deliveryFee).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {Number(previewReceipt.deliveryGstAmount || 0) > 0 && (
+                    <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                      <span>Delivery GST:</span>
+                      <span className="tabular-nums">₹{Number(previewReceipt.deliveryGstAmount).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {Number(previewReceipt.platformFee || 0) > 0 && (
+                    <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                      <span>Platform Fee:</span>
+                      <span className="tabular-nums">₹{Number(previewReceipt.platformFee).toFixed(2)}</span>
                     </div>
                   )}
                   <div className="flex justify-between font-bold text-sm border-t border-dashed border-[#E8E5DF] dark:border-[#26323E] pt-1.5">
                     <span>GRAND TOTAL:</span>
-                    <span className="tabular-nums">₹{receiptModalOrder.totalAmount}</span>
+                    <span className="tabular-nums">₹{Number(previewReceipt.grandTotal || 0).toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-[10px] text-[#64748B]">
                     <span>Payment Mode:</span>
@@ -1686,6 +1728,8 @@ export default function OrdersPage() {
                   {customFooter || 'Thank you for your visit!'}
                 </div>
               </div>
+                );
+              })()}
 
               {/* Actions */}
               <div className="space-y-2">

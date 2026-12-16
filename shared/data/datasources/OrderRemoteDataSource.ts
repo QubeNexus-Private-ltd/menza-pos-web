@@ -10,6 +10,7 @@ import {
   SettleOrderRequest,
   SettleOrderResponse,
 } from '../../domain/models/Order';
+import { resolveOrderTypeLabel } from '../../domain/utils/deliveryHelpers';
 
 export class OrderRemoteDataSource {
   /**
@@ -564,12 +565,28 @@ export class OrderRemoteDataSource {
 
   private mapDeliveryFields(raw: any) {
     if (!raw) return {};
-    const orderTypeId = Number(raw.orderTypeId ?? raw.OrderTypeId ?? 1);
+    const rawOrderTypeId = raw.orderTypeId ?? raw.OrderTypeId;
+    const rawIsHomeDelivery = Boolean(raw.isHomeDelivery ?? raw.IsHomeDelivery);
     const rawTypeName = String(raw.orderTypeName ?? raw.OrderTypeName ?? '');
-    const isDelivery =
-      Boolean(raw.isHomeDelivery ?? raw.IsHomeDelivery) ||
-      orderTypeId === 3 ||
-      rawTypeName.toLowerCase().includes('delivery');
+    const orderTypeId =
+      rawOrderTypeId != null && Number(rawOrderTypeId) > 0
+        ? Number(rawOrderTypeId)
+        : rawIsHomeDelivery || rawTypeName.toLowerCase().includes('delivery')
+        ? 3
+        : rawTypeName.toLowerCase().includes('pickup') || rawTypeName.toLowerCase().includes('takeaway')
+        ? 2
+        : rawTypeName.toLowerCase().includes('counter')
+        ? 4
+        : 1;
+    const resolvedTypeName = resolveOrderTypeLabel({
+      orderTypeId,
+      orderTypeName: rawTypeName || undefined,
+      isDeliveryOrder: rawIsHomeDelivery,
+      tableId: raw.tableId ?? raw.TableId ?? undefined,
+      tableName: raw.tableName ?? raw.TableName ?? undefined,
+      source: raw.source ?? raw.Source ?? undefined,
+    });
+    const isDelivery = resolvedTypeName === 'Delivery';
     const addrObj =
       raw.deliveryAddressObj ??
       raw.DeliveryAddressObj ??
@@ -614,6 +631,8 @@ export class OrderRemoteDataSource {
         : undefined;
 
     return {
+      orderTypeId,
+      orderTypeName: resolvedTypeName,
       isDeliveryOrder: isDelivery,
       deliveryAddress: deliveryAddress ? String(deliveryAddress) : undefined,
       deliveryHouseFlatFloor: deliveryHouseFlatFloor ? String(deliveryHouseFlatFloor) : undefined,

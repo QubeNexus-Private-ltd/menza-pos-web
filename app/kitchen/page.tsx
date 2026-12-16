@@ -37,6 +37,11 @@ import { WebKitchenService, KitchenStationDTO, CreateKitchenStationModel } from 
 import { WebPrinterService } from '@/services/webPrinterService';
 import { OrderRemoteDataSource } from '@shared/data/datasources/OrderRemoteDataSource';
 import { OrderMaster } from '@shared/domain/models/Order';
+import {
+  resolveOrderTypeLabel,
+  resolveKotTableName,
+  buildDeliveryReceiptExtras,
+} from '@shared/domain/utils/deliveryHelpers';
 import { parseUtcDate, formatToIstTime } from '@shared/core/utils/formatters';
 import {
   startPosSignalRConnection,
@@ -568,8 +573,10 @@ export default function KitchenKdsPage() {
           orderNumber: String(order.orderNumber || order.id),
           pickupToken: String(order.pickupToken || order.tokenNumber || order.id),
           restaurantName: activeRestaurant?.restaurantName || 'Menza Kitchen',
-          tableName: order.tableName,
-          orderType: order.orderTypeName,
+          tableName: resolveKotTableName(order),
+          orderType: resolveOrderTypeLabel(order),
+          source: order.source,
+          ...buildDeliveryReceiptExtras(order),
           customerName: order.customerName,
           items: items.map((i) => ({
             itemName: i.itemName,

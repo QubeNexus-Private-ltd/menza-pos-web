@@ -138,8 +138,7 @@ export const OrderNotificationDrawer: React.FC<OrderNotificationDrawerProps> = (
               const isSettled =
                 item.eventType === 'SETTLED' ||
                 statusUpper === 'SETTLED' ||
-                statusUpper === 'COMPLETED' ||
-                statusUpper === 'PAID';
+                statusUpper === 'COMPLETED';
               const isReady = statusUpper === 'READY';
               const isPreparing = statusUpper === 'PREPARING' || statusUpper === 'COOKING';
               const isServed = statusUpper === 'SERVED' || statusUpper === 'DELIVERED';

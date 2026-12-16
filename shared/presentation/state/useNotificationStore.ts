@@ -208,7 +208,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     const isKitchenUpdate = Boolean(event.isKitchenStatus || event.source === 'KDS' || isKitchenPrepStatus);
 
     const isBillRequest = statusUpper.includes('BILL');
-    const isSettledStatus = statusUpper === 'SETTLED' || statusUpper === 'PAID';
+    const isSettledStatus = statusUpper === 'SETTLED';
     const isCancelledStatus = statusUpper === 'CANCELLED';
     const isNewOrder = !isAddOn && !wasOrderAlreadyKnown && isInitialPlacementStatus && (!oldStatus || oldStatus === newStatus);
     const eventType: 'NEW_ORDER' | 'STATUS_CHANGED' | 'SETTLED' | 'CANCELLED' | 'REQUEST_BILL' =
@@ -602,7 +602,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         oldStatus: prevStatus,
         eventType: statusUpper.includes('BILL')
           ? 'REQUEST_BILL'
-          : statusUpper === 'SETTLED' || statusUpper === 'PAID'
+          : statusUpper === 'SETTLED'
           ? 'SETTLED'
           : statusUpper === 'CANCELLED'
           ? 'CANCELLED'

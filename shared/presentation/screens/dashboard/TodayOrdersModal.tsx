@@ -752,7 +752,8 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
     const found = statusTabs.find((t) => t.key.toLowerCase() === status.toLowerCase());
     if (found && found.key !== 'ALL') return found.label;
     const s = status.toUpperCase();
-    if (s === 'COMPLETED' || s === 'PAID' || s === 'SETTLED') return 'Settled';
+    if (s === 'COMPLETED' || s === 'SETTLED') return 'Settled';
+    if (s === 'PAID') return 'Paid';
     if (s === 'OUTFORDELIVERY' || s === 'OUT_FOR_DELIVERY') return 'Out for Delivery';
     if (s === 'SERVED') return 'Served';
     if (s === 'PREPARING') return 'Preparing';

@@ -1,13 +1,14 @@
 import { apiClient } from '@/lib/api/client';
 
 export type KdsAudioMode = 'mute' | 'chime' | 'voice';
-export type KdsVoiceLanguage = 'en' | 'hi' | 'both';
+export type KdsVoiceLanguage = 'en' | 'hi' | 'hinglish' | 'both';
 
 export interface KdsVoiceSettings {
   mode: KdsAudioMode;
   language: KdsVoiceLanguage;
   speakNewOrder: boolean;
   speakReady: boolean;
+  includeItems: boolean;
 }
 
 export interface KdsAnnouncementItem {
@@ -33,12 +34,15 @@ export const DEFAULT_KDS_VOICE_SETTINGS: KdsVoiceSettings = {
   language: 'en',
   speakNewOrder: true,
   speakReady: true,
+  includeItems: true,
 };
 
 const STORAGE_KEY = 'menza_kds_voice_settings_v1';
+const MANUAL_REPLAY_STORAGE_PREFIX = 'menza_kds_manual_replays_v1_';
 const DEDUPE_TTL_MS = 10_000;
 const MAX_QUEUE_LENGTH = 6;
 const MAX_AUDIO_CACHE = 40;
+export const MAX_MANUAL_REPLAYS_PER_STAGE = 2;
 
 let sharedAudioCtx: AudioContext | null = null;
 const recentEvents = new Map<string, number>();
@@ -46,9 +50,12 @@ const audioBlobCache = new Map<string, Blob>();
 
 interface QueuedAnnouncement {
   eventKey: string;
+  kind: 'new_order' | 'order_ready';
   enText: string;
   hiText: string;
+  hinglishText: string;
   settings: KdsVoiceSettings;
+  isManual?: boolean;
 }
 
 const announcementQueue: QueuedAnnouncement[] = [];
@@ -77,9 +84,16 @@ export function loadKdsVoiceSettings(): KdsVoiceSettings {
     const parsed = JSON.parse(raw) as Partial<KdsVoiceSettings>;
     return {
       mode: parsed.mode === 'mute' || parsed.mode === 'chime' || parsed.mode === 'voice' ? parsed.mode : 'voice',
-      language: parsed.language === 'en' || parsed.language === 'hi' || parsed.language === 'both' ? parsed.language : 'en',
+      language:
+        parsed.language === 'en' ||
+        parsed.language === 'hi' ||
+        parsed.language === 'hinglish' ||
+        parsed.language === 'both'
+          ? parsed.language
+          : 'en',
       speakNewOrder: parsed.speakNewOrder !== false,
       speakReady: parsed.speakReady !== false,
+      includeItems: parsed.includeItems !== false,
     };
   } catch {
     return DEFAULT_KDS_VOICE_SETTINGS;
@@ -110,7 +124,7 @@ export function unlockKitchenAudio(): void {
   }
 }
 
-export function playKitchenBellChime(): Promise<void> {
+export function playKitchenBellChime(kind: 'new_order' | 'order_ready' = 'new_order'): Promise<void> {
   return new Promise((resolve) => {
     try {
       const ctx = getSharedAudioContext();
@@ -120,11 +134,13 @@ export function playKitchenBellChime(): Promise<void> {
       }
 
       const now = ctx.currentTime;
+      const firstFreq = kind === 'order_ready' ? 659.25 : 587.33;
+      const secondFreq = kind === 'order_ready' ? 987.77 : 880;
 
       const osc1 = ctx.createOscillator();
       const gain1 = ctx.createGain();
       osc1.type = 'sine';
-      osc1.frequency.setValueAtTime(587.33, now);
+      osc1.frequency.setValueAtTime(firstFreq, now);
       gain1.gain.setValueAtTime(0.18, now);
       gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
       osc1.connect(gain1);
@@ -135,7 +151,7 @@ export function playKitchenBellChime(): Promise<void> {
       const osc2 = ctx.createOscillator();
       const gain2 = ctx.createGain();
       osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(880, now + 0.11);
+      osc2.frequency.setValueAtTime(secondFreq, now + 0.11);
       gain2.gain.setValueAtTime(0.22, now + 0.11);
       gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
       osc2.connect(gain2);
@@ -195,32 +211,45 @@ function formatItemsForSpeech(items: KdsAnnouncementItem[] | undefined, language
 
 function buildAnnouncementScripts(
   kind: 'new_order' | 'order_ready',
-  payload: KdsOrderAnnouncementPayload
-): { enText: string; hiText: string } {
+  payload: KdsOrderAnnouncementPayload,
+  includeItems = true
+): { enText: string; hiText: string; hinglishText: string } {
   const token = extractSpokenToken(payload);
   const tableLabel = payload.tableName?.trim() || '';
   const hasDineInTable =
     Boolean(tableLabel) &&
     !['COUNTER', 'SELF PICKUP', 'SELF-PICKUP', 'DELIVERY', 'DINE-IN'].includes(tableLabel.toUpperCase());
 
-  const enLocation = hasDineInTable ? ` for ${tableLabel}` : '';
-  const hiLocation = hasDineInTable ? `, ${tableLabel} के लिए` : '';
+  const enLocation = hasDineInTable ? `, for ${tableLabel}` : '';
+  const hiLocation = hasDineInTable ? `, ${tableLabel}` : '';
+  const hiAddOnTarget = hasDineInTable ? tableLabel : 'काउंटर';
+  const hinglishAddOnTarget = hasDineInTable ? tableLabel : 'Counter';
 
-  const enItems = formatItemsForSpeech(payload.items, 'en');
-  const hiItems = formatItemsForSpeech(payload.items, 'hi');
+  const enItems = includeItems ? formatItemsForSpeech(payload.items, 'en') : '';
+  const hiItems = includeItems ? formatItemsForSpeech(payload.items, 'hi') : '';
 
   if (kind === 'new_order') {
-    const enPrefix = payload.isAddOn ? `Add-on order received. Token ${token}${enLocation}.` : `New order received. Token ${token}${enLocation}.`;
-    const hiPrefix = payload.isAddOn ? `ऐड-ऑन ऑर्डर आया है। टोकन नंबर ${token}${hiLocation}।` : `नया ऑर्डर आया है। टोकन नंबर ${token}${hiLocation}।`;
+    const enPrefix = payload.isAddOn
+      ? `Additional order received${enLocation}. Token number ${token}.`
+      : `New order received. Token number ${token}${enLocation}.`;
+    const hiPrefix = payload.isAddOn
+      ? `${hiAddOnTarget} के लिए अतिरिक्त ऑर्डर प्राप्त हुआ है। टोकन नंबर ${token}।`
+      : `नया ऑर्डर प्राप्त हुआ है। टोकन नंबर ${token}${hiLocation}।`;
+    const hinglishPrefix = payload.isAddOn
+      ? `${hinglishAddOnTarget} के लिए add-on order प्राप्त हुआ है। Token ${token}।`
+      : `नया order प्राप्त हुआ है। Token number ${token}${hiLocation}।`;
+
     return {
       enText: `${enPrefix}${enItems}`,
       hiText: `${hiPrefix}${hiItems}`,
+      hinglishText: `${hinglishPrefix}${hiItems}`,
     };
   }
 
   return {
-    enText: `Order ready. Token ${token}${enLocation} is ready on pass.${enItems}`,
-    hiText: `टोकन नंबर ${token}${hiLocation} तैयार है।${hiItems}`,
+    enText: `Token number ${token}${enLocation}, is ready for pickup.${enItems}`,
+    hiText: `टोकन नंबर ${token}${hiLocation} का ऑर्डर तैयार हो चुका है।${hiItems}`,
+    hinglishText: `Token number ${token}${hiLocation} का order तैयार हो चुका है।${hiItems}`,
   };
 }
 
@@ -377,14 +406,14 @@ async function processQueue(): Promise<void> {
       const next = announcementQueue.shift();
       if (!next) break;
 
-      if (currentSettingsSnapshot.mode === 'mute') {
+      if (!next.isManual && currentSettingsSnapshot.mode === 'mute') {
         announcementQueue.length = 0;
         break;
       }
 
-      await playKitchenBellChime();
+      await playKitchenBellChime(next.kind);
 
-      if (next.settings.mode !== 'voice') {
+      if (!next.isManual && next.settings.mode !== 'voice') {
         continue;
       }
 
@@ -392,9 +421,11 @@ async function processQueue(): Promise<void> {
         await speakCleanText(next.enText, 'en');
       } else if (next.settings.language === 'hi') {
         await speakCleanText(next.hiText, 'hi');
+      } else if (next.settings.language === 'hinglish') {
+        await speakCleanText(next.hinglishText, 'hi');
       } else {
         await speakCleanText(next.enText, 'en');
-        if (currentSettingsSnapshot.mode === 'voice') {
+        if (next.isManual || currentSettingsSnapshot.mode === 'voice') {
           await speakCleanText(next.hiText, 'hi');
         }
       }
@@ -410,6 +441,45 @@ function pruneDedupeCache(now: number): void {
       recentEvents.delete(k);
     }
   }
+}
+
+function enqueueAnnouncement(
+  kind: 'new_order' | 'order_ready',
+  payload: KdsOrderAnnouncementPayload,
+  settings: KdsVoiceSettings,
+  options?: { isManual?: boolean }
+): void {
+  const isManual = Boolean(options?.isManual);
+  const { enText, hiText, hinglishText } = buildAnnouncementScripts(kind, payload, settings.includeItems !== false);
+  const versionPart = kind === 'new_order' ? payload.roundNumber || 1 : payload.ticketVersion || 1;
+  const eventKey = `${kind}:${payload.orderId}:${versionPart}${isManual ? `:manual:${Date.now()}` : ''}`;
+
+  if (announcementQueue.length >= MAX_QUEUE_LENGTH) {
+    if (isManual) {
+      announcementQueue.pop();
+    } else {
+      announcementQueue.shift();
+    }
+  }
+
+  const entry: QueuedAnnouncement = {
+    eventKey,
+    kind,
+    enText,
+    hiText,
+    hinglishText,
+    settings,
+    isManual,
+  };
+
+  if (isManual) {
+    // Manual replay jumps ahead of buffered automatic announcements for instant pass feedback
+    announcementQueue.unshift(entry);
+  } else {
+    announcementQueue.push(entry);
+  }
+
+  void processQueue();
 }
 
 export function announceKitchenEvent(
@@ -432,20 +502,47 @@ export function announceKitchenEvent(
   }
   recentEvents.set(eventKey, now + DEDUPE_TTL_MS);
 
-  const { enText, hiText } = buildAnnouncementScripts(kind, payload);
+  enqueueAnnouncement(kind, payload, settings, { isManual: false });
+}
 
-  if (announcementQueue.length >= MAX_QUEUE_LENGTH) {
-    announcementQueue.shift();
+export function replayKitchenEvent(
+  kind: 'new_order' | 'order_ready',
+  payload: KdsOrderAnnouncementPayload,
+  settings: KdsVoiceSettings
+): void {
+  unlockKitchenAudio();
+  const manualSettings: KdsVoiceSettings = { ...settings, mode: 'voice' };
+  enqueueAnnouncement(kind, payload, manualSettings, { isManual: true });
+}
+
+export function loadManualReplayCounts(restId: number): Record<string, number> {
+  if (typeof window === 'undefined' || !restId) return {};
+  try {
+    const raw = window.sessionStorage.getItem(`${MANUAL_REPLAY_STORAGE_PREFIX}${restId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const clean: Record<string, number> = {};
+    for (const [key, val] of Object.entries(parsed || {})) {
+      const num = Number(val);
+      if (Number.isFinite(num) && num > 0) {
+        clean[key] = Math.min(MAX_MANUAL_REPLAYS_PER_STAGE, Math.trunc(num));
+      }
+    }
+    return clean;
+  } catch {
+    return {};
   }
+}
 
-  announcementQueue.push({
-    eventKey,
-    enText,
-    hiText,
-    settings,
-  });
-
-  void processQueue();
+export function saveManualReplayCounts(restId: number, counts: Record<string, number>): void {
+  if (typeof window === 'undefined' || !restId) return;
+  try {
+    const entries = Object.entries(counts);
+    const trimmed = entries.length > 200 ? Object.fromEntries(entries.slice(-200)) : counts;
+    window.sessionStorage.setItem(`${MANUAL_REPLAY_STORAGE_PREFIX}${restId}`, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 export async function testKitchenVoice(settings: KdsVoiceSettings): Promise<void> {
@@ -463,8 +560,8 @@ export async function testKitchenVoice(settings: KdsVoiceSettings): Promise<void
     ],
   };
 
-  const scripts = buildAnnouncementScripts('order_ready', sample);
-  await playKitchenBellChime();
+  const scripts = buildAnnouncementScripts('order_ready', sample, settings.includeItems !== false);
+  await playKitchenBellChime('order_ready');
 
   if (settings.mode !== 'voice') return;
 
@@ -472,6 +569,8 @@ export async function testKitchenVoice(settings: KdsVoiceSettings): Promise<void
     await speakCleanText(scripts.enText, 'en');
   } else if (settings.language === 'hi') {
     await speakCleanText(scripts.hiText, 'hi');
+  } else if (settings.language === 'hinglish') {
+    await speakCleanText(scripts.hinglishText, 'hi');
   } else {
     await speakCleanText(scripts.enText, 'en');
     await speakCleanText(scripts.hiText, 'hi');

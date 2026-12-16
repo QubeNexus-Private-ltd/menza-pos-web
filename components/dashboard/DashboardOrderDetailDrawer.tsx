@@ -105,12 +105,13 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
     if (isCancelled) return 'cancelled';
     if (isSettled) return 'completed';
 
-    const orderRank = [
+    const orderRank: string[] = [
       OrderStatuses.PendingPayment,
       OrderStatuses.Placed,
       OrderStatuses.Confirmed,
       OrderStatuses.Preparing,
       OrderStatuses.Ready,
+      OrderStatuses.OutForDelivery,
       OrderStatuses.Served,
       OrderStatuses.Delivered,
       OrderStatuses.Settled,
@@ -118,7 +119,7 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
     ];
 
     const curIndex = orderRank.indexOf(currentStatusNorm);
-    const stepIndex = orderRank.indexOf(stepKey as any);
+    const stepIndex = orderRank.indexOf(stepKey);
 
     if (curIndex === stepIndex) return 'current';
     if (curIndex > stepIndex) return 'completed';

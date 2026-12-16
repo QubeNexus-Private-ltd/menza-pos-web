@@ -36,6 +36,7 @@ const OrderSettleModal = dynamic(
   () => import('@/components/orders/OrderSettleModal').then((mod) => mod.OrderSettleModal),
   { ssr: false }
 );
+import { HandoverOtpModal } from '@/components/orders/HandoverOtpModal';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePrinterStore } from '@shared/presentation/state/usePrinterStore';
 import { OrderRemoteDataSource } from '@shared/data/datasources/OrderRemoteDataSource';
@@ -61,7 +62,9 @@ import {
   normalizeOrderStatus,
   OrderStatuses,
   getOrderStatusBadge,
+  getNextRecommendedStatus,
   isOrderSettled as isOrderCanonicalSettled,
+  shouldPromptHandoverOtp,
 } from '@/lib/utils/orderStatusEngine';
 
 const orderDataSource = new OrderRemoteDataSource();
@@ -125,6 +128,12 @@ export default function OrdersPage() {
   const [printingOrderId, setPrintingOrderId] = useState<number | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(null);
   const [updatingStatusId, setUpdatingStatusId] = useState<number | null>(null);
+  const [otpPrompt, setOtpPrompt] = useState<{
+    order: OrderMaster;
+    targetStatus: string;
+    errorMessage?: string | null;
+    isSubmitting?: boolean;
+  } | null>(null);
 
   // Clean slate and show skeleton immediately upon restaurant switch
   useEffect(() => {
@@ -415,24 +424,56 @@ export default function OrdersPage() {
     }
   };
 
-  // Update order status (Confirmed, Preparing, Ready, Served, Cancelled)
-  const handleUpdateOrderStatus = async (orderId: number, nextStatus: string) => {
-    if (!orderId || !nextStatus || updatingStatusId === orderId) return;
-    try {
-      setUpdatingStatusId(orderId);
-      const success = await orderDataSource.updateOrderStatus(orderId, nextStatus);
-      if (success) {
-        await loadOrders();
-        if (viewingOrder?.id === orderId) {
-          setViewingOrder((prev) => (prev ? { ...prev, status: nextStatus as any } : null));
-        }
-      } else {
-        alert(`Could not update Order #${orderId} to ${nextStatus}.`);
+  // Update order status (Confirmed, Preparing, Ready, OutForDelivery, Served, Delivered, PickedUp, Cancelled)
+  const executeStatusTransition = async (order: OrderMaster, nextStatus: string, handoverOtp?: string) => {
+    const res = await orderDataSource.updateOrderStatusDetailed(order.id, nextStatus, handoverOtp);
+    if (!res.success) {
+      if (res.errorCode === 'HANDOVER_OTP_REQUIRED' && !handoverOtp) {
+        setOtpPrompt({ order, targetStatus: nextStatus });
+        return;
       }
+      throw new Error(res.message || `Could not update Order #${order.id} to ${nextStatus}.`);
+    }
+    await loadOrders();
+    if (viewingOrder?.id === order.id) {
+      setViewingOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: nextStatus as any,
+              isHandoverOtpVerified: handoverOtp ? true : prev.isHandoverOtpVerified,
+            }
+          : null
+      );
+    }
+  };
+
+  const handleUpdateOrderStatus = async (order: OrderMaster, nextStatus: string) => {
+    if (!order?.id || !nextStatus || updatingStatusId === order.id) return;
+    if (shouldPromptHandoverOtp(order, nextStatus)) {
+      setOtpPrompt({ order, targetStatus: nextStatus });
+      return;
+    }
+    try {
+      setUpdatingStatusId(order.id);
+      await executeStatusTransition(order, nextStatus);
     } catch (err: any) {
       alert(`Failed to update order status: ${err?.message || 'Server error'}`);
     } finally {
       setUpdatingStatusId(null);
+    }
+  };
+
+  const handleConfirmHandoverOtp = async (otp: string) => {
+    if (!otpPrompt) return;
+    setOtpPrompt((prev) => (prev ? { ...prev, isSubmitting: true, errorMessage: null } : null));
+    try {
+      await executeStatusTransition(otpPrompt.order, otpPrompt.targetStatus, otp);
+      setOtpPrompt(null);
+    } catch (err: any) {
+      setOtpPrompt((prev) =>
+        prev ? { ...prev, isSubmitting: false, errorMessage: err?.message || 'Invalid handover OTP.' } : null
+      );
     }
   };
 
@@ -946,23 +987,46 @@ export default function OrdersPage() {
                               );
                             }
 
-                            return (
-                              <div className="grid grid-cols-2 gap-2">
-                                <button
-                                  onClick={() => handleViewTimeline(order)}
-                                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#1B2127] text-xs font-semibold text-[#64748B] hover:border-[#E87916] hover:text-[#E87916] transition-colors"
-                                >
-                                  <Eye className="h-3.5 w-3.5" />
-                                  <span>Details</span>
-                                </button>
+                            const nextProg = getNextRecommendedStatus(
+                              order.status,
+                              order.orderTypeName,
+                              order.tableId,
+                              order.orderTypeId,
+                              order.isDeliveryOrder
+                            );
 
-                                <button
-                                  onClick={() => setSettlingOrder(order)}
-                                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#087A50] to-[#063D30] hover:brightness-110 text-xs font-bold text-white shadow-xs transition-all"
-                                >
-                                  <Receipt className="h-3.5 w-3.5" />
-                                  <span>Settle Bill</span>
-                                </button>
+                            return (
+                              <div className="space-y-2">
+                                {nextProg && nextProg.nextStatus !== OrderStatuses.Settled && (
+                                  <button
+                                    onClick={() => handleUpdateOrderStatus(order, nextProg.nextStatus)}
+                                    disabled={updatingStatusId === order.id}
+                                    className={`flex w-full h-9 items-center justify-center gap-1.5 rounded-xl text-xs font-bold shadow-2xs transition-all disabled:opacity-50 ${nextProg.buttonColor}`}
+                                  >
+                                    <Sparkles className="h-3.5 w-3.5" />
+                                    <span>
+                                      {updatingStatusId === order.id ? 'Updating...' : nextProg.actionLabel}
+                                    </span>
+                                  </button>
+                                )}
+
+                                <div className="grid grid-cols-2 gap-2">
+                                  <button
+                                    onClick={() => handleViewTimeline(order)}
+                                    className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#1B2127] text-xs font-semibold text-[#64748B] hover:border-[#E87916] hover:text-[#E87916] transition-colors"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                    <span>Details</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => setSettlingOrder(order)}
+                                    className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#087A50] to-[#063D30] hover:brightness-110 text-xs font-bold text-white shadow-xs transition-all"
+                                  >
+                                    <Receipt className="h-3.5 w-3.5" />
+                                    <span>Settle Bill</span>
+                                  </button>
+                                </div>
                               </div>
                             );
                           })()}
@@ -1415,23 +1479,41 @@ export default function OrdersPage() {
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {['Confirmed', 'Preparing', 'Ready', 'Served', 'Cancelled'].map((st) => {
-                      const isCurrent = (viewingOrder.status || '').toLowerCase() === st.toLowerCase();
-                      return (
-                        <button
-                          key={`workflow-btn-${st}`}
-                          disabled={isCurrent || updatingStatusId === viewingOrder.id}
-                          onClick={() => handleUpdateOrderStatus(viewingOrder.id, st)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                            isCurrent
-                              ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
-                              : 'bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]'
-                          } disabled:opacity-50`}
-                        >
-                          {isCurrent ? `✓ ${st}` : st}
-                        </button>
-                      );
-                    })}
+                    {(() => {
+                      const typeUpper = String(viewingOrder.orderTypeName || '').toUpperCase();
+                      const isDel =
+                        viewingOrder.isDeliveryOrder === true ||
+                        Number(viewingOrder.orderTypeId) === 3 ||
+                        typeUpper.includes('DELIVER');
+                      const isPickup =
+                        !isDel &&
+                        (Number(viewingOrder.orderTypeId) === 2 ||
+                          typeUpper.includes('PICKUP') ||
+                          typeUpper.includes('TAKEAWAY'));
+                      const steps = isDel
+                        ? ['Confirmed', 'Preparing', 'Ready', 'OutForDelivery', 'Delivered', 'Cancelled']
+                        : isPickup
+                        ? ['Confirmed', 'Preparing', 'Ready', 'PickedUp', 'Cancelled']
+                        : ['Confirmed', 'Preparing', 'Ready', 'Served', 'Cancelled'];
+                      return steps.map((st) => {
+                        const isCurrent = (viewingOrder.status || '').toLowerCase() === st.toLowerCase();
+                        const label = st === 'OutForDelivery' ? 'Out for Delivery' : st === 'PickedUp' ? 'Picked Up' : st;
+                        return (
+                          <button
+                            key={`workflow-btn-${st}`}
+                            disabled={isCurrent || updatingStatusId === viewingOrder.id}
+                            onClick={() => handleUpdateOrderStatus(viewingOrder, st)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                              isCurrent
+                                ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                                : 'bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]'
+                            } disabled:opacity-50`}
+                          >
+                            {isCurrent ? `✓ ${label}` : label}
+                          </button>
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
               )}
@@ -1655,6 +1737,17 @@ export default function OrdersPage() {
             order={whatsAppModalOrder}
           />
         )}
+
+        {/* 5. HANDOVER OTP VERIFICATION MODAL */}
+        <HandoverOtpModal
+          isOpen={Boolean(otpPrompt)}
+          order={otpPrompt?.order ?? null}
+          targetStatus={otpPrompt?.targetStatus ?? ''}
+          isSubmitting={Boolean(otpPrompt?.isSubmitting)}
+          errorMessage={otpPrompt?.errorMessage}
+          onClose={() => setOtpPrompt(null)}
+          onConfirm={handleConfirmHandoverOtp}
+        />
       </AppShell>
     </AuthGuard>
   );

@@ -50,7 +50,9 @@ import {
   getNextRecommendedStatus,
   OrderStatuses,
   isOrderSettled as isOrderCanonicalSettled,
+  shouldPromptHandoverOtp,
 } from '@/lib/utils/orderStatusEngine';
+import { HandoverOtpModal } from '@/components/orders/HandoverOtpModal';
 import {
   KdsAudioMode,
   KdsVoiceLanguage,
@@ -391,6 +393,12 @@ export default function KitchenKdsPage() {
   const [description, setDescription] = useState('');
   const [colorHex, setColorHex] = useState('#DE8626');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [otpPrompt, setOtpPrompt] = useState<{
+    order: OrderMaster;
+    targetStatus: string;
+    errorMessage?: string | null;
+    isSubmitting?: boolean;
+  } | null>(null);
 
   const loadData = useCallback(async () => {
     if (!currentRestId) return;
@@ -498,22 +506,55 @@ export default function KitchenKdsPage() {
     }
   }, [currentRestId, loadData]);
 
+  const executeKitchenStatusUpdate = async (
+    orderId: number,
+    nextStatus: string,
+    sourceOrder?: OrderMaster,
+    handoverOtp?: string
+  ) => {
+    const res = await orderDataSource.updateOrderStatusDetailed(orderId, nextStatus, handoverOtp);
+    if (!res.success) {
+      if (res.errorCode === 'HANDOVER_OTP_REQUIRED' && !handoverOtp && sourceOrder) {
+        setOtpPrompt({ order: sourceOrder, targetStatus: nextStatus });
+        return;
+      }
+      throw new Error(res.message || 'Failed to update order status');
+    }
+    if (nextStatus.toUpperCase() === 'READY') {
+      const payload: KdsOrderAnnouncementPayload = sourceOrder
+        ? buildOrderAnnouncementPayload(sourceOrder)
+        : { orderId };
+      setLatestAnnouncedTarget({ kind: 'order_ready', payload });
+      announceKitchenEvent('order_ready', payload, voiceSettingsRef.current);
+    }
+    await loadData();
+  };
+
   const handleUpdateStatus = async (orderId: number, nextStatus: string, sourceOrder?: OrderMaster) => {
+    if (sourceOrder && shouldPromptHandoverOtp(sourceOrder, nextStatus)) {
+      setOtpPrompt({ order: sourceOrder, targetStatus: nextStatus });
+      return;
+    }
     try {
       setUpdatingOrderId(orderId);
-      await orderDataSource.updateOrderStatus(orderId, nextStatus);
-      if (nextStatus.toUpperCase() === 'READY') {
-        const payload: KdsOrderAnnouncementPayload = sourceOrder
-          ? buildOrderAnnouncementPayload(sourceOrder)
-          : { orderId };
-        setLatestAnnouncedTarget({ kind: 'order_ready', payload });
-        announceKitchenEvent('order_ready', payload, voiceSettingsRef.current);
-      }
-      await loadData();
+      await executeKitchenStatusUpdate(orderId, nextStatus, sourceOrder);
     } catch (err: any) {
       alert(err?.message || 'Failed to update order status');
     } finally {
       setUpdatingOrderId(null);
+    }
+  };
+
+  const handleConfirmHandoverOtp = async (otp: string) => {
+    if (!otpPrompt) return;
+    setOtpPrompt((prev) => (prev ? { ...prev, isSubmitting: true, errorMessage: null } : null));
+    try {
+      await executeKitchenStatusUpdate(otpPrompt.order.id, otpPrompt.targetStatus, otpPrompt.order, otp);
+      setOtpPrompt(null);
+    } catch (err: any) {
+      setOtpPrompt((prev) =>
+        prev ? { ...prev, isSubmitting: false, errorMessage: err?.message || 'Invalid handover OTP.' } : null
+      );
     }
   };
 
@@ -558,7 +599,16 @@ export default function KitchenKdsPage() {
   // Classify order stage
   const getOrderStage = useCallback((status?: string): 'NEW' | 'PREPARING' | 'READY' | 'SERVED' => {
     const st = (status || '').toUpperCase();
-    if (st === 'SERVED' || st === 'DELIVERED') return 'SERVED';
+    if (
+      st === 'SERVED' ||
+      st === 'DELIVERED' ||
+      st === 'PICKEDUP' ||
+      st === 'PICKED_UP' ||
+      st === 'OUTFORDELIVERY' ||
+      st === 'OUT_FOR_DELIVERY'
+    ) {
+      return 'SERVED';
+    }
     if (st === 'READY') return 'READY';
     if (st === 'PREPARING' || st === 'COOKING') return 'PREPARING';
     return 'NEW';
@@ -681,7 +731,13 @@ export default function KitchenKdsPage() {
   }, [allOpenOrders, stageFilter, selectedStationCode, searchQuery, getOrderStage, getItemStationCode, formatTokenNumber]);
 
   const getNextStatus = (order: OrderMaster) => {
-    const recommended = getNextRecommendedStatus(order.status, order.orderTypeName, order.tableId);
+    const recommended = getNextRecommendedStatus(
+      order.status,
+      order.orderTypeName,
+      order.tableId,
+      order.orderTypeId,
+      order.isDeliveryOrder
+    );
     if (recommended) {
       if (recommended.nextStatus === OrderStatuses.Settled) {
         const isDineIn =
@@ -1855,6 +1911,17 @@ export default function KitchenKdsPage() {
               </div>
             )}
           </div>
+
+          {/* Handover OTP Modal */}
+          <HandoverOtpModal
+            isOpen={Boolean(otpPrompt)}
+            order={otpPrompt?.order ?? null}
+            targetStatus={otpPrompt?.targetStatus ?? ''}
+            isSubmitting={Boolean(otpPrompt?.isSubmitting)}
+            errorMessage={otpPrompt?.errorMessage}
+            onClose={() => setOtpPrompt(null)}
+            onConfirm={handleConfirmHandoverOtp}
+          />
 
           {/* Add Station Modal */}
           {stationModalOpen && (

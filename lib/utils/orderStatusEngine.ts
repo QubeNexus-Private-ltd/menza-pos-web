@@ -129,6 +129,19 @@ export function isOrderSettled(order?: Partial<any> | null): boolean {
   const norm = normalizeOrderStatus(rawStatus);
   if (norm === OrderStatuses.Cancelled) return false;
 
+  // Active kitchen / pre-fulfillment lifecycle statuses are NEVER settled,
+  // even when payment has been collected upfront (PaymentStatus = Paid / SettledDateUtc).
+  if (
+    norm === OrderStatuses.PendingPayment ||
+    norm === OrderStatuses.Placed ||
+    norm === OrderStatuses.Confirmed ||
+    norm === OrderStatuses.Preparing ||
+    norm === OrderStatuses.Ready ||
+    norm === OrderStatuses.OutForDelivery
+  ) {
+    return false;
+  }
+
   const pay = String(
     order.paymentStatus ??
     order.PaymentStatus ??

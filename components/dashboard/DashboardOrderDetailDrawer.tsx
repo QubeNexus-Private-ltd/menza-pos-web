@@ -66,11 +66,26 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
 
   const currentStatusNorm = normalizeOrderStatus(order.status);
   const statusBadge = getOrderStatusBadge(order.status);
-  const nextProgression = getNextRecommendedStatus(order.status, order.orderTypeName, order.tableId);
+  const nextProgression = getNextRecommendedStatus(
+    order.status,
+    order.orderTypeName,
+    order.tableId,
+    order.orderTypeId,
+    order.isDeliveryOrder
+  );
 
+  const typeUpper = String(order.orderTypeName || '').toUpperCase();
+  const isDelivery =
+    order.isDeliveryOrder === true ||
+    Number(order.orderTypeId) === 3 ||
+    typeUpper.includes('DELIVER');
+  const isSelfPickup =
+    !isDelivery &&
+    (Number(order.orderTypeId) === 2 || typeUpper.includes('PICKUP') || typeUpper.includes('TAKEAWAY'));
   const isDineIn =
-    Boolean(order.tableId) ||
-    (order.orderTypeName && ['DINE-IN', 'DINE_IN', 'TABLE'].includes(order.orderTypeName.toUpperCase()));
+    !isDelivery &&
+    !isSelfPickup &&
+    (Boolean(order.tableId) || ['DINE-IN', 'DINE_IN', 'TABLE'].includes(typeUpper));
 
   const isSettled = isOrderSettled(order);
   const isCancelled = currentStatusNorm === OrderStatuses.Cancelled;
@@ -85,19 +100,27 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
   })();
 
   // Order lifecycle stages for timeline
-  const lifecycleSteps = isDineIn
+  const lifecycleSteps = isDelivery
     ? [
-        { key: OrderStatuses.Placed, label: 'Placed' },
+        { key: OrderStatuses.Confirmed, label: 'Confirmed' },
         { key: OrderStatuses.Preparing, label: 'Kitchen' },
         { key: OrderStatuses.Ready, label: 'Ready' },
-        { key: OrderStatuses.Served, label: 'Served' },
+        { key: OrderStatuses.OutForDelivery, label: 'Dispatched' },
+        { key: OrderStatuses.Delivered, label: 'Delivered' },
+      ]
+    : isSelfPickup
+    ? [
+        { key: OrderStatuses.Confirmed, label: 'Confirmed' },
+        { key: OrderStatuses.Preparing, label: 'Kitchen' },
+        { key: OrderStatuses.Ready, label: 'Ready' },
+        { key: OrderStatuses.PickedUp, label: 'Picked Up' },
         { key: OrderStatuses.Settled, label: 'Settled' },
       ]
     : [
-        { key: OrderStatuses.Placed, label: 'Placed' },
+        { key: OrderStatuses.Confirmed, label: 'Confirmed' },
         { key: OrderStatuses.Preparing, label: 'Kitchen' },
         { key: OrderStatuses.Ready, label: 'Ready' },
-        { key: OrderStatuses.Delivered, label: 'Delivered' },
+        { key: OrderStatuses.Served, label: 'Served' },
         { key: OrderStatuses.Settled, label: 'Settled' },
       ];
 
@@ -114,6 +137,7 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
       OrderStatuses.OutForDelivery,
       OrderStatuses.Served,
       OrderStatuses.Delivered,
+      OrderStatuses.PickedUp,
       OrderStatuses.Settled,
       OrderStatuses.Completed,
     ];

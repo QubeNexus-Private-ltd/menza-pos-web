@@ -527,13 +527,13 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
     setSelectedOrderDetail(null);
   };
 
-  const handleManualStatusChange = async (orderId: number, nextStatus: string) => {
+  const handleManualStatusChange = async (orderId: number, nextStatus: string, handoverOtp?: string) => {
     if (!orderId || !nextStatus || updatingStatusId === orderId) return;
 
     try {
       setUpdatingStatusId(orderId);
-      const success = await orderDataSource.updateOrderStatus(orderId, nextStatus);
-      if (success) {
+      const res = await orderDataSource.updateOrderStatusDetailed(orderId, nextStatus, handoverOtp);
+      if (res.success) {
         apiCacheManager.invalidateOrderRelatedCaches();
         OrderEvents.emit({
           restaurantId,
@@ -541,8 +541,22 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
           orderId,
         });
         handleOrderStatusUpdate(orderId, nextStatus);
+      } else if (
+        res.errorCode === 'HANDOVER_OTP_REQUIRED' &&
+        !handoverOtp &&
+        typeof window !== 'undefined' &&
+        typeof window.prompt === 'function'
+      ) {
+        const entered = window.prompt(
+          `Enter customer 4-digit verification OTP to mark Order #${orderId} as ${nextStatus}:`
+        );
+        if (entered && entered.trim()) {
+          setUpdatingStatusId(null);
+          await handleManualStatusChange(orderId, nextStatus, entered.trim());
+          return;
+        }
       } else {
-        Alert.alert('Update Failed', `Could not update Order #${orderId} to ${nextStatus}.`);
+        Alert.alert('Update Failed', res.message || `Could not update Order #${orderId} to ${nextStatus}.`);
       }
     } catch (err: any) {
       Alert.alert('Update Error', err?.message || 'Failed to update order status.');
@@ -1938,10 +1952,14 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.detailWorkflowScroll}>
                       {(isDeliveryOrder(selectedOrderDetail)
                         ? ['Confirmed', 'Preparing', 'Ready', 'OutForDelivery', 'Delivered', 'Cancelled']
+                        : (Number(selectedOrderDetail.orderTypeId) === 2 ||
+                           String(selectedOrderDetail.orderTypeName || '').toLowerCase().includes('pickup') ||
+                           String(selectedOrderDetail.orderTypeName || '').toLowerCase().includes('takeaway'))
+                        ? ['Confirmed', 'Preparing', 'Ready', 'PickedUp', 'Cancelled']
                         : ['Confirmed', 'Preparing', 'Ready', 'Served', 'Cancelled']
                       ).map((st) => {
                         const isCurrent = (selectedOrderDetail.status || '').toLowerCase() === st.toLowerCase();
-                        const btnLabel = st === 'OutForDelivery' ? 'Out for Delivery' : st;
+                        const btnLabel = st === 'OutForDelivery' ? 'Out for Delivery' : st === 'PickedUp' ? 'Picked Up' : st;
                         return (
                           <TouchableOpacity
                             key={`workflow-btn-${st}`}

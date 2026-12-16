@@ -638,6 +638,8 @@ export class OrderRemoteDataSource {
         raw.deliveryDistanceKm != null || raw.DeliveryDistanceKm != null
           ? Number(raw.deliveryDistanceKm ?? raw.DeliveryDistanceKm ?? 0)
           : undefined,
+      requiresHandoverOtp: Boolean(raw.requiresHandoverOtp ?? raw.RequiresHandoverOtp ?? false),
+      isHandoverOtpVerified: Boolean(raw.isHandoverOtpVerified ?? raw.IsHandoverOtpVerified ?? false),
     };
   }
 
@@ -648,15 +650,36 @@ export class OrderRemoteDataSource {
 
   /**
    * POST /api/Order/{orderId}/Status
-   * Updates the workflow status of an order (e.g. Confirmed, Preparing, Ready, Served)
+   * Updates the workflow status of an order with optional 4-digit handover OTP verification.
    */
-  async updateOrderStatus(orderId: number, status: string): Promise<boolean> {
+  async updateOrderStatusDetailed(
+    orderId: number,
+    status: string,
+    handoverOtp?: string
+  ): Promise<{ success: boolean; errorCode?: string; message?: string }> {
     try {
-      const response = await apiClient.post(`/Order/${orderId}/Status`, { status });
-      return response.status === 200 || response.status === 204;
-    } catch {
-      return false;
+      const payload: Record<string, string> = { status };
+      if (handoverOtp && handoverOtp.trim()) {
+        payload.handoverOtp = handoverOtp.trim();
+      }
+      const response = await apiClient.post(`/Order/${orderId}/Status`, payload);
+      return {
+        success: response.status === 200 || response.status === 204,
+        message: response.data?.message,
+      };
+    } catch (err: any) {
+      const data = err?.response?.data;
+      return {
+        success: false,
+        errorCode: data?.errorCode ?? data?.ErrorCode,
+        message: data?.message ?? data?.Message ?? err?.message ?? 'Failed to update order status',
+      };
     }
+  }
+
+  async updateOrderStatus(orderId: number, status: string, handoverOtp?: string): Promise<boolean> {
+    const res = await this.updateOrderStatusDetailed(orderId, status, handoverOtp);
+    return res.success;
   }
 
   /**

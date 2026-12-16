@@ -7,6 +7,7 @@ export type OrderStatus =
   | 'OutForDelivery'
   | 'Served'
   | 'Delivered'
+  | 'PickedUp'
   | 'Completed'
   | 'Cancelled'
   | 'Settled'
@@ -20,7 +21,7 @@ export const OrderStatusHelper = {
   isActive: (status?: string): boolean => {
     if (!status) return false;
     const s = status.toLowerCase();
-    return ['placed', 'confirmed', 'preparing', 'ready', 'outfordelivery', 'out_for_delivery', 'served', 'delivered'].includes(s);
+    return ['placed', 'confirmed', 'preparing', 'ready', 'outfordelivery', 'out_for_delivery', 'served', 'delivered', 'pickedup', 'picked_up'].includes(s);
   },
   isTerminal: (status?: string): boolean => {
     if (!status) return false;
@@ -103,6 +104,8 @@ export interface OrderMaster {
   platformFee?: number;
   deliveryDistanceKm?: number;
   isDeliveryOrder?: boolean;
+  requiresHandoverOtp?: boolean;
+  isHandoverOtpVerified?: boolean;
 }
 
 export interface PlaceOrderItemRequest {

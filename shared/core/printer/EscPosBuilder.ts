@@ -15,6 +15,12 @@ export interface ReceiptItem {
   cookingInstruction?: string;
   stationName?: string;
   stationCode?: string;
+  gstRate?: number;
+  gstAmount?: number;
+  cgstRate?: number;
+  sgstRate?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
 }
 
 export interface ReceiptData {
@@ -395,8 +401,7 @@ export class EscPosBuilder {
     if (data.isProforma) {
       builder.align('center');
       builder.bold(true);
-      builder.textLine('*** PROFORMA / GUEST CHECK ***');
-      builder.textLine('(NOT A TAX INVOICE)');
+      builder.textLine(data.gstNumber ? '*** BILL / TAX INVOICE ***' : '*** CUSTOMER BILL ***');
       builder.bold(false);
       builder.separator('-');
     } else if (data.isDuplicate) {
@@ -443,7 +448,7 @@ export class EscPosBuilder {
     } else if (data.source) {
       builder.twoColumns('Source:', data.source);
     }
-    if (data.customerName && data.customerName !== 'Walk-in Customer') {
+    if (data.customerName) {
       builder.twoColumns('Customer:', data.customerName);
     }
     if (data.customerPhone) {
@@ -451,9 +456,9 @@ export class EscPosBuilder {
     }
     if (data.deliveryAddress && data.deliveryAddress.trim().length > 0) {
       builder.bold(true);
-      builder.textLine('DELIVER TO:');
+      builder.textLine(data.orderType?.toLowerCase().includes('delivery') ? 'DELIVER TO:' : 'Address:');
       builder.bold(false);
-      builder.textLine(data.deliveryAddress.trim());
+      builder.wrappedTextLine(data.deliveryAddress.trim());
     }
     if (data.deliveryInstructions && data.deliveryInstructions.trim().length > 0) {
       builder.textLine(`Delivery Note: ${data.deliveryInstructions.trim()}`);
@@ -530,6 +535,15 @@ export class EscPosBuilder {
         totalItemsCount += qty;
         computedSubtotal += lineTotal;
 
+        const itemGstAmt = Number(item?.gstAmount ?? 0);
+        const itemGstRate = Number(item?.gstRate ?? 0);
+        if (itemGstAmt > 0 || itemGstRate > 0) {
+          const itemCgstRate = Number(item?.cgstRate ?? itemGstRate / 2);
+          const itemSgstRate = Number(item?.sgstRate ?? itemGstRate / 2);
+          const ratePrefix = unitPrice > 0 ? `@Rs${unitPrice.toFixed(0)} ` : '';
+          builder.textLine(`  ${ratePrefix}GST ${itemGstRate.toFixed(1)}% (C:${itemCgstRate}% S:${itemSgstRate}% Rs${itemGstAmt.toFixed(2)})`);
+        }
+
         const instruction = item?.cookingInstruction ?? item?.CookingInstruction ?? item?.instruction ?? item?.notes;
         if (instruction && String(instruction).trim()) {
           builder.textLine(` * ${String(instruction).trim()}`);
@@ -539,20 +553,29 @@ export class EscPosBuilder {
 
     builder.separator('=');
 
-    // 5. Taxes / Breakdown if GST Number exists
-    const hasGst = Boolean(data.gstNumber && data.gstNumber.trim().length > 0);
+    // 5. Taxes / Breakdown if GST Number or Tax Amount exists
     const effectiveSubtotal = data.subtotal !== undefined ? Number(data.subtotal) : computedSubtotal;
+    const cgstAmt = data.cgstAmount !== undefined ? Number(data.cgstAmount) : (data.taxAmount ? Number(data.taxAmount) / 2 : 0);
+    const sgstAmt = data.sgstAmount !== undefined ? Number(data.sgstAmount) : (data.taxAmount ? Number(data.taxAmount) / 2 : 0);
+    const hasGst = Boolean((data.gstNumber && data.gstNumber.trim().length > 0) || cgstAmt > 0 || sgstAmt > 0);
 
     if (hasGst) {
       builder.twoColumns('Subtotal:', `Rs ${(Number(effectiveSubtotal) || 0).toFixed(2)}`);
+      if (data.discountAmount && Number(data.discountAmount) > 0) {
+        builder.twoColumns('Discount:', `-Rs ${Number(data.discountAmount).toFixed(2)}`);
+      }
 
-      const cgstRate = data.cgstPercentage ?? 0;
-      const sgstRate = data.sgstPercentage ?? 0;
-      const cgstAmt = data.cgstAmount !== undefined ? Number(data.cgstAmount) : ((Number(effectiveSubtotal) || 0) * cgstRate) / 100;
-      const sgstAmt = data.sgstAmount !== undefined ? Number(data.sgstAmount) : ((Number(effectiveSubtotal) || 0) * sgstRate) / 100;
+      const taxable = Math.max(0, (Number(effectiveSubtotal) || 0) - Number(data.discountAmount || 0));
+      const cgstRate = data.cgstPercentage && data.cgstPercentage > 0
+        ? data.cgstPercentage
+        : (taxable > 0 && cgstAmt > 0 ? Number(((cgstAmt / taxable) * 100).toFixed(2)) : 0);
+      const sgstRate = data.sgstPercentage && data.sgstPercentage > 0
+        ? data.sgstPercentage
+        : (taxable > 0 && sgstAmt > 0 ? Number(((sgstAmt / taxable) * 100).toFixed(2)) : 0);
 
       builder.twoColumns(`CGST (${cgstRate}%):`, `Rs ${(Number(cgstAmt) || 0).toFixed(2)}`);
       builder.twoColumns(`SGST (${sgstRate}%):`, `Rs ${(Number(sgstAmt) || 0).toFixed(2)}`);
+      builder.twoColumns('Total GST:', `Rs ${((Number(cgstAmt) || 0) + (Number(sgstAmt) || 0)).toFixed(2)}`);
       builder.separator('-');
     }
 
@@ -879,21 +902,37 @@ export class EscPosBuilder {
       totalQty += qty;
       computedSubtotal += total;
       out += padRow(name.substring(0, 18), `${qty}  ${total.toFixed(2)}`) + '\n';
+      const itGstAmt = Number(it?.gstAmount ?? 0);
+      const itGstRate = Number(it?.gstRate ?? 0);
+      if (itGstAmt > 0 || itGstRate > 0) {
+        const itCgst = Number(it?.cgstRate ?? itGstRate / 2);
+        const itSgst = Number(it?.sgstRate ?? itGstRate / 2);
+        out += `  GST ${itGstRate.toFixed(1)}% (C:${itCgst}% S:${itSgst}% = Rs ${itGstAmt.toFixed(2)})\n`;
+      }
     });
 
     out += `${sep}\n`;
 
     const effectiveSubtotal = data.subtotal !== undefined ? data.subtotal : computedSubtotal;
+    const cgstAmtPlain = data.cgstAmount !== undefined ? Number(data.cgstAmount) : (data.taxAmount ? Number(data.taxAmount) / 2 : 0);
+    const sgstAmtPlain = data.sgstAmount !== undefined ? Number(data.sgstAmount) : (data.taxAmount ? Number(data.taxAmount) / 2 : 0);
 
-    if (hasGst) {
-      const cgstRate = data.cgstPercentage ?? 2.5;
-      const sgstRate = data.sgstPercentage ?? 2.5;
-      const cgstAmt = data.cgstAmount !== undefined ? data.cgstAmount : (effectiveSubtotal * cgstRate) / 100;
-      const sgstAmt = data.sgstAmount !== undefined ? data.sgstAmount : (effectiveSubtotal * sgstRate) / 100;
+    if (hasGst || cgstAmtPlain > 0 || sgstAmtPlain > 0) {
+      const taxable = Math.max(0, effectiveSubtotal - Number(data.discountAmount || 0));
+      const cgstRate = data.cgstPercentage && data.cgstPercentage > 0
+        ? data.cgstPercentage
+        : (taxable > 0 && cgstAmtPlain > 0 ? Number(((cgstAmtPlain / taxable) * 100).toFixed(2)) : 0);
+      const sgstRate = data.sgstPercentage && data.sgstPercentage > 0
+        ? data.sgstPercentage
+        : (taxable > 0 && sgstAmtPlain > 0 ? Number(((sgstAmtPlain / taxable) * 100).toFixed(2)) : 0);
 
       out += padRow('Subtotal:', `Rs ${effectiveSubtotal.toFixed(2)}`) + '\n';
-      out += padRow(`CGST (${cgstRate}%):`, `Rs ${cgstAmt.toFixed(2)}`) + '\n';
-      out += padRow(`SGST (${sgstRate}%):`, `Rs ${sgstAmt.toFixed(2)}`) + '\n';
+      if (data.discountAmount && Number(data.discountAmount) > 0) {
+        out += padRow('Discount:', `-Rs ${Number(data.discountAmount).toFixed(2)}`) + '\n';
+      }
+      out += padRow(`CGST (${cgstRate}%):`, `Rs ${cgstAmtPlain.toFixed(2)}`) + '\n';
+      out += padRow(`SGST (${sgstRate}%):`, `Rs ${sgstAmtPlain.toFixed(2)}`) + '\n';
+      out += padRow('Total GST:', `Rs ${(cgstAmtPlain + sgstAmtPlain).toFixed(2)}`) + '\n';
       out += `${dash}\n`;
     }
 

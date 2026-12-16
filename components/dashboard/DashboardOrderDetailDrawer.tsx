@@ -37,6 +37,12 @@ import { usePrinterStore } from '@shared/presentation/state/usePrinterStore';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePosCatalogStore } from '@/stores/usePosCatalogStore';
 import { ReceiptData } from '@shared/core/printer/EscPosBuilder';
+import {
+  resolveOrderTypeLabel,
+  resolveKotTableName,
+  buildDeliveryReceiptExtras,
+} from '@shared/domain/utils/deliveryHelpers';
+import { buildOrderReceiptData } from '@/lib/utils/receiptMapper';
 
 interface DashboardOrderDetailDrawerProps {
   order: OrderMaster | null;
@@ -168,53 +174,11 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
   const handlePrintCustomerBill = async () => {
     try {
       setIsPrinting(true);
-      const itemsList = Array.isArray(order.items) ? order.items : [];
       const restCfg = usePosCatalogStore.getState().restaurantConfig;
-      const receiptData: ReceiptData = {
-        restaurantName: restCfg?.restaurantName || activeRestaurant?.restaurantName || order.restaurantName || 'Menza Restaurant',
-        logoUrl: restCfg?.logoUrl || activeRestaurant?.logoUrl || undefined,
-        address: restCfg?.address || activeRestaurant?.address,
-        city: restCfg?.city || activeRestaurant?.city,
-        state: restCfg?.state || activeRestaurant?.state,
-        contactPhone: restCfg?.contactNumber || (activeRestaurant as any)?.contactNumber || activeRestaurant?.ownerMobile || '',
-        gstNumber: restCfg?.gstNumber || (activeRestaurant as any)?.gstNumber || (activeRestaurant as any)?.gstin,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        pickupToken: tokenDisplay,
-        tableName: order.tableName,
-        orderType: order.orderTypeName,
-        date: order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN'),
-        customerName: order.customerName,
-        customerPhone: order.mobileNumber,
-        items: itemsList.map((i) => ({
-          itemName: i.itemName,
-          quantity: i.quantity,
-          unitPrice: Number(i.unitPrice || 0),
-          totalPrice: Number(i.totalPrice || i.quantity * (i.unitPrice || 0)),
-        })),
-        subtotal: Number(order.subtotal || order.totalAmount),
-        taxAmount: Number(order.cgst || 0) + Number(order.sgst || 0),
-        discountAmount: Number(order.discountAmount || 0),
-        grandTotal: Number(order.totalAmount),
-        paymentMode: order.paymentMode || 'CASH',
-        tenderedAmount: Number(order.tenderedAmount || 0),
-        changeAmount: Number(order.changeAmount || 0),
-        upiId: (
-          usePosCatalogStore.getState().restaurantConfig?.bankerUpiId ||
-          (usePosCatalogStore.getState().restaurantConfig as any)?.upiId ||
-          (activeRestaurant as any)?.bankerUpiId ||
-          (activeRestaurant as any)?.upiId ||
-          ''
-        ).trim(),
-        upiPayeeName:
-          usePosCatalogStore.getState().restaurantConfig?.bankerAccountHolderName ||
-          usePosCatalogStore.getState().restaurantConfig?.restaurantName ||
-          activeRestaurant?.restaurantName ||
-          'Menza Restaurant',
-        showUpiQr:
-          usePosCatalogStore.getState().restaurantConfig?.printUpiQrOnReceipts !== false &&
-          (activeRestaurant as any)?.printUpiQrOnReceipts !== false,
-      };
+      const receiptData = buildOrderReceiptData(order, {
+        restaurantConfig: restCfg,
+        activeRestaurant,
+      });
 
       await WebPrinterService.printReceipt(receiptData, paperWidth);
     } catch (err: any) {
@@ -233,8 +197,10 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
         orderId: order.id,
         orderNumber: order.orderNumber,
         pickupToken: tokenDisplay,
-        tableName: order.tableName,
-        orderType: order.orderTypeName || (order.tableId ? 'DINE_IN' : 'COUNTER'),
+        tableName: resolveKotTableName(order),
+        orderType: resolveOrderTypeLabel(order),
+        source: order.source,
+        ...buildDeliveryReceiptExtras(order),
         date: order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN'),
         customerName: order.customerName,
         customerPhone: order.mobileNumber,

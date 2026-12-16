@@ -1075,8 +1075,34 @@ export class WebPrinterService {
 
     const subtotal = data.subtotal !== undefined ? Number(data.subtotal) : Number(data.grandTotal || 0);
     const discount = data.discountAmount ? Number(data.discountAmount) : 0;
-    const cgst = data.cgstAmount ? Number(data.cgstAmount) : 0;
-    const sgst = data.sgstAmount ? Number(data.sgstAmount) : 0;
+    const taxableSubtotal = Math.max(0, subtotal - discount);
+    const cgst =
+      data.cgstAmount !== undefined
+        ? Number(data.cgstAmount)
+        : data.taxAmount
+        ? Number(data.taxAmount) / 2
+        : 0;
+    const sgst =
+      data.sgstAmount !== undefined
+        ? Number(data.sgstAmount)
+        : data.taxAmount
+        ? Number(data.taxAmount) / 2
+        : 0;
+    const cgstPct =
+      data.cgstPercentage !== undefined && data.cgstPercentage > 0
+        ? data.cgstPercentage
+        : taxableSubtotal > 0 && cgst > 0
+        ? Number(((cgst / taxableSubtotal) * 100).toFixed(2))
+        : 0;
+    const sgstPct =
+      data.sgstPercentage !== undefined && data.sgstPercentage > 0
+        ? data.sgstPercentage
+        : taxableSubtotal > 0 && sgst > 0
+        ? Number(((sgst / taxableSubtotal) * 100).toFixed(2))
+        : 0;
+    const deliveryFee = Number(data.deliveryFee || 0);
+    const deliveryGst = Number(data.deliveryGstAmount || 0);
+    const platformFee = Number(data.platformFee || 0);
     const grandTotal = Number(data.grandTotal || 0);
 
     let upiQrHtml = '';
@@ -1245,10 +1271,10 @@ export class WebPrinterService {
 
     ${data.isProforma ? `
     <div class="center bold" style="border: 1px dashed #000; padding: 3px 0; margin: 4px 0; font-size: ${is80mm ? '12px' : '10.5px'};">
-      *** PROFORMA / GUEST CHECK ***<br/><span style="font-size: ${is80mm ? '10px' : '9px'}; font-weight: normal;">(NOT A TAX INVOICE)</span>
+      ${data.gstNumber || cgst > 0 || sgst > 0 ? '*** BILL / TAX INVOICE ***' : '*** CUSTOMER BILL ***'}
     </div>` : data.isDuplicate ? `
     <div class="center bold" style="border: 1px dashed #000; padding: 3px 0; margin: 4px 0; font-size: ${is80mm ? '12px' : '10.5px'};">
-      *** DUPLICATE RECEIPT ***
+      *** DUPLICATE BILL ***
     </div>` : ''}
 
     <!-- Metadata -->
@@ -1261,10 +1287,19 @@ export class WebPrinterService {
       <span>Type: <span class="bold">${this.escape(data.orderType)}</span></span>
       ${data.tableName ? `<span>Table: <span class="bold">${this.escape(data.tableName)}</span></span>` : ''}
     </div>` : ''}
-    ${data.customerName && data.customerName !== 'Walk-in Customer' ? `
+    ${data.customerName || data.customerPhone ? `
     <div class="row">
-      <span>Guest: ${this.escape(data.customerName)}</span>
+      <span>Customer: <span class="bold">${this.escape(data.customerName || 'Guest')}</span></span>
       ${data.customerPhone ? `<span>${this.escape(data.customerPhone)}</span>` : ''}
+    </div>` : ''}
+    ${data.deliveryAddress && data.deliveryAddress.trim().length > 0 ? `
+    <div style="font-size: ${is80mm ? '10.5px' : '9.5px'}; margin: 2px 0; word-break: break-word;">
+      <span class="bold">${data.orderType?.toLowerCase().includes('delivery') ? 'Deliver To:' : 'Address:'}</span>
+      ${this.escape(data.deliveryAddress.trim())}
+    </div>` : ''}
+    ${data.deliveryInstructions && data.deliveryInstructions.trim().length > 0 ? `
+    <div style="font-size: ${is80mm ? '10px' : '9px'}; font-style: italic; margin-bottom: 2px;">
+      Note: ${this.escape(data.deliveryInstructions.trim())}
     </div>` : ''}
 
     <!-- Items Header -->
@@ -1275,14 +1310,26 @@ export class WebPrinterService {
     </div>
 
     <!-- Line Items -->
-    ${items.map((i) => `
+    ${items.map((i) => {
+      const qty = Number(i.quantity || 1);
+      const unitP = Number(i.unitPrice || 0);
+      const lineAmt = Number(i.totalPrice !== undefined ? i.totalPrice : (unitP * qty));
+      const itemGstAmt = Number(i.gstAmount ?? 0);
+      const itemGstRate = Number(i.gstRate ?? 0);
+      const itemCgstRate = Number(i.cgstRate ?? (itemGstRate > 0 ? Number((itemGstRate / 2).toFixed(2)) : cgstPct));
+      const itemSgstRate = Number(i.sgstRate ?? (itemGstRate > 0 ? Number((itemGstRate / 2).toFixed(2)) : sgstPct));
+      const itemCgstAmt = Number(i.cgstAmount ?? (itemGstAmt > 0 ? itemGstAmt / 2 : 0));
+      const itemSgstAmt = Number(i.sgstAmount ?? (itemGstAmt > 0 ? itemGstAmt - itemCgstAmt : 0));
+      const showItemBreakup = itemGstAmt > 0 || itemGstRate > 0;
+      return `
       <div class="item-row">
         <span class="item-name">${this.escape(i.itemName)}</span>
-        <span class="item-qty">x${i.quantity}</span>
-        <span class="item-total">₹${Number(i.totalPrice !== undefined ? i.totalPrice : (i.unitPrice * i.quantity)).toFixed(2)}</span>
+        <span class="item-qty">x${qty}</span>
+        <span class="item-total">₹${lineAmt.toFixed(2)}</span>
       </div>
-      ${i.cookingInstruction ? `<div style="font-size: 9px; padding-left: 6px; font-style: italic;">* ${this.escape(i.cookingInstruction)}</div>` : ''}
-    `).join('')}
+      ${showItemBreakup ? `<div style="font-size: ${is80mm ? '9.5px' : '8.5px'}; padding-left: 4px; opacity: 0.85;">${unitP > 0 ? `Rate ₹${unitP.toFixed(2)} · ` : ''}GST ${itemGstRate.toFixed(1)}% (CGST ${itemCgstRate}% ₹${itemCgstAmt.toFixed(2)} + SGST ${itemSgstRate}% ₹${itemSgstAmt.toFixed(2)})</div>` : ''}
+      ${i.cookingInstruction ? `<div style="font-size: 9px; padding-left: 6px; font-style: italic;">* ${this.escape(i.cookingInstruction)}</div>` : ''}`;
+    }).join('')}
 
     <div class="divider-dashed"></div>
 
@@ -1300,15 +1347,33 @@ export class WebPrinterService {
       <span>Discount:</span>
       <span>-₹${discount.toFixed(2)}</span>
     </div>` : ''}
-    ${cgst > 0 ? `
+    ${cgst > 0 || sgst > 0 || Boolean(data.gstNumber) ? `
     <div class="row">
-      <span>CGST (${data.cgstPercentage ?? 2.5}%):</span>
+      <span>CGST (${cgstPct}%):</span>
       <span>₹${cgst.toFixed(2)}</span>
-    </div>` : ''}
-    ${sgst > 0 ? `
+    </div>
     <div class="row">
-      <span>SGST (${data.sgstPercentage ?? 2.5}%):</span>
+      <span>SGST (${sgstPct}%):</span>
       <span>₹${sgst.toFixed(2)}</span>
+    </div>
+    <div class="row bold">
+      <span>Total GST:</span>
+      <span>₹${(cgst + sgst).toFixed(2)}</span>
+    </div>` : ''}
+    ${deliveryFee > 0 ? `
+    <div class="row">
+      <span>Delivery Fee:</span>
+      <span>₹${deliveryFee.toFixed(2)}</span>
+    </div>` : ''}
+    ${deliveryGst > 0 ? `
+    <div class="row">
+      <span>Delivery GST:</span>
+      <span>₹${deliveryGst.toFixed(2)}</span>
+    </div>` : ''}
+    ${platformFee > 0 ? `
+    <div class="row">
+      <span>Platform Fee:</span>
+      <span>₹${platformFee.toFixed(2)}</span>
     </div>` : ''}
 
     <!-- Grand Total -->

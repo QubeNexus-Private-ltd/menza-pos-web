@@ -1228,8 +1228,10 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
         );
       } else {
         // Mode 2: Pay & Settle (Pre-Paid / Instant POS Settle)
+        // Home Delivery orders are never settled at checkout; they remain active until handover.
+        const isHomeDeliveryOrder = !effectiveTableId && selectedOrderType === 3;
         let settledSuccessfully = false;
-        if (!isOfflineOrder && orderId && orderId > 0) {
+        if (!isOfflineOrder && !isHomeDeliveryOrder && orderId && orderId > 0) {
           try {
             await orderRemoteDataSource.settleOrder(orderId, {
               orderId,
@@ -1265,6 +1267,9 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
         if (!settledSuccessfully) {
           if (!isOfflineOrder) {
             apiCacheManager.invalidateOrderRelatedCaches();
+            if (isHomeDeliveryOrder) {
+              WalletEvents.emit();
+            }
           }
           OrderEvents.emit({
             restaurantId: activeRestId,

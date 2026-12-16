@@ -1636,7 +1636,8 @@ export default function PosPage() {
           }
         } catch {}
 
-        if (!isPostPaid) {
+        const isHomeDeliveryOrder = !selectedTable && selectedOrderType === 3;
+        if (!isPostPaid && !isHomeDeliveryOrder) {
           try {
             await orderRemoteDataSource.settleOrder(orderId, {
               orderId,
@@ -1651,6 +1652,8 @@ export default function PosPage() {
           } catch (settleErr) {
             console.warn('Instant settle call warning:', settleErr);
           }
+        } else if (isHomeDeliveryOrder) {
+          WalletEvents.emit();
         }
 
         const selectedTypeObj = orderTypes.find((t) => t.id === selectedOrderType);

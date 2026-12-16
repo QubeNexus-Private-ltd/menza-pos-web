@@ -4,6 +4,7 @@ export type OrderStatus =
   | 'Confirmed'
   | 'Preparing'
   | 'Ready'
+  | 'OutForDelivery'
   | 'Served'
   | 'Delivered'
   | 'Completed'
@@ -19,7 +20,7 @@ export const OrderStatusHelper = {
   isActive: (status?: string): boolean => {
     if (!status) return false;
     const s = status.toLowerCase();
-    return ['placed', 'confirmed', 'preparing', 'ready', 'served', 'delivered'].includes(s);
+    return ['placed', 'confirmed', 'preparing', 'ready', 'outfordelivery', 'out_for_delivery', 'served', 'delivered'].includes(s);
   },
   isTerminal: (status?: string): boolean => {
     if (!status) return false;

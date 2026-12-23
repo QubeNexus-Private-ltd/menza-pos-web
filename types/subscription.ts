@@ -90,7 +90,11 @@ export interface UserSubscriptionStatus {
   amountPaid?: number;
   baseAmount?: number;
   taxAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
   taxPercentage?: number;
+  cgstPercentage?: number;
+  sgstPercentage?: number;
   invoiceNumber?: string;
   paymentReferenceNo?: string;
   isAutoRenew?: boolean;
@@ -148,7 +152,11 @@ export interface RestaurantSubscriptionHistory {
   amountPaid: number;
   baseAmount?: number;
   taxAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
   taxPercentage?: number;
+  cgstPercentage?: number;
+  sgstPercentage?: number;
   invoiceNumber?: string;
   paymentReferenceNo?: string;
   effectiveCommissionPercentage?: number;
@@ -164,4 +172,22 @@ export interface RestaurantSubscriptionHistory {
   restaurantGstNumber?: string;
   platformGst?: PlatformGstInfo;
   createdDateUtc: string;
+}
+
+export interface SubscriptionPaymentRecord {
+  id: number;
+  restaurantSubscriptionId: number;
+  transactionId: string;
+  amount: number;
+  baseAmount?: number;
+  taxAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  taxPercentage?: number;
+  cgstPercentage?: number;
+  sgstPercentage?: number;
+  invoiceNumber?: string;
+  paymentMode: string;
+  paymentStatus: string;
+  paymentDate: string;
 }

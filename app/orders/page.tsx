@@ -27,6 +27,9 @@ import {
   History as HistoryIcon,
   Ban,
   FileText,
+  Building2,
+  MapPin,
+  ShieldCheck,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
@@ -57,6 +60,7 @@ import {
   buildDeliveryReceiptExtras,
 } from '@shared/domain/utils/deliveryHelpers';
 import { buildOrderReceiptData } from '@/lib/utils/receiptMapper';
+import { PLATFORM_BILLING_INFO, isPlatformBilledOrderType } from '@shared/core/constants/appConstants';
 import {
   startPosSignalRConnection,
   onPosOrderCreated,
@@ -1581,11 +1585,21 @@ export default function OrdersPage() {
         {/* 2. DIGITAL RECEIPT PREVIEW MODAL */}
         {receiptModalOrder && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="w-full max-w-sm rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-2xl">
+            <div className="w-full max-w-md rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 sm:p-6 shadow-2xl">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">
-                  Receipt Preview
-                </h3>
+                <div className="flex items-center gap-2">
+                  <div className="h-8 w-8 rounded-xl bg-[#E87916]/10 flex items-center justify-center text-[#E87916]">
+                    <FileText className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC] leading-tight">
+                      Tax Invoice / Bill Preview
+                    </h3>
+                    <p className="text-[11px] text-[#64748B]">
+                      Order #{receiptModalOrder.id}
+                    </p>
+                  </div>
+                </div>
                 <button
                   onClick={() => setReceiptModalOrder(null)}
                   className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5"
@@ -1594,7 +1608,7 @@ export default function OrdersPage() {
                 </button>
               </div>
 
-              {/* Printable Receipt Card */}
+              {/* Printable Premium Tax Invoice Card */}
               {(() => {
                 const previewReceipt = buildOrderReceiptData(receiptModalOrder, {
                   restaurantConfig,
@@ -1604,128 +1618,272 @@ export default function OrdersPage() {
                 const previewCgst = Number(previewReceipt.cgstAmount || 0);
                 const previewSgst = Number(previewReceipt.sgstAmount || 0);
                 const previewTotalGst = previewCgst + previewSgst;
+                const isPlatformBilled = isPlatformBilledOrderType({
+                  orderType: previewReceipt.orderType,
+                  orderTypeId: previewReceipt.orderTypeId,
+                  isEcoSection95: previewReceipt.isEcoSection95,
+                  billedByPlatform: previewReceipt.billedByPlatform,
+                });
+                const hasGstSummary = Boolean(
+                  (previewReceipt.gstNumber && previewReceipt.gstNumber.trim().length > 0) ||
+                    isPlatformBilled ||
+                    previewTotalGst > 0
+                );
                 return (
-              <div className="rounded-2xl border border-dashed border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 text-xs font-mono mb-4 space-y-2 max-h-[60vh] overflow-y-auto">
-                <div className="text-center pb-2 border-b border-dashed border-[#E8E5DF] dark:border-[#26323E]">
+              <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#26323E] bg-[#FAFAFA] dark:bg-[#11151B] p-4 text-xs mb-4 space-y-3 max-h-[62vh] overflow-y-auto tabular-nums">
+                {/* Store Header */}
+                <div className="text-center pb-3 border-b border-[#E2E8F0] dark:border-[#26323E]">
                   {previewReceipt.logoUrl && (
                     <div className="flex justify-center pb-2">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={previewReceipt.logoUrl}
                         alt="Store Logo"
-                        className="max-h-24 max-w-[130px] object-contain mx-auto"
+                        className="max-h-16 max-w-[120px] object-contain mx-auto rounded-lg"
                       />
                     </div>
                   )}
-                  <h4 className="font-bold text-sm uppercase text-[#172033] dark:text-[#F8FAFC]">
+                  <div className="inline-flex items-center gap-1 rounded-full border border-[#CBD5E1] dark:border-[#334155] bg-white dark:bg-[#161B22] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#1E293B] dark:text-[#E2E8F0] mb-1.5">
+                    <ShieldCheck className="h-3 w-3 text-[#E87916]" />
+                    {isPlatformBilled ? 'Tax Invoice • ECO Sec 9(5)' : hasGstSummary ? 'GST Tax Invoice' : 'Retail Bill / Cash Receipt'}
+                  </div>
+                  <h4 className="font-extrabold text-sm uppercase tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
                     {previewReceipt.restaurantName}
                   </h4>
                   {(previewReceipt.address || previewReceipt.city || previewReceipt.state) && (
-                    <p className="text-[10px] text-[#64748B]">
+                    <p className="text-[10.5px] text-[#64748B] mt-0.5">
                       {[previewReceipt.address, previewReceipt.city, previewReceipt.state].filter(Boolean).join(', ')}
                     </p>
                   )}
-                  <p className="text-[10px] text-[#64748B]">Phone: {previewReceipt.contactPhone || '-'}</p>
-                  {previewReceipt.gstNumber && (
-                    <p className="text-[10px] font-bold text-[#172033] dark:text-[#F8FAFC]">
-                      GSTIN: {previewReceipt.gstNumber}
+                  <p className="text-[10.5px] text-[#64748B]">Phone: {previewReceipt.contactPhone || '-'}</p>
+                  <p className="text-[10.5px] font-semibold text-[#1E293B] dark:text-[#E2E8F0] mt-0.5">
+                    {previewReceipt.gstNumber
+                      ? `Restaurant GSTIN: ${previewReceipt.gstNumber}`
+                      : isPlatformBilled
+                      ? 'Restaurant GSTIN: Unregistered (Sec 9(5) Supply)'
+                      : ''}
+                  </p>
+                  {previewReceipt.fssaiNumber && (
+                    <p className="text-[10.5px] font-semibold text-[#1E293B] dark:text-[#E2E8F0]">
+                      FSSAI Lic No.: {previewReceipt.fssaiNumber}
                     </p>
                   )}
                 </div>
 
-                <div className="flex justify-between text-[11px] text-[#172033] dark:text-[#F8FAFC]">
-                  <span>Order: #{receiptModalOrder.id}</span>
-                  <span>{previewReceipt.tableName || previewReceipt.orderType}</span>
-                </div>
-                <div className="flex justify-between text-[10px] text-[#64748B]">
-                  <span>Date: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleDateString() : '-'}</span>
-                  <span>Time: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}</span>
-                </div>
-                <div className="text-[10px] text-[#172033] dark:text-[#F8FAFC] space-y-0.5 pt-1 border-t border-dashed border-[#E8E5DF] dark:border-[#26323E]">
-                  <div>
-                    Customer: <strong>{previewReceipt.customerName}</strong>
-                    {previewReceipt.customerPhone ? ` (${previewReceipt.customerPhone})` : ''}
+                {/* Billed By Card */}
+                <div className="rounded-xl border border-[#E2E8F0] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-2.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                    <Building2 className="h-3 w-3 text-[#E87916]" />
+                    <span>{isPlatformBilled ? 'Billed & Collected By (ECO u/s 9(5))' : 'Billed By'}</span>
                   </div>
-                  {previewReceipt.deliveryAddress && (
-                    <div className="text-[#64748B] break-words">
-                      Address: {previewReceipt.deliveryAddress}
-                    </div>
+                  {isPlatformBilled ? (
+                    <>
+                      <div className="text-[11px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {previewReceipt.platformLegalName || PLATFORM_BILLING_INFO.legalName}{' '}
+                        <span className="font-normal text-[#64748B]">({PLATFORM_BILLING_INFO.tradeName})</span>
+                      </div>
+                      <div className="text-[10.5px] text-[#334155] dark:text-[#CBD5E1]">
+                        Platform GSTIN:{' '}
+                        <strong className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                          {previewReceipt.platformGstin || PLATFORM_BILLING_INFO.gstin}
+                        </strong>
+                      </div>
+                      <div className="text-[10px] text-[#64748B]">
+                        Place of Supply: {previewReceipt.platformStateName || PLATFORM_BILLING_INFO.stateName} ({previewReceipt.platformStateCode || PLATFORM_BILLING_INFO.stateCode})
+                      </div>
+                      {(previewReceipt.foodInvoiceNumber || previewReceipt.platformInvoiceNumber) && (
+                        <div className="pt-1 mt-1 border-t border-dashed border-[#E2E8F0] dark:border-[#26323E] flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-[#475569] dark:text-[#94A3B8]">
+                          {previewReceipt.foodInvoiceNumber && (
+                            <span>Food Inv: <strong className="text-[#0F172A] dark:text-[#F8FAFC]">{previewReceipt.foodInvoiceNumber}</strong></span>
+                          )}
+                          {previewReceipt.platformInvoiceNumber && (
+                            <span>Platform Inv: <strong className="text-[#0F172A] dark:text-[#F8FAFC]">{previewReceipt.platformInvoiceNumber}</strong></span>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-[11px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {previewReceipt.restaurantName}
+                      </div>
+                      {previewReceipt.gstNumber && (
+                        <div className="text-[10.5px] text-[#334155] dark:text-[#CBD5E1]">
+                          GSTIN: <strong>{previewReceipt.gstNumber}</strong>
+                        </div>
+                      )}
+                      {previewReceipt.foodInvoiceNumber && (
+                        <div className="text-[10px] text-[#64748B]">
+                          Invoice No: <strong>{previewReceipt.foodInvoiceNumber}</strong>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 
-                <div className="py-2 border-t border-b border-dashed border-[#E8E5DF] dark:border-[#26323E] space-y-1.5 text-[#172033] dark:text-[#F8FAFC]">
+                {/* Order & Customer Details Card */}
+                <div className="rounded-xl border border-[#E2E8F0] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[11px] text-[#0F172A] dark:text-[#F8FAFC]">
+                      Bill #{previewReceipt.pickupToken || previewReceipt.orderNumber || receiptModalOrder.id}
+                    </span>
+                    <span className="rounded-md bg-[#0F172A] dark:bg-[#E87916] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                      {previewReceipt.tableName || previewReceipt.orderType}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[10px] text-[#64748B]">
+                    <span>Date: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleDateString('en-IN') : '-'}</span>
+                    <span>Time: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '-'}</span>
+                  </div>
+                  <div className="pt-1.5 border-t border-dashed border-[#E2E8F0] dark:border-[#26323E] space-y-0.5 text-[10.5px]">
+                    <div className="text-[#0F172A] dark:text-[#F8FAFC]">
+                      Customer: <strong>{previewReceipt.customerName}</strong>
+                      {previewReceipt.customerPhone ? ` · ${previewReceipt.customerPhone}` : ''}
+                    </div>
+                    {previewReceipt.deliveryAddress && (
+                      <div className="flex items-start gap-1 text-[#475569] dark:text-[#94A3B8] break-words">
+                        <MapPin className="h-3 w-3 shrink-0 mt-0.5 text-[#E87916]" />
+                        <span>{previewReceipt.deliveryAddress}</span>
+                      </div>
+                    )}
+                    {previewReceipt.deliveryInstructions && (
+                      <div className="text-[10px] italic text-[#64748B]">
+                        Note: {previewReceipt.deliveryInstructions}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Items List */}
+                <div className="rounded-xl border border-[#E2E8F0] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-2.5 space-y-2 text-[#0F172A] dark:text-[#F8FAFC]">
+                  <div className="flex justify-between text-[10px] font-extrabold uppercase tracking-wider text-[#64748B] pb-1 border-b border-[#E2E8F0] dark:border-[#26323E]">
+                    <span>Item Details</span>
+                    <span>Amount</span>
+                  </div>
                   {previewReceipt.items.map((it, idx) => (
-                    <div key={idx} className="space-y-0.5">
+                    <div key={idx} className="space-y-0.5 pb-1.5 border-b last:border-b-0 last:pb-0 border-dashed border-[#E2E8F0] dark:border-[#26323E]">
                       <div className="flex justify-between items-start gap-2 text-[11px]">
-                        <span className="break-words flex-1 min-w-0 font-semibold">{it.quantity}x {it.itemName}</span>
-                        <span className="shrink-0 tabular-nums font-semibold">₹{Number(it.totalPrice ?? (it.quantity * it.unitPrice)).toFixed(2)}</span>
+                        <span className="break-words flex-1 min-w-0 font-semibold">
+                          {it.quantity} × {it.itemName}
+                        </span>
+                        <span className="shrink-0 font-bold">
+                          ₹{Number(it.totalPrice ?? (it.quantity * it.unitPrice)).toFixed(2)}
+                        </span>
                       </div>
                       {(Number(it.gstAmount || 0) > 0 || Number(it.gstRate || 0) > 0) && (
-                        <div className="text-[9.5px] text-[#64748B] pl-2">
-                          Rate ₹{Number(it.unitPrice || 0).toFixed(2)} • GST {Number(it.gstRate || 0).toFixed(1)}% (CGST {Number(it.cgstRate || 0)}% ₹{Number(it.cgstAmount || 0).toFixed(2)} + SGST {Number(it.sgstRate || 0)}% ₹{Number(it.sgstAmount || 0).toFixed(2)})
+                        <div className="text-[9.5px] text-[#64748B]">
+                          ₹{Number(it.unitPrice || 0).toFixed(2)} ea
+                          {it.hsnCode ? ` · SAC ${it.hsnCode}` : ''}
+                          {' · '}GST {Number(it.gstRate || 0).toFixed(1)}% (C {Number(it.cgstRate || 0)}% ₹{Number(it.cgstAmount || 0).toFixed(2)} + S {Number(it.sgstRate || 0)}% ₹{Number(it.sgstAmount || 0).toFixed(2)})
                         </div>
                       )}
                     </div>
                   ))}
                 </div>
 
-                <div className="space-y-1 pt-1 text-[11px] text-[#172033] dark:text-[#F8FAFC]">
-                  <div className="flex justify-between">
-                    <span>Subtotal:</span>
-                    <span className="tabular-nums">₹{Number(previewReceipt.subtotal || 0).toFixed(2)}</span>
+                {/* Tax & Totals Breakdown */}
+                <div className="rounded-xl border border-[#E2E8F0] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-2.5 space-y-1 text-[11px] text-[#0F172A] dark:text-[#F8FAFC]">
+                  <div className="flex justify-between text-[#475569] dark:text-[#94A3B8]">
+                    <span>Items Subtotal</span>
+                    <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">₹{Number(previewReceipt.subtotal || 0).toFixed(2)}</span>
                   </div>
                   {Number(previewReceipt.discountAmount || 0) > 0 && (
                     <div className="flex justify-between text-[#087A50] dark:text-emerald-400">
-                      <span>Discount:</span>
-                      <span className="tabular-nums">-₹{Number(previewReceipt.discountAmount || 0).toFixed(2)}</span>
+                      <span>Discount</span>
+                      <span className="font-semibold">-₹{Number(previewReceipt.discountAmount || 0).toFixed(2)}</span>
                     </div>
                   )}
-                  {(previewTotalGst > 0 || Boolean(previewReceipt.gstNumber)) && (
+                  {hasGstSummary && (
                     <>
                       <div className="flex justify-between text-[10.5px] text-[#64748B]">
-                        <span>CGST ({previewReceipt.cgstPercentage ?? 0}%):</span>
-                        <span className="tabular-nums">₹{previewCgst.toFixed(2)}</span>
+                        <span>Food CGST ({previewReceipt.cgstPercentage ?? 0}%)</span>
+                        <span>₹{previewCgst.toFixed(2)}</span>
                       </div>
                       <div className="flex justify-between text-[10.5px] text-[#64748B]">
-                        <span>SGST ({previewReceipt.sgstPercentage ?? 0}%):</span>
-                        <span className="tabular-nums">₹{previewSgst.toFixed(2)}</span>
+                        <span>Food SGST ({previewReceipt.sgstPercentage ?? 0}%)</span>
+                        <span>₹{previewSgst.toFixed(2)}</span>
                       </div>
                       <div className="flex justify-between text-[10.5px] font-bold">
-                        <span>Total GST:</span>
-                        <span className="tabular-nums">₹{previewTotalGst.toFixed(2)}</span>
+                        <span>Total Food GST</span>
+                        <span>₹{previewTotalGst.toFixed(2)}</span>
                       </div>
                     </>
                   )}
                   {Number(previewReceipt.deliveryFee || 0) > 0 && (
                     <div className="flex justify-between text-[10.5px] text-[#64748B]">
-                      <span>Delivery Fee:</span>
-                      <span className="tabular-nums">₹{Number(previewReceipt.deliveryFee).toFixed(2)}</span>
+                      <span>Delivery Charge</span>
+                      <span>₹{Number(previewReceipt.deliveryFee).toFixed(2)}</span>
                     </div>
                   )}
-                  {Number(previewReceipt.deliveryGstAmount || 0) > 0 && (
-                    <div className="flex justify-between text-[10.5px] text-[#64748B]">
-                      <span>Delivery GST:</span>
-                      <span className="tabular-nums">₹{Number(previewReceipt.deliveryGstAmount).toFixed(2)}</span>
-                    </div>
+                  {hasGstSummary && Number(previewReceipt.deliveryGstAmount || 0) > 0 && (
+                    <>
+                      <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                        <span>Delivery CGST (9%)</span>
+                        <span>₹{(Number(previewReceipt.deliveryGstAmount) / 2).toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                        <span>Delivery SGST (9%)</span>
+                        <span>₹{(Number(previewReceipt.deliveryGstAmount) - Number(previewReceipt.deliveryGstAmount) / 2).toFixed(2)}</span>
+                      </div>
+                    </>
                   )}
                   {Number(previewReceipt.platformFee || 0) > 0 && (
                     <div className="flex justify-between text-[10.5px] text-[#64748B]">
-                      <span>Platform Fee:</span>
-                      <span className="tabular-nums">₹{Number(previewReceipt.platformFee).toFixed(2)}</span>
+                      <span>Platform Fee</span>
+                      <span>₹{Number(previewReceipt.platformFee).toFixed(2)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between font-bold text-sm border-t border-dashed border-[#E8E5DF] dark:border-[#26323E] pt-1.5">
-                    <span>GRAND TOTAL:</span>
-                    <span className="tabular-nums">₹{Number(previewReceipt.grandTotal || 0).toFixed(2)}</span>
+                  {Number(previewReceipt.platformFeeGstAmount || 0) > 0 && (
+                    <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                      <span>Platform Fee GST (18%)</span>
+                      <span>₹{Number(previewReceipt.platformFeeGstAmount).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {(() => {
+                    const rawPreview = Number(
+                      Math.max(
+                        0,
+                        Number(previewReceipt.subtotal || 0) -
+                          Number(previewReceipt.discountAmount || 0) +
+                          (hasGstSummary ? previewTotalGst : 0) +
+                          Number(previewReceipt.deliveryFee || 0) +
+                          (hasGstSummary ? Number(previewReceipt.deliveryGstAmount || 0) : 0) +
+                          Number(previewReceipt.platformFee || 0) +
+                          Number(previewReceipt.platformFeeGstAmount || 0)
+                      ).toFixed(2)
+                    );
+                    const finalPreview = Number(previewReceipt.grandTotal || Math.floor(rawPreview + 0.5 + 1e-9));
+                    const previewRoundOff = Number((finalPreview - rawPreview).toFixed(2));
+                    if (previewRoundOff === 0) return null;
+                    return (
+                      <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                        <span>Round Off (+/-)</span>
+                        <span>{previewRoundOff > 0 ? `+₹${previewRoundOff.toFixed(2)}` : `-₹${Math.abs(previewRoundOff).toFixed(2)}`}</span>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="flex items-center justify-between rounded-xl bg-[#0F172A] dark:bg-black/60 px-3 py-2 text-white font-extrabold text-sm mt-2">
+                    <span>GRAND TOTAL</span>
+                    <span>₹{Number(previewReceipt.grandTotal || 0).toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-[10px] text-[#64748B]">
-                    <span>Payment Mode:</span>
-                    <span className="uppercase font-bold">{receiptModalOrder.paymentMode || 'CASH'}</span>
+
+                  <div className="flex justify-between items-center text-[10px] text-[#64748B] pt-1">
+                    <span>Payment Mode</span>
+                    <span className="uppercase font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      {receiptModalOrder.paymentMode || 'CASH'}
+                      {receiptModalOrder.paymentStatus ? ` (${receiptModalOrder.paymentStatus})` : ''}
+                    </span>
                   </div>
                 </div>
 
-                <div className="text-center pt-2 text-[10px] text-[#64748B] italic border-t border-dashed border-[#E8E5DF] dark:border-[#26323E]">
-                  {customFooter || 'Thank you for your visit!'}
+                <div className="text-center pt-1 text-[10px] text-[#64748B] space-y-0.5">
+                  <div className="italic">{customFooter || 'Thank you for your visit!'}</div>
+                  {isPlatformBilled && (
+                    <div className="text-[9px]">
+                      Tax payable on restaurant service by E-Commerce Operator u/s 9(5) of CGST Act.
+                    </div>
+                  )}
                 </div>
               </div>
                 );

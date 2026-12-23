@@ -44,6 +44,7 @@ export interface OrderItem {
   cookingInstruction?: string;
   gstRate?: number;
   gstAmount?: number;
+  hsnCode?: string;
   stationCode?: string;
   stationName?: string;
   stationBadgeColor?: string;
@@ -86,6 +87,8 @@ export interface OrderMaster {
   pickupToken?: string;
   tokenNumber?: number | string;
   gstNumber?: string;
+  fssaiNumber?: string;
+  storeSlug?: string;
   address?: string;
   city?: string;
   state?: string;
@@ -106,6 +109,22 @@ export interface OrderMaster {
   isDeliveryOrder?: boolean;
   requiresHandoverOtp?: boolean;
   isHandoverOtpVerified?: boolean;
+  invoiceNumber?: string;
+  foodInvoiceNumber?: string;
+  platformInvoiceNumber?: string;
+  platformFeeGstAmount?: number;
+  isEcoSection95?: boolean;
+  foodCgstPercentage?: number;
+  foodSgstPercentage?: number;
+  collectorType?: string;
+  ecoGstNumber?: string;
+  placeOfSupplyStateCode?: string;
+  platformLegalName?: string;
+  platformGstin?: string;
+  platformAddress?: string;
+  platformStateCode?: string;
+  platformStateName?: string;
+  isBilledByPlatform?: boolean;
 }
 
 export interface PlaceOrderItemRequest {

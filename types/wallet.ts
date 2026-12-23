@@ -3,6 +3,7 @@ export interface PlatformGstInfo {
   platformTradeName: string;
   platformGstin: string;
   platformPan: string;
+  platformCin?: string;
   platformStateCode: string;
   platformStateName: string;
   platformAddress: string;

@@ -6,6 +6,7 @@
 
 import { MENZA_ICON_BITMAP } from './MenzaIconData';
 import { formatToIstDateTime } from '../utils/formatters';
+import { PLATFORM_BILLING_INFO, isPlatformBilledOrderType, isUpiQrSuppressedOrderType } from '../constants/appConstants';
 
 export interface ReceiptItem {
   itemName: string;
@@ -21,6 +22,7 @@ export interface ReceiptItem {
   sgstRate?: number;
   cgstAmount?: number;
   sgstAmount?: number;
+  hsnCode?: string;
 }
 
 export interface ReceiptData {
@@ -68,7 +70,21 @@ export interface ReceiptData {
   deliveryFee?: number;
   deliveryGstAmount?: number;
   platformFee?: number;
+  platformFeeGstAmount?: number;
   isCod?: boolean;
+  orderTypeId?: number;
+  isEcoSection95?: boolean;
+  billedByPlatform?: boolean;
+  billedBy?: string;
+  platformLegalName?: string;
+  platformGstin?: string;
+  platformAddress?: string;
+  platformStateCode?: string;
+  platformStateName?: string;
+  foodInvoiceNumber?: string;
+  platformInvoiceNumber?: string;
+  fssaiNumber?: string;
+  storeSlug?: string;
 }
 
 export type PaperWidth = '58mm' | '80mm';
@@ -356,16 +372,48 @@ export class EscPosBuilder {
   /** Format a complete standard customer tax receipt */
   static buildReceipt(data: ReceiptData, paperWidth: PaperWidth = '58mm'): number[] {
     const builder = new EscPosBuilder(paperWidth);
+    const isPlatformBilled = isPlatformBilledOrderType({
+      orderType: data.orderType,
+      orderTypeId: data.orderTypeId,
+      isEcoSection95: data.isEcoSection95,
+      billedByPlatform: data.billedByPlatform,
+    });
+    const isQrSuppressed = isUpiQrSuppressedOrderType({
+      orderType: data.orderType,
+      orderTypeId: data.orderTypeId,
+      isEcoSection95: data.isEcoSection95,
+      billedByPlatform: data.billedByPlatform,
+    });
+    const hasRestaurantGst = Boolean(
+      (data.gstNumber && data.gstNumber.trim().length > 0) ||
+        isPlatformBilled ||
+        Number(data.cgstAmount || 0) > 0 ||
+        Number(data.sgstAmount || 0) > 0
+    );
+    const platformLegalName = data.platformLegalName || PLATFORM_BILLING_INFO.shortLegalName;
+    const platformGstin = data.platformGstin || PLATFORM_BILLING_INFO.gstin;
+    const platformStateLabel = `${data.platformStateName || PLATFORM_BILLING_INFO.stateName} (${data.platformStateCode || PLATFORM_BILLING_INFO.stateCode})`;
 
     // 0. Dynamic Store Logo Bitmap (prints ONLY the actual restaurant's logo)
     if (data.logoBitmap && data.logoBitmap.bytes && data.logoBitmap.bytes.length > 0) {
       builder.printBitmap(data.logoBitmap.widthBytes, data.logoBitmap.heightDots, data.logoBitmap.bytes);
     }
 
+    // 1. Header: Restaurant Name & Address + Billed By / GSTIN Block
+    builder.align('center');
+    builder.bold(true);
+    builder.textLine(
+      isPlatformBilled
+        ? 'TAX INVOICE (u/s 9(5) ECO)'
+        : data.isProforma
+        ? 'BILL / SUMMARY'
+        : hasRestaurantGst
+        ? 'TAX INVOICE'
+        : 'RETAIL BILL'
+    );
+    builder.bold(false);
 
-    // 1. Restaurant Header
     if (data.restaurantName && data.restaurantName.trim().length > 0) {
-      builder.align('center');
       builder.textSize('double-both');
       builder.bold(true);
       builder.textLine(data.restaurantName.trim());
@@ -393,7 +441,30 @@ export class EscPosBuilder {
       builder.textLine(`Ph: ${data.contactPhone.trim()}`);
     }
     if (data.gstNumber && data.gstNumber.trim()) {
-      builder.textLine(`GSTIN: ${data.gstNumber.trim()}`);
+      builder.textLine(`Rest GSTIN: ${data.gstNumber.trim()}`);
+    } else if (isPlatformBilled) {
+      builder.textLine('Rest GSTIN: Unregistered (9(5) Supply)');
+    }
+    if (data.fssaiNumber && data.fssaiNumber.trim()) {
+      builder.textLine(`FSSAI Lic: ${data.fssaiNumber.trim()}`);
+    }
+
+    builder.separator('-');
+    builder.align('left');
+    if (isPlatformBilled) {
+      builder.bold(true);
+      builder.textLine(`Billed By: ${platformLegalName}`);
+      builder.bold(false);
+      builder.textLine(`Platform GSTIN: ${platformGstin}`);
+      builder.textLine(`Place of Supply: ${platformStateLabel}`);
+      if (data.foodInvoiceNumber) {
+        builder.twoColumns('Food Inv No:', data.foodInvoiceNumber);
+      }
+      if (data.platformInvoiceNumber) {
+        builder.twoColumns('Plat Inv No:', data.platformInvoiceNumber);
+      }
+    } else if (data.restaurantName && data.restaurantName.trim()) {
+      builder.twoColumns('Billed By:', data.restaurantName.trim());
     }
 
     builder.separator('=');
@@ -401,7 +472,7 @@ export class EscPosBuilder {
     if (data.isProforma) {
       builder.align('center');
       builder.bold(true);
-      builder.textLine(data.gstNumber ? '*** BILL / TAX INVOICE ***' : '*** CUSTOMER BILL ***');
+      builder.textLine('*** CUSTOMER BILL / SUMMARY ***');
       builder.bold(false);
       builder.separator('-');
     } else if (data.isDuplicate) {
@@ -537,11 +608,12 @@ export class EscPosBuilder {
 
         const itemGstAmt = Number(item?.gstAmount ?? 0);
         const itemGstRate = Number(item?.gstRate ?? 0);
+        const sacSuffix = item?.hsnCode ? `SAC ${item.hsnCode} ` : '';
         if (itemGstAmt > 0 || itemGstRate > 0) {
           const itemCgstRate = Number(item?.cgstRate ?? itemGstRate / 2);
           const itemSgstRate = Number(item?.sgstRate ?? itemGstRate / 2);
           const ratePrefix = unitPrice > 0 ? `@Rs${unitPrice.toFixed(0)} ` : '';
-          builder.textLine(`  ${ratePrefix}GST ${itemGstRate.toFixed(1)}% (C:${itemCgstRate}% S:${itemSgstRate}% Rs${itemGstAmt.toFixed(2)})`);
+          builder.textLine(`  ${ratePrefix}${sacSuffix}GST ${itemGstRate.toFixed(1)}% (C:${itemCgstRate}% S:${itemSgstRate}% Rs${itemGstAmt.toFixed(2)})`);
         }
 
         const instruction = item?.cookingInstruction ?? item?.CookingInstruction ?? item?.instruction ?? item?.notes;
@@ -581,17 +653,25 @@ export class EscPosBuilder {
 
     if (
       (data.deliveryFee && Number(data.deliveryFee) > 0) ||
-      (data.deliveryGstAmount && Number(data.deliveryGstAmount) > 0) ||
-      (data.platformFee && Number(data.platformFee) > 0)
+      (hasRestaurantGst && data.deliveryGstAmount && Number(data.deliveryGstAmount) > 0) ||
+      (data.platformFee && Number(data.platformFee) > 0) ||
+      (data.platformFeeGstAmount && Number(data.platformFeeGstAmount) > 0)
     ) {
       if (data.deliveryFee && Number(data.deliveryFee) > 0) {
         builder.twoColumns('Delivery Fee:', `Rs ${Number(data.deliveryFee).toFixed(2)}`);
       }
-      if (data.deliveryGstAmount && Number(data.deliveryGstAmount) > 0) {
-        builder.twoColumns('Delivery GST:', `Rs ${Number(data.deliveryGstAmount).toFixed(2)}`);
+      if (hasRestaurantGst && data.deliveryGstAmount && Number(data.deliveryGstAmount) > 0) {
+        const delGst = Number(data.deliveryGstAmount);
+        const delCgst = Number((delGst / 2).toFixed(2));
+        const delSgst = Number((delGst - delCgst).toFixed(2));
+        builder.twoColumns('Del. CGST (9%):', `Rs ${delCgst.toFixed(2)}`);
+        builder.twoColumns('Del. SGST (9%):', `Rs ${delSgst.toFixed(2)}`);
       }
       if (data.platformFee && Number(data.platformFee) > 0) {
         builder.twoColumns('Platform Fee:', `Rs ${Number(data.platformFee).toFixed(2)}`);
+      }
+      if (data.platformFeeGstAmount && Number(data.platformFeeGstAmount) > 0) {
+        builder.twoColumns('Platform GST:', `Rs ${Number(data.platformFeeGstAmount).toFixed(2)}`);
       }
       builder.separator('-');
     }
@@ -604,7 +684,7 @@ export class EscPosBuilder {
     builder.textSize('normal');
     if (!hasGst) {
       builder.align('right');
-      builder.textLine('(incl. of all taxes)');
+      builder.textLine('(No GST - Non-GST Bill)');
     }
     builder.bold(false);
 
@@ -638,8 +718,8 @@ export class EscPosBuilder {
 
     builder.separator('-');
 
-    // 7.5 UPI QR Code for instant direct customer payment
-    if (data.upiId && data.upiId.trim().length > 0 && data.showUpiQr !== false) {
+    // 7.5 UPI QR Code for instant direct customer payment (NEVER for Home Delivery / Self Pickup)
+    if (!isQrSuppressed && data.upiId && data.upiId.trim().length > 0 && data.showUpiQr !== false) {
       const cleanUpi = data.upiId.trim();
       builder.feed(1);
       builder.align('center');
@@ -852,15 +932,44 @@ export class EscPosBuilder {
       return left + ' '.repeat(sp) + right;
     };
 
-    const hasGst = Boolean(data.gstNumber && data.gstNumber.trim().length > 0);
+    const isPlatformBilled = isPlatformBilledOrderType({
+      orderType: data.orderType,
+      orderTypeId: data.orderTypeId,
+      isEcoSection95: data.isEcoSection95,
+      billedByPlatform: data.billedByPlatform,
+    });
+    const hasGst = Boolean(
+      (data.gstNumber && data.gstNumber.trim().length > 0) ||
+        isPlatformBilled ||
+        Number(data.cgstAmount || 0) > 0 ||
+        Number(data.sgstAmount || 0) > 0
+    );
 
     let out = '\n';
+    if (isPlatformBilled) {
+      out += 'TAX INVOICE (u/s 9(5) ECO)\n';
+    } else if (hasGst) {
+      out += 'TAX INVOICE\n';
+    } else {
+      out += 'RETAIL BILL\n';
+    }
     if (data.restaurantName && data.restaurantName.trim().length > 0) {
       out += `${data.restaurantName.trim()}\n`;
     }
     if (data.address) out += `${data.address}\n`;
     if (data.contactPhone) out += `Ph: ${data.contactPhone}\n`;
-    if (hasGst) out += `GSTIN: ${data.gstNumber!.trim()}\n`;
+    if (data.gstNumber && data.gstNumber.trim()) {
+      out += `Rest GSTIN: ${data.gstNumber.trim()}\n`;
+    }
+    if (data.fssaiNumber && data.fssaiNumber.trim()) {
+      out += `FSSAI Lic: ${data.fssaiNumber.trim()}\n`;
+    }
+    if (isPlatformBilled) {
+      out += `Billed By: ${data.platformLegalName || PLATFORM_BILLING_INFO.shortLegalName}\n`;
+      out += `Platform GSTIN: ${data.platformGstin || PLATFORM_BILLING_INFO.gstin}\n`;
+      if (data.foodInvoiceNumber) out += `Food Inv: ${data.foodInvoiceNumber}\n`;
+      if (data.platformInvoiceNumber) out += `Plat Inv: ${data.platformInvoiceNumber}\n`;
+    }
     out += `${sep}\n`;
     const tokenDisplay = data.pickupToken || data.orderNumber || data.orderId;
     const formattedToken = String(tokenDisplay).startsWith('#') ? String(tokenDisplay) : `#${tokenDisplay}`;
@@ -939,16 +1048,23 @@ export class EscPosBuilder {
     if (data.deliveryFee && Number(data.deliveryFee) > 0) {
       out += padRow('Delivery Fee:', `Rs ${Number(data.deliveryFee).toFixed(2)}`) + '\n';
     }
-    if (data.deliveryGstAmount && Number(data.deliveryGstAmount) > 0) {
-      out += padRow('Delivery GST:', `Rs ${Number(data.deliveryGstAmount).toFixed(2)}`) + '\n';
+    if (hasGst && data.deliveryGstAmount && Number(data.deliveryGstAmount) > 0) {
+      const delGstPlain = Number(data.deliveryGstAmount);
+      const delCgstPlain = Number((delGstPlain / 2).toFixed(2));
+      const delSgstPlain = Number((delGstPlain - delCgstPlain).toFixed(2));
+      out += padRow('Del. CGST (9%):', `Rs ${delCgstPlain.toFixed(2)}`) + '\n';
+      out += padRow('Del. SGST (9%):', `Rs ${delSgstPlain.toFixed(2)}`) + '\n';
     }
     if (data.platformFee && Number(data.platformFee) > 0) {
       out += padRow('Platform Fee:', `Rs ${Number(data.platformFee).toFixed(2)}`) + '\n';
     }
+    if (data.platformFeeGstAmount && Number(data.platformFeeGstAmount) > 0) {
+      out += padRow('Platform GST:', `Rs ${Number(data.platformFeeGstAmount).toFixed(2)}`) + '\n';
+    }
 
     out += padRow('GRAND TOTAL:', `Rs ${data.grandTotal.toFixed(2)}`) + '\n';
     if (!hasGst) {
-      out += padRow('', '(incl. of all taxes)') + '\n';
+      out += padRow('', '(No GST - Non-GST Bill)') + '\n';
     }
     out += `${sep}\n`;
     out += padRow('Total Items:', `${totalQty} Qty`) + '\n';

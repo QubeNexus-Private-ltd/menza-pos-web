@@ -62,6 +62,15 @@ export interface ResolvedMapAddress {
   address: string;
   city: string;
   state: string;
+  pincode?: string;
+}
+
+export interface PlaceSuggestion {
+  placeId: string;
+  displayName: string;
+  shortLabel: string;
+  latitude: number;
+  longitude: number;
 }
 
 /**
@@ -81,6 +90,7 @@ export function parseNominatimReverseResponse(data: any): ResolvedMapAddress | n
     addr.city || addr.town || addr.village || addr.municipality || addr.state_district || addr.county || ''
   ).trim();
   const state = String(addr.state || '').trim();
+  const pincode = String(addr.postcode || '').replace(/\D/g, '').slice(0, 6);
 
   const fallbackAddress = rawDisplay
     ? rawDisplay
@@ -92,7 +102,7 @@ export function parseNominatimReverseResponse(data: any): ResolvedMapAddress | n
     : '';
 
   const address = conciseAddress || fallbackAddress;
-  const displayName = rawDisplay || [address, city, state].filter(Boolean).join(', ');
+  const displayName = rawDisplay || [address, city, state, pincode].filter(Boolean).join(', ');
   if (!displayName && !address) return null;
 
   return {
@@ -100,5 +110,55 @@ export function parseNominatimReverseResponse(data: any): ResolvedMapAddress | n
     address,
     city,
     state,
+    pincode,
   };
+}
+
+/**
+ * Free OpenStreetMap Nominatim place search (India-biased) used when Google Places API key is absent.
+ */
+export async function searchOsmPlaces(
+  query: string,
+  signal?: AbortSignal,
+  userAgent?: string
+): Promise<PlaceSuggestion[]> {
+  const trimmed = (query || '').trim();
+  if (trimmed.length < 2) return [];
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (userAgent) {
+    headers['User-Agent'] = userAgent;
+  }
+
+  const res = await fetch(
+    `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=in&q=${encodeURIComponent(
+      trimmed
+    )}`,
+    { headers, signal }
+  );
+  if (!res.ok) return [];
+  const items = await res.json();
+  if (!Array.isArray(items)) return [];
+
+  return items
+    .map((item: any) => {
+      const lat = Number(item?.lat);
+      const lng = Number(item?.lon);
+      if (!isValidCoordinates(lat, lng)) return null;
+      const displayName = String(item?.display_name || '').trim();
+      const shortLabel = displayName
+        .split(',')
+        .slice(0, 3)
+        .map((p: string) => p.trim())
+        .filter(Boolean)
+        .join(', ');
+      return {
+        placeId: String(item?.place_id || `${lat}_${lng}`),
+        displayName,
+        shortLabel: shortLabel || displayName,
+        latitude: Number(lat.toFixed(6)),
+        longitude: Number(lng.toFixed(6)),
+      };
+    })
+    .filter(Boolean) as PlaceSuggestion[];
 }

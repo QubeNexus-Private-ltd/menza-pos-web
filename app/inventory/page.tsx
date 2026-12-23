@@ -68,9 +68,11 @@ import {
   RecipeIngredientItem,
   StockMovementItem,
   StockLedgerStats,
+  StockForecastResponse,
+  DishMarginAlert,
 } from '@/services/inventoryService';
 
-type TabType = 'scanner' | 'ingredients' | 'recipes' | 'movements' | 'waste' | 'history';
+type TabType = 'scanner' | 'ingredients' | 'recipes' | 'intelligence' | 'movements' | 'waste' | 'history';
 
 interface SampleInvoicePreset {
   id: string;
@@ -139,6 +141,35 @@ const normalizeUnitName = (u?: string): string => {
   return clean;
 };
 
+const convertRecipeQtyToIngredientUnit = (
+  qty: number,
+  recipeUnit?: string,
+  ingredientUnit?: string
+): number => {
+  const r = normalizeUnitName(recipeUnit).toLowerCase();
+  const i = normalizeUnitName(ingredientUnit || recipeUnit).toLowerCase();
+  if (!qty || r === i) return qty;
+  if (r === 'g' && i === 'kg') return qty / 1000;
+  if (r === 'kg' && i === 'g') return qty * 1000;
+  if (r === 'ml' && i === 'l') return qty / 1000;
+  if (r === 'l' && i === 'ml') return qty * 1000;
+  if (r === 'pcs' && i === 'dozen') return qty / 12;
+  if (r === 'dozen' && i === 'pcs') return qty * 12;
+  return qty;
+};
+
+const computeRecipeLineCost = (
+  qty: number,
+  recipeUnit: string | undefined,
+  ingredientUnit: string | undefined,
+  costPerIngredientUnit: number,
+  wastageBufferPercent: number
+): number => {
+  const convertedQty = convertRecipeQtyToIngredientUnit(qty, recipeUnit, ingredientUnit);
+  const effectiveQty = convertedQty * (1 + Math.max(0, wastageBufferPercent) / 100);
+  return Math.round(effectiveQty * costPerIngredientUnit * 100) / 100;
+};
+
 export default function InventoryPage() {
   const { user, activeRestaurant, restaurants } = useAuthStore();
   const restId = activeRestaurant?.restaurantId || (restaurants.length > 0 ? restaurants[0].restaurantId : 0);
@@ -161,6 +192,7 @@ export default function InventoryPage() {
       tabParam === 'scanner' ||
       tabParam === 'ingredients' ||
       tabParam === 'recipes' ||
+      tabParam === 'intelligence' ||
       tabParam === 'movements' ||
       tabParam === 'waste' ||
       tabParam === 'history'
@@ -181,6 +213,7 @@ export default function InventoryPage() {
   const [invoiceNumber, setInvoiceNumber] = useState<string>('');
   const [invoiceDate, setInvoiceDate] = useState<string>('');
   const [confirmSuccess, setConfirmSuccess] = useState<string | null>(null);
+  const [confirmMarginAlerts, setConfirmMarginAlerts] = useState<DishMarginAlert[]>([]);
   const [previewImageZoom, setPreviewImageZoom] = useState<boolean>(false);
 
   // Ingredients States
@@ -201,6 +234,7 @@ export default function InventoryPage() {
   // Recipes / BOM States
   const [recipes, setRecipes] = useState<MenuItemRecipe[]>([]);
   const [recipeSearchTerm, setRecipeSearchTerm] = useState<string>('');
+  const [recipeStatusFilter, setRecipeStatusFilter] = useState<'all' | 'configured' | 'unconfigured' | 'lowMargin'>('all');
   const [recipePage, setRecipePage] = useState<number>(1);
   const [recipePageSize, setRecipePageSize] = useState<number>(12);
   const [recipeTotalCount, setRecipeTotalCount] = useState<number>(0);
@@ -211,6 +245,14 @@ export default function InventoryPage() {
   const [recipeDraftIngredients, setRecipeDraftIngredients] = useState<RecipeIngredientItem[]>([]);
   const [simulatingDishId, setSimulatingDishId] = useState<number | null>(null);
   const [recipeActionFeedback, setRecipeActionFeedback] = useState<string | null>(null);
+  const [suggestingBom, setSuggestingBom] = useState<boolean>(false);
+  const [bomSuggestionNote, setBomSuggestionNote] = useState<string | null>(null);
+
+  // Phase 2 AI Intelligence States (Demand Forecast & Margin Watch)
+  const [forecastData, setForecastData] = useState<StockForecastResponse | null>(null);
+  const [forecastLookbackDays, setForecastLookbackDays] = useState<number>(14);
+  const [forecastLoading, setForecastLoading] = useState<boolean>(false);
+  const [lowMarginAlerts, setLowMarginAlerts] = useState<DishMarginAlert[]>([]);
 
   // Movements Ledger States
   const [movementLogs, setMovementLogs] = useState<StockMovementItem[]>([]);
@@ -434,6 +476,27 @@ export default function InventoryPage() {
     }
   }, [restId, recipePage, recipePageSize, recipeSearchTerm]);
 
+  const loadIntelligence = useCallback(
+    async (lookback?: number) => {
+      if (restId <= 0) return;
+      const days = typeof lookback === 'number' ? lookback : forecastLookbackDays;
+      try {
+        setForecastLoading(true);
+        const [forecastRes, marginRes] = await Promise.all([
+          WebInventoryService.getDemandForecast(restId, days),
+          WebInventoryService.getLowMarginAlerts(restId, 55),
+        ]);
+        setForecastData(forecastRes);
+        setLowMarginAlerts(marginRes || []);
+      } catch (err) {
+        console.error('Failed to load AI inventory intelligence:', err);
+      } finally {
+        setForecastLoading(false);
+      }
+    },
+    [restId, forecastLookbackDays]
+  );
+
   // Load initial reference datasets
   useEffect(() => {
     if (restId > 0 && isInventoryAllowed) {
@@ -441,8 +504,15 @@ export default function InventoryPage() {
       loadHistory(1);
       loadWasteLogs(1);
       loadRecipes(1);
+      loadIntelligence(14);
     }
-  }, [restId, isInventoryAllowed, loadIngredients, loadHistory, loadWasteLogs, loadRecipes]);
+  }, [restId, isInventoryAllowed, loadIngredients, loadHistory, loadWasteLogs, loadRecipes, loadIntelligence]);
+
+  useEffect(() => {
+    if (restId > 0 && isInventoryAllowed && activeTab === 'intelligence') {
+      loadIntelligence(forecastLookbackDays);
+    }
+  }, [restId, isInventoryAllowed, activeTab, forecastLookbackDays, loadIntelligence]);
 
   // Debounced module loaders on page, size or search change
   useEffect(() => {
@@ -625,10 +695,12 @@ export default function InventoryPage() {
 
       const res = await WebInventoryService.confirmInvoice(restId, payload);
       setConfirmSuccess(res.message || 'Invoice confirmed and raw materials stock updated!');
+      setConfirmMarginAlerts(res.marginAlerts || []);
       setScannedBill(null);
       await loadIngredients();
       await loadHistory();
       await loadMovements();
+      await loadIntelligence();
     } catch (err: any) {
       alert(err.response?.data?.message || 'Failed to confirm invoice.');
     } finally {
@@ -692,28 +764,90 @@ export default function InventoryPage() {
     setSelectedRecipeDish(dish);
     setRecipeDraftIngredients(
       dish.ingredients
-        ? dish.ingredients.map((i) => ({
-            ...i,
-            unitName: normalizeUnitName(i.unitName),
-          }))
+        ? dish.ingredients.map((i) => {
+            const matchedIng = ingredients.find((ing) => ing.id === i.ingredientId);
+            const ingUnit = normalizeUnitName(i.ingredientUnit || matchedIng?.unitName || i.unitName);
+            const recipeUnit = normalizeUnitName(i.unitName);
+            const costPerUnit = i.costPerUnit || matchedIng?.lastPurchaseCostPerUnit || 0;
+            const wastage = Number(i.wastageBufferPercent) || 0;
+            return {
+              ...i,
+              unitName: recipeUnit,
+              ingredientUnit: ingUnit,
+              costPerUnit,
+              lineCost: computeRecipeLineCost(Number(i.quantityRequired) || 0, recipeUnit, ingUnit, costPerUnit, wastage),
+            };
+          })
         : []
     );
     setRecipeActionFeedback(null);
+    setBomSuggestionNote(null);
     setShowRecipeModal(true);
+  };
+
+  const handleAiSuggestRecipe = async (targetDish?: MenuItemRecipe) => {
+    const dish = targetDish || selectedRecipeDish;
+    if (!dish || restId <= 0) return;
+
+    if (targetDish) {
+      setSelectedRecipeDish(targetDish);
+      setRecipeDraftIngredients([]);
+      setShowRecipeModal(true);
+    }
+
+    setSuggestingBom(true);
+    setBomSuggestionNote(null);
+    setRecipeActionFeedback(null);
+    try {
+      const res = await WebInventoryService.suggestRecipeBom(restId, dish.menuItemId);
+      if (res.ingredients && res.ingredients.length > 0) {
+        setRecipeDraftIngredients(
+          res.ingredients.map((item) => {
+            const matchedIng = ingredients.find((ing) => ing.id === item.ingredientId);
+            const ingUnit = normalizeUnitName(matchedIng?.unitName || item.unitName);
+            const recipeUnit = normalizeUnitName(item.unitName);
+            const costPerUnit = item.costPerUnit || matchedIng?.lastPurchaseCostPerUnit || 0;
+            const wastage = Number(item.wastageBufferPercent) || 0;
+            return {
+              ingredientId: item.ingredientId,
+              ingredientName: item.ingredientName,
+              quantityRequired: item.quantityRequired,
+              unitName: recipeUnit,
+              ingredientUnit: ingUnit,
+              costPerUnit,
+              lineCost: computeRecipeLineCost(item.quantityRequired, recipeUnit, ingUnit, costPerUnit, wastage),
+              wastageBufferPercent: wastage,
+              notes: item.notes,
+            };
+          })
+        );
+      }
+      setBomSuggestionNote(
+        `${res.isAiFallback ? 'Starter Heuristic: ' : 'AI Suggested: '}${res.reasoningSummary}`
+      );
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to generate AI recipe suggestion.');
+    } finally {
+      setSuggestingBom(false);
+    }
   };
 
   const handleAddIngredientRow = () => {
     const firstIng = ingredients.length > 0 ? ingredients[0] : null;
-    const initUnit = normalizeUnitName(firstIng?.unitName || 'Kg');
+    const ingUnit = normalizeUnitName(firstIng?.unitName || 'Kg');
+    const costPerUnit = firstIng ? firstIng.lastPurchaseCostPerUnit : 0;
+    const defaultQty = ingUnit === 'Kg' ? 100 : ingUnit === 'L' ? 100 : 1;
+    const defaultUnit = ingUnit === 'Kg' ? 'g' : ingUnit === 'L' ? 'ml' : ingUnit;
     setRecipeDraftIngredients([
       ...recipeDraftIngredients,
       {
         ingredientId: firstIng ? firstIng.id : 0,
         ingredientName: firstIng ? firstIng.ingredientName : '',
-        quantityRequired: 0.1,
-        unitName: initUnit,
-        costPerUnit: firstIng ? firstIng.lastPurchaseCostPerUnit : 0,
-        lineCost: 0,
+        quantityRequired: defaultQty,
+        unitName: defaultUnit,
+        ingredientUnit: ingUnit,
+        costPerUnit,
+        lineCost: computeRecipeLineCost(defaultQty, defaultUnit, ingUnit, costPerUnit, 0),
         wastageBufferPercent: 0,
       },
     ]);
@@ -724,11 +858,13 @@ export default function InventoryPage() {
     if (field === 'ingredientId') {
       const ingId = Number(value);
       const ing = ingredients.find((i) => i.id === ingId);
+      const ingUnit = normalizeUnitName(ing ? ing.unitName : 'Kg');
       updated[index] = {
         ...updated[index],
         ingredientId: ingId,
         ingredientName: ing ? ing.ingredientName : '',
-        unitName: normalizeUnitName(ing ? ing.unitName : 'Kg'),
+        unitName: ingUnit === 'Kg' ? 'g' : ingUnit === 'L' ? 'ml' : ingUnit,
+        ingredientUnit: ingUnit,
         costPerUnit: ing ? ing.lastPurchaseCostPerUnit : 0,
       };
     } else if (field === 'unitName') {
@@ -737,11 +873,14 @@ export default function InventoryPage() {
       updated[index] = { ...updated[index], [field]: value };
     }
 
-    // Recalculate line cost preview
+    // Recalculate unit-converted line cost preview
+    const matchedIng = ingredients.find((i) => i.id === updated[index].ingredientId);
+    const ingUnit = normalizeUnitName(updated[index].ingredientUnit || matchedIng?.unitName || updated[index].unitName);
     const qty = Number(updated[index].quantityRequired) || 0;
     const cost = Number(updated[index].costPerUnit) || 0;
     const buffer = Number(updated[index].wastageBufferPercent) || 0;
-    updated[index].lineCost = Math.round(qty * (1 + buffer / 100) * cost * 100) / 100;
+    updated[index].ingredientUnit = ingUnit;
+    updated[index].lineCost = computeRecipeLineCost(qty, updated[index].unitName, ingUnit, cost, buffer);
 
     setRecipeDraftIngredients(updated);
   };
@@ -869,13 +1008,16 @@ export default function InventoryPage() {
   }, [historyInvoices, historySearchTerm]);
 
   const draftRecipeTotalCost = useMemo(() => {
-    return recipeDraftIngredients.reduce((acc, curr) => {
+    const total = recipeDraftIngredients.reduce((acc, curr) => {
+      const matchedIng = ingredients.find((i) => i.id === curr.ingredientId);
+      const ingUnit = normalizeUnitName(curr.ingredientUnit || matchedIng?.unitName || curr.unitName);
       const qty = Number(curr.quantityRequired) || 0;
-      const cost = Number(curr.costPerUnit) || 0;
+      const cost = Number(curr.costPerUnit) || matchedIng?.lastPurchaseCostPerUnit || 0;
       const buffer = Number(curr.wastageBufferPercent) || 0;
-      return acc + qty * (1 + buffer / 100) * cost;
+      return acc + computeRecipeLineCost(qty, curr.unitName, ingUnit, cost, buffer);
     }, 0);
-  }, [recipeDraftIngredients]);
+    return Math.round(total * 100) / 100;
+  }, [recipeDraftIngredients, ingredients]);
 
   const draftGrossMargin = useMemo(() => {
     if (!selectedRecipeDish || selectedRecipeDish.price <= 0) return 0;
@@ -1230,6 +1372,27 @@ export default function InventoryPage() {
               </button>
 
               <button
+                onClick={() => setActiveTab('intelligence')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                  activeTab === 'intelligence'
+                    ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                    : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
+                }`}
+              >
+                <Sparkles className={`w-4 h-4 ${activeTab === 'intelligence' ? 'text-white' : 'text-violet-600'}`} />
+                AI Forecast & Margins
+                {forecastData && (forecastData.outOfStockCount + forecastData.criticalCount) > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 text-[10px] rounded-full font-bold ${
+                      activeTab === 'intelligence' ? 'bg-white text-[#E87916]' : 'bg-[#DC2626] text-white'
+                    }`}
+                  >
+                    {forecastData.outOfStockCount + forecastData.criticalCount}
+                  </span>
+                )}
+              </button>
+
+              <button
                 onClick={() => setActiveTab('movements')}
                 className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   activeTab === 'movements'
@@ -1271,17 +1434,49 @@ export default function InventoryPage() {
           {activeTab === 'scanner' && (
             <div className="space-y-6">
               {confirmSuccess && (
-                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-between shadow-sm">
-                  <div className="flex items-center gap-3">
-                    <CheckCircle2 className="w-5 h-5 flex-shrink-0 text-emerald-500" />
-                    <p className="text-sm font-semibold">{confirmSuccess}</p>
+                <div className="space-y-3">
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-between shadow-sm">
+                    <div className="flex items-center gap-3">
+                      <CheckCircle2 className="w-5 h-5 flex-shrink-0 text-emerald-500" />
+                      <p className="text-sm font-semibold">{confirmSuccess}</p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setConfirmSuccess(null);
+                        setConfirmMarginAlerts([]);
+                      }}
+                      className="text-xs font-bold uppercase tracking-wider hover:underline"
+                    >
+                      Dismiss
+                    </button>
                   </div>
-                  <button
-                    onClick={() => setConfirmSuccess(null)}
-                    className="text-xs font-bold uppercase tracking-wider hover:underline"
-                  >
-                    Dismiss
-                  </button>
+
+                  {confirmMarginAlerts.length > 0 && (
+                    <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/70 space-y-2">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-amber-800 dark:text-amber-300">
+                        <TrendingDown className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        Margin Erosion Alerts Triggered by This Bill ({confirmMarginAlerts.length})
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        {confirmMarginAlerts.map((alert) => (
+                          <div
+                            key={alert.menuItemId}
+                            className="p-3 rounded-xl bg-white/80 dark:bg-neutral-900/60 border border-amber-200 dark:border-amber-800/60 text-xs flex items-center justify-between gap-2"
+                          >
+                            <div>
+                              <p className="font-bold text-neutral-900 dark:text-white">{alert.menuItemName}</p>
+                              <p className="text-[11px] text-neutral-500">
+                                {alert.triggerIngredientName} (+{alert.costIncreasePercent}%) · Cost ₹{alert.previousRecipeCost} → ₹{alert.newRecipeCost}
+                              </p>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-rose-500/10 text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                              Margin {alert.previousMarginPercent}% → {alert.newMarginPercent}%
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1388,9 +1583,23 @@ export default function InventoryPage() {
                       <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
                         Scanned Bill Document
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        {Math.round(scannedBill.confidenceScore * 100)}% Confidence
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                          scannedBill.isFallback
+                            ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                            : scannedBill.confidenceScore < 0.7
+                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                              : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {scannedBill.isFallback || scannedBill.confidenceScore < 0.7 ? (
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                        ) : (
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                        )}
+                        {scannedBill.isFallback
+                          ? 'Fallback Draft'
+                          : `${Math.round(scannedBill.confidenceScore * 100)}% Confidence`}
                       </span>
                     </div>
 
@@ -1496,6 +1705,50 @@ export default function InventoryPage() {
                       </div>
                     </div>
 
+                    {/* AI Guardrails & Alerts */}
+                    {(scannedBill.isFallback ||
+                      scannedBill.isDuplicateWarning ||
+                      (scannedBill.warnings && scannedBill.warnings.length > 0)) && (
+                      <div className="space-y-2">
+                        {scannedBill.isFallback && (
+                          <div className="flex items-start gap-2.5 rounded-2xl border border-rose-300 dark:border-rose-700/70 bg-rose-50 dark:bg-rose-950/30 p-3 text-xs text-rose-800 dark:text-rose-200">
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                            <div>
+                              <p className="font-bold">Sample Draft Loaded — AI OCR Unavailable</p>
+                              <p className="text-[11px] opacity-90">
+                                {scannedBill.fallbackReason ||
+                                  'AI extraction fell back to draft data. Verify vendor, quantities, and rates before approving.'}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                        {scannedBill.isDuplicateWarning && (
+                          <div className="flex items-start gap-2.5 rounded-2xl border border-orange-300 dark:border-orange-700/70 bg-orange-50 dark:bg-orange-950/30 p-3 text-xs text-orange-800 dark:text-orange-200">
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-orange-600 dark:text-orange-400" />
+                            <p className="font-bold">
+                              Duplicate Bill Detected — Verify before confirming to avoid double stock entry.
+                            </p>
+                          </div>
+                        )}
+                        {scannedBill.warnings &&
+                          scannedBill.warnings.filter((w) => w !== scannedBill.fallbackReason).length > 0 && (
+                            <div className="rounded-2xl border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-200 space-y-1">
+                              <div className="flex items-center gap-1.5 font-bold">
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                                Validation Alerts ({scannedBill.warnings.filter((w) => w !== scannedBill.fallbackReason).length})
+                              </div>
+                              <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
+                                {scannedBill.warnings
+                                  .filter((w) => w !== scannedBill.fallbackReason)
+                                  .map((warning, wIdx) => (
+                                    <li key={wIdx}>{warning}</li>
+                                  ))}
+                              </ul>
+                            </div>
+                          )}
+                      </div>
+                    )}
+
                     {/* Items Table */}
                     <div className="overflow-x-auto rounded-2xl border border-neutral-200 dark:border-neutral-700">
                       <table className="w-full text-left text-xs">
@@ -1574,6 +1827,11 @@ export default function InventoryPage() {
                                     <span className="text-neutral-500 font-semibold">{item.unitName}</span>
                                   )}
                                 </div>
+                                {item.unitConversionNote && (
+                                  <p className="mt-1 text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                                    {item.unitConversionNote}
+                                  </p>
+                                )}
                               </td>
                               <td className="p-3">
                                 <input
@@ -1847,182 +2105,319 @@ export default function InventoryPage() {
           )}
 
           {/* TAB 3: DISH RECIPES & BOM */}
-          {activeTab === 'recipes' && (
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-3" />
-                  <input
-                    type="text"
-                    value={recipeSearchTerm}
-                    onChange={(e) => {
-                      setRecipeSearchTerm(e.target.value);
-                      setRecipePage(1);
-                    }}
-                    placeholder="Search by dish name, category, or raw ingredient..."
-                    className="w-full pl-9 pr-9 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-xs sm:text-sm text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  />
-                  {recipeSearchTerm && (
-                    <button
-                      onClick={() => {
-                        setRecipeSearchTerm('');
-                        setRecipePage(1);
-                      }}
-                      className="absolute right-2.5 top-2.5 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200"
-                      title="Clear search"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
+          {activeTab === 'recipes' && (() => {
+            const totalDishesCount = recipeTotalCount > 0 ? recipeTotalCount : recipes.length;
+            const configuredTotal = recipeConfiguredCount > 0 ? recipeConfiguredCount : recipes.filter((r) => r.ingredientsCount > 0).length;
+            const coveragePercent = totalDishesCount > 0 ? Math.min(100, Math.round((configuredTotal / totalDishesCount) * 100)) : 0;
 
-                <div className="flex items-center gap-3">
-                  <select
-                    value={recipePageSize}
-                    onChange={(e) => {
-                      setRecipePageSize(Number(e.target.value));
-                      setRecipePage(1);
-                    }}
-                    className="px-2.5 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-xs font-semibold text-neutral-700 dark:text-neutral-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                    title="Dishes per page"
-                  >
-                    <option value={9}>9 / page</option>
-                    <option value={12}>12 / page</option>
-                    <option value={24}>24 / page</option>
-                    <option value={0}>All</option>
-                  </select>
+            const displayedRecipes = pagedRecipes.filter((dish) => {
+              if (recipeStatusFilter === 'configured') return dish.ingredientsCount > 0;
+              if (recipeStatusFilter === 'unconfigured') return dish.ingredientsCount === 0;
+              if (recipeStatusFilter === 'lowMargin') return dish.ingredientsCount > 0 && dish.grossProfitMarginPercent < 55;
+              return true;
+            });
 
-                  <div className="text-xs font-semibold text-neutral-500">
-                    {recipeConfiguredCount > 0 ? recipeConfiguredCount : recipes.filter((r) => r.ingredientsCount > 0).length} of {recipeTotalCount > 0 ? recipeTotalCount : recipes.length} dishes linked with recipes
-                  </div>
-                </div>
-              </div>
-
-              {/* Recipe Cards Grid */}
-              {recipesLoading ? (
-                <DirectoryGridSkeleton count={6} />
-              ) : recipes.length === 0 ? (
-                <div className="p-8 text-center rounded-3xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-500 font-medium">
-                  {recipeSearchTerm ? `No recipes match "${recipeSearchTerm}".` : 'No menu dishes found.'}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {pagedRecipes.map((dish) => {
-                  const isConfigured = dish.ingredientsCount > 0;
-                  return (
-                    <div
-                      key={dish.menuItemId}
-                      className="p-5 rounded-3xl bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 shadow-sm flex flex-col justify-between space-y-4 hover:border-amber-400 transition-all"
-                    >
+            return (
+              <div className="space-y-5">
+                {/* Studio Coverage & Filter Strip */}
+                <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] shadow-xs space-y-4">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <div className="p-2.5 rounded-2xl bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#E87916] shrink-0">
+                        <ChefHat className="w-5 h-5" />
+                      </div>
                       <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="font-extrabold text-base text-neutral-900 dark:text-white">
-                            {dish.menuItemName}
-                          </h3>
-                          <span className="font-black text-neutral-900 dark:text-white text-base">
-                            ₹{dish.price}
+                        <h2 className="text-base sm:text-lg font-extrabold text-[#172033] dark:text-[#F8FAFC]">
+                          Dish Recipes & Bill of Materials
+                        </h2>
+                        <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                          Link portion weights and wastage buffers for real-time food costing & automatic KOT stock depletion.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-[260px]">
+                      <div className="flex-1 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className="text-[#64748B] dark:text-[#94A3B8]">BOM Menu Coverage</span>
+                          <span className="text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                            {configuredTotal} / {totalDishesCount} ({coveragePercent}%)
                           </span>
                         </div>
-
-                        <div className="mt-2">
-                          {isConfigured ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                              <Check className="w-3.5 h-3.5" />
-                              {dish.ingredientsCount} Raw Ingredients Linked
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-neutral-100 dark:bg-neutral-700 text-neutral-500">
-                              No Recipe Configured
-                            </span>
-                          )}
+                        <div className="h-2 rounded-full bg-[#F2EFEA] dark:bg-[#11151B] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#FF7E0F] to-[#087A50] transition-all duration-500"
+                            style={{ width: `${coveragePercent}%` }}
+                          />
                         </div>
+                      </div>
+                    </div>
+                  </div>
 
-                        {/* Cost & Profit Margin Analysis */}
-                        <div className="mt-4 pt-3 border-t border-neutral-100 dark:border-neutral-700/50 grid grid-cols-2 gap-2 text-xs">
-                          <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
-                              Food Cost / Plate
-                            </span>
-                            <span className="font-black text-neutral-900 dark:text-white text-base">
-                              {isConfigured ? `₹${dish.totalRecipeCost.toFixed(2)}` : '—'}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
-                              Gross Margin %
-                            </span>
-                            {isConfigured ? (
-                              <span
-                                className={`font-black text-base ${
-                                  dish.grossProfitMarginPercent >= 65
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : dish.grossProfitMarginPercent >= 45
-                                    ? 'text-amber-600 dark:text-amber-400'
-                                    : 'text-rose-600 dark:text-rose-400'
-                                }`}
-                              >
-                                {dish.grossProfitMarginPercent}%
-                              </span>
-                            ) : (
-                              <span className="text-neutral-400">—</span>
-                            )}
-                          </div>
-                        </div>
+                  {/* Search + Status Pills + Page Size */}
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-3 border-t border-[#F0EDE8] dark:border-[#26323E]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'all', label: 'All Dishes' },
+                          { id: 'configured', label: 'Linked BOM' },
+                          { id: 'unconfigured', label: 'Needs BOM' },
+                          { id: 'lowMargin', label: 'Margin < 55%' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setRecipeStatusFilter(tab.id)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                            recipeStatusFilter === tab.id
+                              ? 'bg-[#172033] text-white dark:bg-[#F8FAFC] dark:text-[#172033] shadow-2xs'
+                              : 'bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] dark:text-[#94A3B8] hover:text-[#172033] dark:hover:text-white border border-[#E8E5DF] dark:border-[#26323E]'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
 
-                        {/* Ingredients preview chips */}
-                        {isConfigured && dish.ingredients && dish.ingredients.length > 0 && (
-                          <div className="mt-3 text-xs space-y-1">
-                            <span className="font-bold text-neutral-400 uppercase tracking-wider text-[10px]">
-                              BOM Components:
-                            </span>
-                            <div className="flex flex-wrap gap-1">
-                              {dish.ingredients.slice(0, 3).map((ing, i) => (
-                                <span
-                                  key={i}
-                                  className="px-2 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-700/60 text-neutral-700 dark:text-neutral-300 text-[11px] font-medium"
-                                >
-                                  {ing.ingredientName}: {ing.quantityRequired} {normalizeUnitName(ing.unitName)}
-                                </span>
-                              ))}
-                              {dish.ingredients.length > 3 && (
-                                <span className="px-1 text-neutral-400 text-[11px] self-center">
-                                  +{dish.ingredients.length - 3} more
-                                </span>
-                              )}
-                            </div>
-                          </div>
+                    <div className="flex items-center gap-2 flex-1 md:max-w-md justify-end">
+                      <div className="relative flex-1">
+                        <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-2.5" />
+                        <input
+                          type="text"
+                          value={recipeSearchTerm}
+                          onChange={(e) => {
+                            setRecipeSearchTerm(e.target.value);
+                            setRecipePage(1);
+                          }}
+                          placeholder="Search dish, category, or ingredient..."
+                          className="w-full pl-9 pr-8 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-xs text-[#172033] dark:text-[#F8FAFC] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#E87916]"
+                        />
+                        {recipeSearchTerm && (
+                          <button
+                            onClick={() => {
+                              setRecipeSearchTerm('');
+                              setRecipePage(1);
+                            }}
+                            className="absolute right-2.5 top-2 text-[#94A3B8] hover:text-[#172033] dark:hover:text-white"
+                            title="Clear search"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
                         )}
                       </div>
 
-                      {/* Actions */}
-                      <div className="pt-3 border-t border-neutral-100 dark:border-neutral-700/50 flex items-center justify-between gap-2">
-                        <button
-                          onClick={() => openRecipeConfig(dish)}
-                          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-neutral-100 dark:bg-neutral-700 hover:bg-neutral-200 dark:hover:bg-neutral-600 text-neutral-800 dark:text-white transition-all"
-                        >
-                          <Sliders className="w-3.5 h-3.5" />
-                          {isConfigured ? 'Edit Recipe' : 'Configure Recipe'}
-                        </button>
-
-                        <button
-                          onClick={() => handleSimulateCook(dish)}
-                          disabled={!isConfigured || simulatingDishId === dish.menuItemId}
-                          title="Simulate cooking 1 plate to immediately deduct constituent raw materials"
-                          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/20 transition-all disabled:opacity-40"
-                        >
-                          {simulatingDishId === dish.menuItemId ? (
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Flame className="w-3.5 h-3.5 text-amber-500" />
-                          )}
-                          Simulate Cook
-                        </button>
-                      </div>
+                      <select
+                        value={recipePageSize}
+                        onChange={(e) => {
+                          setRecipePageSize(Number(e.target.value));
+                          setRecipePage(1);
+                        }}
+                        className="px-2.5 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] text-xs font-bold text-[#172033] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#E87916]"
+                        title="Dishes per page"
+                      >
+                        <option value={9}>9 / page</option>
+                        <option value={12}>12 / page</option>
+                        <option value={24}>24 / page</option>
+                        <option value={0}>All</option>
+                      </select>
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                  </div>
+                </div>
+
+                {/* Recipe Cards Grid */}
+                {recipesLoading ? (
+                  <DirectoryGridSkeleton count={6} />
+                ) : displayedRecipes.length === 0 ? (
+                  <div className="p-10 text-center rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#64748B] font-medium space-y-2">
+                    <ChefHat className="w-8 h-8 mx-auto text-[#94A3B8]" />
+                    <p className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
+                      {recipeSearchTerm
+                        ? `No recipes match "${recipeSearchTerm}".`
+                        : recipeStatusFilter !== 'all'
+                        ? 'No dishes on this page match the selected filter.'
+                        : 'No menu dishes found.'}
+                    </p>
+                    {recipeStatusFilter !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setRecipeStatusFilter('all')}
+                        className="text-xs font-bold text-[#E87916] hover:underline"
+                      >
+                        Show all dishes
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {displayedRecipes.map((dish) => {
+                      const isConfigured = dish.ingredientsCount > 0;
+                      const margin = dish.grossProfitMarginPercent || 0;
+                      const foodCostShare = dish.price > 0 ? Math.min(100, Math.round((dish.totalRecipeCost / dish.price) * 100)) : 0;
+                      const marginTone =
+                        margin >= 65
+                          ? { text: 'text-[#087A50] dark:text-emerald-400', bar: 'bg-[#087A50]', pill: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20' }
+                          : margin >= 45
+                          ? { text: 'text-amber-600 dark:text-amber-400', bar: 'bg-amber-500', pill: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20' }
+                          : { text: 'text-[#DC2626] dark:text-rose-400', bar: 'bg-[#DC2626]', pill: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20' };
+
+                      return (
+                        <div
+                          key={dish.menuItemId}
+                          className={`group rounded-3xl bg-white dark:bg-[#161B22] border transition-all duration-200 flex flex-col justify-between overflow-hidden shadow-2xs hover:shadow-md ${
+                            isConfigured
+                              ? 'border-[#E8E5DF] dark:border-[#26323E] hover:border-[#E87916]/60'
+                              : 'border-dashed border-[#D6D1C8] dark:border-[#303B4A] hover:border-violet-400'
+                          }`}
+                        >
+                          {/* Top Accent & Header */}
+                          <div className="p-5 pb-4 space-y-3.5">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                  {dish.categoryName && (
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] dark:text-[#94A3B8] border border-[#E8E5DF] dark:border-[#26323E]">
+                                      {dish.categoryName}
+                                    </span>
+                                  )}
+                                  {isConfigured ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-[#087A50] dark:text-emerald-400 border border-emerald-500/20">
+                                      <Check className="w-3 h-3" />
+                                      {dish.ingredientsCount} Linked
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                                      Needs BOM
+                                    </span>
+                                  )}
+                                </div>
+                                <h3 className="font-extrabold text-base text-[#172033] dark:text-[#F8FAFC] leading-snug truncate" title={dish.menuItemName}>
+                                  {dish.menuItemName}
+                                </h3>
+                              </div>
+
+                              <div className="text-right shrink-0">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#94A3B8] block">
+                                  Menu Price
+                                </span>
+                                <span className="font-black text-lg text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                                  ₹{dish.price}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Food Cost vs Gross Margin Visual Meter */}
+                            <div className="p-3 rounded-2xl bg-[#F8F7F4] dark:bg-[#11151B] border border-[#EFECE6] dark:border-[#222B36] space-y-2">
+                              <div className="flex items-center justify-between text-xs tabular-nums">
+                                <div>
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
+                                    Food Cost / Plate
+                                  </span>
+                                  <span className="font-black text-sm text-[#172033] dark:text-[#F8FAFC]">
+                                    {isConfigured ? `₹${dish.totalRecipeCost.toFixed(2)}` : '—'}
+                                    {isConfigured && dish.price > 0 && (
+                                      <span className="ml-1 text-[10px] font-semibold text-[#64748B]">
+                                        ({foodCostShare}%)
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+
+                                <div className="text-right">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
+                                    Gross Margin
+                                  </span>
+                                  {isConfigured ? (
+                                    <span className={`font-black text-sm ${marginTone.text}`}>
+                                      {margin}%
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs font-semibold text-[#94A3B8]">Not calculated</span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="h-1.5 rounded-full bg-[#E8E5DF] dark:bg-[#1E2630] overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${isConfigured ? marginTone.bar : 'bg-transparent'}`}
+                                  style={{ width: `${isConfigured ? Math.max(6, Math.min(100, margin)) : 0}%` }}
+                                />
+                              </div>
+                            </div>
+
+                            {/* Ingredients Preview Chips */}
+                            {isConfigured && dish.ingredients && dish.ingredients.length > 0 ? (
+                              <div className="space-y-1.5">
+                                <span className="font-bold text-[#94A3B8] uppercase tracking-wider text-[10px] block">
+                                  Recipe Components
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {dish.ingredients.slice(0, 4).map((ing, i) => (
+                                    <span
+                                      key={i}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] text-[#172033] dark:text-[#E2E8F0] text-[11px] font-semibold tabular-nums"
+                                    >
+                                      <span className="truncate max-w-[110px]">{ing.ingredientName}</span>
+                                      <span className="text-[#E87916] font-bold">
+                                        {ing.quantityRequired} {normalizeUnitName(ing.unitName)}
+                                      </span>
+                                    </span>
+                                  ))}
+                                  {dish.ingredients.length > 4 && (
+                                    <span className="px-2 py-1 rounded-lg bg-[#F8F7F4] dark:bg-[#11151B] text-[#64748B] text-[11px] font-bold self-center">
+                                      +{dish.ingredients.length - 4} more
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="p-3 rounded-2xl border border-dashed border-[#E2DDD4] dark:border-[#2B3644] text-center text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                                Add raw materials or click <strong>AI Suggest</strong> to auto-build portion weights.
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Footer Actions */}
+                          <div className="px-5 py-3.5 bg-[#FAF9F6] dark:bg-[#12161D] border-t border-[#EFECE6] dark:border-[#222B36] flex items-center gap-2">
+                            <button
+                              onClick={() => openRecipeConfig(dish)}
+                              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white dark:bg-[#1C232E] hover:bg-[#172033] hover:text-white dark:hover:bg-[#E87916] text-[#172033] dark:text-white border border-[#E8E5DF] dark:border-[#2A3644] transition-all shadow-2xs"
+                            >
+                              <Sliders className="w-3.5 h-3.5" />
+                              {isConfigured ? 'Edit BOM' : 'Configure BOM'}
+                            </button>
+
+                            {!isConfigured ? (
+                              <button
+                                type="button"
+                                onClick={() => handleAiSuggestRecipe(dish)}
+                                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white shadow-2xs transition-all"
+                                title="Auto-suggest starter ingredients & portion weights with AI"
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                AI Suggest
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => handleSimulateCook(dish)}
+                                disabled={simulatingDishId === dish.menuItemId}
+                                title="Simulate cooking 1 plate to immediately deduct constituent raw materials"
+                                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#FFF4E8] hover:bg-[#FFEBD6] dark:bg-amber-500/10 dark:hover:bg-amber-500/20 text-[#C95E00] dark:text-amber-400 border border-[#FCD9B6] dark:border-amber-500/20 transition-all disabled:opacity-40"
+                              >
+                                {simulatingDishId === dish.menuItemId ? (
+                                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Flame className="w-3.5 h-3.5 text-[#E87916]" />
+                                )}
+                                Cook 1
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
               {/* Recipes Pagination Footer */}
               {recipeTotalCount > 0 && (
@@ -2067,8 +2462,9 @@ export default function InventoryPage() {
                   )}
                 </div>
               )}
-            </div>
-          )}
+              </div>
+            );
+          })()}
 
           {/* TAB 4: STOCK MOVEMENT LEDGER (360° AUDIT TRAIL) */}
           {activeTab === 'movements' && (
@@ -3467,6 +3863,217 @@ export default function InventoryPage() {
             </div>
           )}
 
+          {/* TAB: PHASE 2 AI FORECAST & MARGIN INTELLIGENCE */}
+          {activeTab === 'intelligence' && (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-extrabold text-neutral-900 dark:text-white flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-violet-600" />
+                    Burn-Rate Demand Forecast & Margin Intelligence
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    Calculates rolling KOT + waste burn rate per ingredient to estimate Days Remaining and 7-day reorder quantities.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    value={forecastLookbackDays}
+                    onChange={(e) => setForecastLookbackDays(Number(e.target.value))}
+                    className="px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-xs font-bold"
+                  >
+                    <option value={7}>Last 7 Days Burn</option>
+                    <option value={14}>Last 14 Days Burn</option>
+                    <option value={30}>Last 30 Days Burn</option>
+                  </select>
+                  <button
+                    onClick={() => loadIntelligence(forecastLookbackDays)}
+                    disabled={forecastLoading}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-xs font-bold hover:opacity-90 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${forecastLoading ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              {/* Forecast Summary KPI Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-4 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Out of Stock</span>
+                  <p className="text-2xl font-black text-rose-600 mt-1 tabular-nums">{forecastData?.outOfStockCount ?? 0}</p>
+                  <span className="text-[11px] text-[#64748B]">Zero usable stock on shelf</span>
+                </div>
+                <div className="p-4 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Critical (≤ 2 Days)</span>
+                  <p className="text-2xl font-black text-orange-600 mt-1 tabular-nums">{forecastData?.criticalCount ?? 0}</p>
+                  <span className="text-[11px] text-[#64748B]">Reorder immediately</span>
+                </div>
+                <div className="p-4 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Warning (≤ 5 Days)</span>
+                  <p className="text-2xl font-black text-amber-600 mt-1 tabular-nums">{forecastData?.warningCount ?? 0}</p>
+                  <span className="text-[11px] text-[#64748B]">Plan vendor dispatch soon</span>
+                </div>
+                <div className="p-4 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Est. Reorder Budget</span>
+                  <p className="text-2xl font-black text-emerald-600 mt-1 tabular-nums">
+                    ₹{(forecastData?.estimatedTotalReorderBudget ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                  </p>
+                  <span className="text-[11px] text-[#64748B]">7-day urgent restock estimate</span>
+                </div>
+              </div>
+
+              {/* Days-Left Forecast Table */}
+              <div className="overflow-x-auto rounded-3xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 shadow-sm">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-neutral-50 dark:bg-neutral-900/50 uppercase tracking-wider text-neutral-500 font-bold border-b border-neutral-200 dark:border-neutral-700">
+                    <tr>
+                      <th className="p-3.5">Raw Ingredient</th>
+                      <th className="p-3.5">On Hand</th>
+                      <th className="p-3.5">Avg Daily Burn</th>
+                      <th className="p-3.5">Est. Days Left</th>
+                      <th className="p-3.5">Suggested 7d Order</th>
+                      <th className="p-3.5">Preferred Vendor</th>
+                      <th className="p-3.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-200 dark:divide-neutral-700">
+                    {forecastLoading && !forecastData ? (
+                      <tr>
+                        <td colSpan={7} className="p-0">
+                          <InventoryTableSkeleton rows={6} />
+                        </td>
+                      </tr>
+                    ) : !forecastData || forecastData.items.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="p-8 text-center text-neutral-500 font-medium">
+                          No ingredients or consumption movements recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      forecastData.items.map((item) => {
+                        const badgeClass =
+                          item.urgency === 'OutOfStock'
+                            ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                            : item.urgency === 'Critical'
+                              ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/20'
+                              : item.urgency === 'Warning'
+                                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                                : item.urgency === 'Healthy'
+                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                  : 'bg-neutral-500/10 text-neutral-500 border-neutral-500/20';
+                        return (
+                          <tr key={item.ingredientId} className="hover:bg-neutral-50/50 dark:hover:bg-neutral-700/30">
+                            <td className="p-3.5 font-bold text-neutral-900 dark:text-white">
+                              {item.ingredientName}
+                              <span className="block text-[10px] font-medium text-neutral-400">
+                                Sale: {item.saleOutflowPeriod} {item.unitName} · Waste: {item.wasteOutflowPeriod} {item.unitName}
+                              </span>
+                            </td>
+                            <td className="p-3.5 font-semibold tabular-nums">
+                              {item.currentStock} {item.unitName}
+                            </td>
+                            <td className="p-3.5 tabular-nums text-neutral-600 dark:text-neutral-300">
+                              {item.avgDailyUsage > 0 ? `${item.avgDailyUsage} ${item.unitName}/day` : '—'}
+                            </td>
+                            <td className="p-3.5 font-black tabular-nums">
+                              {item.estimatedDaysRemaining != null ? `${item.estimatedDaysRemaining} days` : '—'}
+                            </td>
+                            <td className="p-3.5 font-bold tabular-nums">
+                              {item.suggestedReorderQty > 0 ? (
+                                <span>
+                                  {item.suggestedReorderQty} {item.unitName}
+                                  <span className="block text-[10px] font-medium text-neutral-400">
+                                    ~₹{item.estimatedReorderCost.toLocaleString('en-IN')}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="text-neutral-400">Sufficient</span>
+                              )}
+                            </td>
+                            <td className="p-3.5 text-neutral-600 dark:text-neutral-300">
+                              {item.preferredVendorName || 'Any local vendor'}
+                            </td>
+                            <td className="p-3.5">
+                              <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badgeClass}`}>
+                                {item.urgency}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Low-Margin Dish Watch Section */}
+              <div className="rounded-3xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-5 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="font-extrabold text-base text-neutral-900 dark:text-white flex items-center gap-2">
+                      <TrendingDown className="w-4 h-4 text-rose-500" />
+                      Margin Watch — Dishes Below 55% Gross Margin ({lowMarginAlerts.length})
+                    </h3>
+                    <p className="text-xs text-neutral-500">
+                      Review high food-cost dishes or adjust recipe portions & selling prices.
+                    </p>
+                  </div>
+                </div>
+
+                {lowMarginAlerts.length === 0 ? (
+                  <p className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold py-2">
+                    All configured recipes currently meet the 55%+ gross margin target.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {lowMarginAlerts.map((alert) => {
+                      const matchedDish = recipes.find((r) => r.menuItemId === alert.menuItemId);
+                      return (
+                        <div
+                          key={alert.menuItemId}
+                          className="p-4 rounded-2xl border border-amber-200 dark:border-amber-800/50 bg-amber-50/40 dark:bg-amber-950/20 flex flex-col justify-between gap-2 text-xs"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="font-extrabold text-neutral-900 dark:text-white">{alert.menuItemName}</p>
+                              <p className="text-[11px] text-neutral-500">
+                                Primary cost driver: <strong>{alert.triggerIngredientName}</strong>
+                              </p>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
+                                alert.severity === 'High'
+                                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                                  : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              }`}
+                            >
+                              {alert.newMarginPercent}% Margin
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between pt-2 border-t border-amber-200/60 dark:border-amber-800/40">
+                            <span className="tabular-nums text-neutral-600 dark:text-neutral-300">
+                              Cost ₹{alert.newRecipeCost} / Sell ₹{alert.sellingPrice}
+                            </span>
+                            {matchedDish && (
+                              <button
+                                onClick={() => openRecipeConfig(matchedDish)}
+                                className="font-bold text-[#E87916] hover:underline"
+                              >
+                                Tune Recipe →
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* MODAL 1: ADD RAW INGREDIENT */}
           {showAddModal && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -3675,249 +4282,377 @@ export default function InventoryPage() {
           )}
 
           {/* MODAL 3: RECIPE / BOM CONFIGURATOR */}
-          {showRecipeModal && selectedRecipeDish && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-              <div className="bg-white dark:bg-[#161B22] rounded-3xl p-6 max-w-2xl w-full shadow-2xl border border-[#E8E5DF] dark:border-[#26323E] space-y-4 max-h-[90vh] flex flex-col">
-                <div className="flex items-start justify-between pb-3 border-b border-[#E8E5DF] dark:border-[#26323E]">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#E87916]">
-                        Recipe & Bill of Materials (BOM)
-                      </span>
-                      {selectedRecipeDish.categoryName && (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] text-[#64748B] dark:text-[#94A3B8]">
-                          {selectedRecipeDish.categoryName}
-                        </span>
-                      )}
-                    </div>
-                    <h2 className="text-xl font-extrabold text-[#172033] dark:text-[#F8FAFC]">
-                      {selectedRecipeDish.menuItemName}
-                    </h2>
-                    <div className="flex items-center gap-3 text-xs text-[#64748B] font-medium mt-0.5 tabular-nums">
-                      <span>Selling Price: ₹{selectedRecipeDish.price}</span>
-                      <span>•</span>
-                      <span>Target Cost: ₹{selectedRecipeDish.totalRecipeCost ? selectedRecipeDish.totalRecipeCost.toFixed(2) : '0.00'}</span>
-                    </div>
-                  </div>
+          {showRecipeModal && selectedRecipeDish && (() => {
+            const sellingPrice = selectedRecipeDish.price || 0;
+            const profitPerPlate = Math.max(0, sellingPrice - draftRecipeTotalCost);
+            const foodCostPercent = sellingPrice > 0 ? Math.min(100, Math.round((draftRecipeTotalCost / sellingPrice) * 1000) / 10) : 0;
+            const marginTier =
+              draftGrossMargin >= 65
+                ? { label: 'Healthy Margin', badge: 'bg-emerald-500/10 text-[#087A50] dark:text-emerald-400 border-emerald-500/20', bar: 'bg-[#087A50]', text: 'text-[#087A50] dark:text-emerald-400' }
+                : draftGrossMargin >= 45
+                ? { label: 'Moderate Margin', badge: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20', bar: 'bg-amber-500', text: 'text-[#E87916]' }
+                : { label: 'Low Margin Alert', badge: 'bg-rose-500/10 text-[#DC2626] dark:text-rose-400 border-rose-500/20', bar: 'bg-[#DC2626]', text: 'text-[#DC2626] dark:text-rose-400' };
 
-                  <button
-                    onClick={() => setShowRecipeModal(false)}
-                    className="p-1.5 rounded-xl text-[#64748B] hover:text-[#172033] dark:hover:text-white"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
+            return (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-sm animate-in fade-in duration-200">
+                <div className="bg-white dark:bg-[#161B22] rounded-3xl max-w-4xl w-full shadow-2xl border border-[#E8E5DF] dark:border-[#26323E] max-h-[92vh] flex flex-col overflow-hidden">
+                  {/* Modal Top Header + KPI Cost Strip */}
+                  <div className="p-5 sm:p-6 pb-4 bg-[#FAF9F6] dark:bg-[#11151B] border-b border-[#E8E5DF] dark:border-[#26323E] space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#FFEBD6] dark:bg-[#E87916]/15 text-[#C95E00] dark:text-[#FF9E44]">
+                            <ChefHat className="w-3 h-3" />
+                            Recipe & Bill of Materials (BOM)
+                          </span>
+                          {selectedRecipeDish.categoryName && (
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] text-[#64748B] dark:text-[#94A3B8]">
+                              {selectedRecipeDish.categoryName}
+                            </span>
+                          )}
+                        </div>
+                        <h2 className="text-xl sm:text-2xl font-black text-[#172033] dark:text-[#F8FAFC] tracking-tight">
+                          {selectedRecipeDish.menuItemName}
+                        </h2>
+                      </div>
 
-                {recipeActionFeedback && (
-                  <div className="p-3 rounded-xl bg-[#EDF9F0] border border-[#CBEAD4] text-[#087A50] text-xs font-bold flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                    {recipeActionFeedback}
-                  </div>
-                )}
-
-                {/* Recipe Ingredients List (Scrollable) */}
-                <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-                  {recipeDraftIngredients.length === 0 ? (
-                    <div className="p-8 text-center rounded-2xl border-2 border-dashed border-[#E8E5DF] dark:border-[#26323E]">
-                      <ChefHat className="w-10 h-10 text-[#94A3B8] mx-auto mb-2" />
-                      <p className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
-                        No raw ingredients linked to this dish yet.
-                      </p>
-                      <p className="text-xs text-[#64748B] mt-1">
-                        Map constituent raw materials so each customer order automatically deducts inventory.
-                      </p>
-                      <button
-                        onClick={handleAddIngredientRow}
-                        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-sm"
-                      >
-                        <Plus className="w-4 h-4" />
-                        Add First Ingredient
-                      </button>
-                    </div>
-                  ) : (
-                    recipeDraftIngredients.map((row, idx) => {
-                      const matchedIng = ingredients.find((i) => i.id === row.ingredientId);
-                      const unitRate = row.costPerUnit || matchedIng?.lastPurchaseCostPerUnit || 0;
-                      const unitName = normalizeUnitName(row.unitName || matchedIng?.unitName || 'Kg');
-
-                      return (
-                        <div
-                          key={idx}
-                          className="p-3.5 rounded-2xl bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] space-y-2 text-xs"
+                      <div className="flex items-center gap-2 self-end sm:self-start">
+                        <button
+                          type="button"
+                          onClick={() => handleAiSuggestRecipe()}
+                          disabled={suggestingBom}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white shadow-sm transition-all disabled:opacity-50"
                         >
-                          <div className="grid grid-cols-12 gap-2 items-center">
-                            {/* Ingredient Select */}
-                            <div className="col-span-4">
-                              <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-0.5">
-                                Raw Material
-                              </label>
-                              <select
-                                value={row.ingredientId}
-                                onChange={(e) => handleDraftIngredientChange(idx, 'ingredientId', e.target.value)}
-                                className="w-full px-2 py-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] font-bold text-[#172033] dark:text-[#F8FAFC]"
-                              >
-                                {ingredients.map((ing) => (
-                                  <option key={ing.id} value={ing.id}>
-                                    {ing.ingredientName} (₹{ing.lastPurchaseCostPerUnit}/{normalizeUnitName(ing.unitName)})
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
+                          <Sparkles className={`w-3.5 h-3.5 ${suggestingBom ? 'animate-spin' : ''}`} />
+                          {suggestingBom
+                            ? 'Generating BOM...'
+                            : recipeDraftIngredients.length > 0
+                            ? 'Regenerate AI BOM'
+                            : 'AI Suggest Recipe'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowRecipeModal(false)}
+                          className="p-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#64748B] hover:text-[#172033] dark:hover:text-white transition-colors"
+                          aria-label="Close modal"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
 
-                            {/* Quantity */}
-                            <div className="col-span-2">
-                              <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-0.5">
-                                Portion Qty
-                              </label>
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={row.quantityRequired}
-                                onChange={(e) => handleDraftIngredientChange(idx, 'quantityRequired', e.target.value)}
-                                className="w-full px-2 py-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] font-black text-[#172033] dark:text-[#F8FAFC] tabular-nums"
-                              />
-                            </div>
+                    {/* 4-Metric Cost Engineering Strip */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="p-3 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E]">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
+                          Selling Price
+                        </span>
+                        <span className="text-lg font-black text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                          ₹{sellingPrice.toFixed(2)}
+                        </span>
+                      </div>
 
-                            {/* Unit */}
-                            <div className="col-span-2">
-                              <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-0.5">
-                                Unit
-                              </label>
-                              <select
-                                value={normalizeUnitName(row.unitName)}
-                                onChange={(e) => handleDraftIngredientChange(idx, 'unitName', e.target.value)}
-                                className="w-full px-1.5 py-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] font-bold text-[#172033] dark:text-[#F8FAFC]"
-                              >
-                                {RECIPE_BOM_UNITS.map((u) => (
-                                  <option key={u} value={u}>{u}</option>
-                                ))}
-                              </select>
-                            </div>
+                      <div className="p-3 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E]">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
+                          Food Cost / Plate
+                        </span>
+                        <div className="flex items-baseline gap-1.5 tabular-nums">
+                          <span className="text-lg font-black text-[#172033] dark:text-[#F8FAFC]">
+                            ₹{draftRecipeTotalCost.toFixed(2)}
+                          </span>
+                          <span className="text-[11px] font-bold text-[#64748B]">
+                            ({foodCostPercent}%)
+                          </span>
+                        </div>
+                      </div>
 
-                            {/* Rate / Cost per Unit */}
-                            <div className="col-span-2">
-                              <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-0.5">
-                                Cost / Unit (₹)
-                              </label>
-                              <div className="px-2 py-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#172033] dark:text-[#F8FAFC] font-bold text-xs truncate tabular-nums">
-                                ₹{unitRate.toFixed(2)}/{unitName}
-                              </div>
-                            </div>
+                      <div className="p-3 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E]">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
+                          Profit / Plate
+                        </span>
+                        <span className="text-lg font-black text-[#087A50] dark:text-emerald-400 tabular-nums">
+                          ₹{profitPerPlate.toFixed(2)}
+                        </span>
+                      </div>
 
-                            {/* Yield / Trim Buffer % */}
-                            <div className="col-span-1">
-                              <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-0.5" title="Prep / Trimming Waste Buffer %">
-                                Buffer %
-                              </label>
-                              <input
-                                type="number"
-                                step="1"
-                                value={row.wastageBufferPercent || 0}
-                                onChange={(e) => handleDraftIngredientChange(idx, 'wastageBufferPercent', e.target.value)}
-                                placeholder="0%"
-                                className="w-full px-1.5 py-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] font-semibold text-[#172033] dark:text-[#F8FAFC]"
-                              />
-                            </div>
-
-                            {/* Cost & Delete */}
-                            <div className="col-span-1 flex items-center justify-between">
-                              <div>
-                                <span className="text-[9px] text-[#64748B] block font-bold">Line ₹</span>
-                                <span className="font-black text-[#172033] dark:text-[#F8FAFC] text-xs tabular-nums">
-                                  ₹{row.lineCost?.toFixed(2) || '0.00'}
-                                </span>
-                              </div>
-                              <button
-                                onClick={() => handleRemoveDraftIngredient(idx)}
-                                className="p-1 rounded-lg text-[#DC2626] hover:bg-[#FEF2F2] dark:hover:bg-rose-900/20"
-                                title="Remove ingredient"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Cooking & Prep Notes */}
-                          <div className="flex items-center gap-2 pt-1 border-t border-[#E8E5DF] dark:border-[#26323E]">
-                            <label className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider shrink-0">
-                              Prep Notes:
-                            </label>
-                            <input
-                              type="text"
-                              value={row.notes || ''}
-                              onChange={(e) => handleDraftIngredientChange(idx, 'notes', e.target.value)}
-                              placeholder="e.g. Finely chopped, Blanch 2 mins, Marinate with garlic paste..."
-                              className="flex-1 px-2.5 py-1 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[11px] text-[#172033] dark:text-[#F8FAFC] placeholder-[#94A3B8]"
+                      <div className="p-3 rounded-2xl bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                            Margin
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold border ${marginTier.badge}`}>
+                            {marginTier.label}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className={`text-lg font-black tabular-nums ${marginTier.text}`}>
+                            {draftGrossMargin}%
+                          </span>
+                          <div className="flex-1 h-1.5 rounded-full bg-[#EFECE6] dark:bg-[#222B36] overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${marginTier.bar}`}
+                              style={{ width: `${Math.max(4, Math.min(100, draftGrossMargin))}%` }}
                             />
                           </div>
                         </div>
-                      );
-                    })
-                  )}
-
-                  {recipeDraftIngredients.length > 0 && (
-                    <button
-                      onClick={handleAddIngredientRow}
-                      className="w-full py-2.5 rounded-2xl border-2 border-dashed border-[#E8E5DF] dark:border-[#26323E] text-[#64748B] dark:text-[#94A3B8] text-xs font-bold hover:border-[#E87916] hover:text-[#E87916] transition-all flex items-center justify-center gap-1.5"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Add Another Raw Ingredient
-                    </button>
-                  )}
-                </div>
-
-                {/* Footer Cost & Margin Preview */}
-                <div className="pt-3 border-t border-[#E8E5DF] dark:border-[#26323E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-4 text-xs tabular-nums">
-                    <div>
-                      <span className="text-[#64748B] block text-[10px] uppercase font-bold">
-                        Calculated Food Cost
-                      </span>
-                      <span className="text-lg font-black text-[#172033] dark:text-[#F8FAFC]">
-                        ₹{draftRecipeTotalCost.toFixed(2)}
-                      </span>
-                    </div>
-
-                    <div className="h-8 w-px bg-[#E8E5DF] dark:bg-[#26323E]" />
-
-                    <div>
-                      <span className="text-[#64748B] block text-[10px] uppercase font-bold">
-                        Gross Profit Margin
-                      </span>
-                      <span
-                        className={`text-lg font-black ${
-                          draftGrossMargin >= 65
-                            ? 'text-[#087A50]'
-                            : draftGrossMargin >= 45
-                            ? 'text-[#E87916]'
-                            : 'text-[#DC2626]'
-                        }`}
-                      >
-                        {draftGrossMargin}%
-                      </span>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowRecipeModal(false)}
-                      className="px-4 py-2 rounded-xl text-xs font-bold border border-[#E8E5DF] dark:border-[#26323E] text-[#64748B]"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveRecipeSubmit}
-                      className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:opacity-95 text-white font-black text-xs shadow-sm transition-all"
-                    >
-                      Save Recipe (BOM)
-                    </button>
+                  {/* Body Alerts + BOM Table */}
+                  <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-3">
+                    {bomSuggestionNote && (
+                      <div className="p-3.5 rounded-2xl bg-violet-500/10 border border-violet-500/20 text-violet-900 dark:text-violet-200 text-xs font-semibold flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="w-4 h-4 flex-shrink-0 text-violet-600 dark:text-violet-400" />
+                          <span>{bomSuggestionNote}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setBomSuggestionNote(null)}
+                          className="text-[#64748B] hover:text-[#172033] dark:hover:text-white"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    {recipeActionFeedback && (
+                      <div className="p-3.5 rounded-2xl bg-[#EDF9F0] border border-[#CBEAD4] text-[#087A50] text-xs font-bold flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                        {recipeActionFeedback}
+                      </div>
+                    )}
+
+                    {recipeDraftIngredients.length === 0 ? (
+                      <div className="p-10 text-center rounded-3xl border-2 border-dashed border-[#E8E5DF] dark:border-[#26323E] bg-[#FAF9F6] dark:bg-[#11151B]">
+                        <ChefHat className="w-11 h-11 text-[#94A3B8] mx-auto mb-2.5" />
+                        <p className="text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC]">
+                          No raw ingredients linked to {selectedRecipeDish.menuItemName} yet
+                        </p>
+                        <p className="text-xs text-[#64748B] mt-1 max-w-md mx-auto">
+                          Add ingredient weights below or let AI generate a starter Bill of Materials from your inventory catalog.
+                        </p>
+                        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => handleAiSuggestRecipe()}
+                            disabled={suggestingBom}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white shadow-sm disabled:opacity-50"
+                          >
+                            <Sparkles className={`w-4 h-4 ${suggestingBom ? 'animate-spin' : ''}`} />
+                            {suggestingBom ? 'Generating...' : 'AI Suggest Starter BOM'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleAddIngredientRow}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-sm"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Add First Ingredient
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {/* Desktop Table Column Labels */}
+                        <div className="hidden md:grid md:grid-cols-12 gap-3 px-4 text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                          <div className="col-span-4">Raw Ingredient</div>
+                          <div className="col-span-3">Portion Qty & Unit</div>
+                          <div className="col-span-2">Catalog Rate</div>
+                          <div className="col-span-1 text-center">Waste %</div>
+                          <div className="col-span-2 text-right">Plate Cost</div>
+                        </div>
+
+                        {recipeDraftIngredients.map((row, idx) => {
+                          const matchedIng = ingredients.find((i) => i.id === row.ingredientId);
+                          const stockUnit = normalizeUnitName(row.ingredientUnit || matchedIng?.unitName || row.unitName || 'Kg');
+                          const recipeUnit = normalizeUnitName(row.unitName || stockUnit);
+                          const stockRate = row.costPerUnit || matchedIng?.lastPurchaseCostPerUnit || 0;
+                          const qtyNum = Number(row.quantityRequired) || 0;
+                          const bufferNum = Number(row.wastageBufferPercent) || 0;
+                          const convertedQty = convertRecipeQtyToIngredientUnit(qtyNum, recipeUnit, stockUnit);
+                          const computedLineCost = computeRecipeLineCost(qtyNum, recipeUnit, stockUnit, stockRate, bufferNum);
+                          const costSharePercent = draftRecipeTotalCost > 0 ? Math.round((computedLineCost / draftRecipeTotalCost) * 100) : 0;
+
+                          return (
+                            <div
+                              key={idx}
+                              className="p-3.5 sm:p-4 rounded-2xl bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF] dark:border-[#26323E] hover:border-[#E87916]/40 transition-colors space-y-2.5 text-xs"
+                            >
+                              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                                {/* Raw Ingredient Selector */}
+                                <div className="md:col-span-4">
+                                  <label className="md:hidden text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-1">
+                                    Raw Ingredient
+                                  </label>
+                                  <select
+                                    value={row.ingredientId}
+                                    onChange={(e) => handleDraftIngredientChange(idx, 'ingredientId', e.target.value)}
+                                    className="w-full px-3 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] font-bold text-[#172033] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#E87916]"
+                                  >
+                                    {ingredients.map((ing) => (
+                                      <option key={ing.id} value={ing.id}>
+                                        {ing.ingredientName} (Stock: {ing.currentStock} {normalizeUnitName(ing.unitName)})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                {/* Portion Quantity + Unit Combined Control */}
+                                <div className="md:col-span-3">
+                                  <label className="md:hidden text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-1">
+                                    Portion Qty & Unit
+                                  </label>
+                                  <div className="flex items-center rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] overflow-hidden focus-within:ring-2 focus-within:ring-[#E87916]">
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      value={row.quantityRequired}
+                                      onChange={(e) => handleDraftIngredientChange(idx, 'quantityRequired', e.target.value)}
+                                      className="w-full px-3 py-2 bg-transparent font-black text-[#172033] dark:text-[#F8FAFC] tabular-nums focus:outline-none"
+                                    />
+                                    <select
+                                      value={recipeUnit}
+                                      onChange={(e) => handleDraftIngredientChange(idx, 'unitName', e.target.value)}
+                                      className="px-2.5 py-2 bg-[#FAF9F6] dark:bg-[#1C232E] border-l border-[#E8E5DF] dark:border-[#26323E] font-bold text-[#172033] dark:text-[#F8FAFC] focus:outline-none"
+                                    >
+                                      {RECIPE_BOM_UNITS.map((u) => (
+                                        <option key={u} value={u}>{u}</option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  {recipeUnit.toLowerCase() !== stockUnit.toLowerCase() && qtyNum > 0 && (
+                                    <span className="mt-1 inline-block text-[10px] font-semibold text-sky-600 dark:text-sky-400 tabular-nums">
+                                      = {Number(convertedQty.toFixed(4))} {stockUnit} deducted
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Catalog Stock Rate */}
+                                <div className="md:col-span-2">
+                                  <label className="md:hidden text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-1">
+                                    Catalog Rate
+                                  </label>
+                                  <div className="px-3 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white/70 dark:bg-[#161B22]/70 font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                                    ₹{stockRate.toFixed(2)}/{stockUnit}
+                                  </div>
+                                </div>
+
+                                {/* Waste / Trim Buffer % */}
+                                <div className="md:col-span-1">
+                                  <label className="md:hidden text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-1">
+                                    Waste Buffer %
+                                  </label>
+                                  <input
+                                    type="number"
+                                    step="1"
+                                    min="0"
+                                    max="50"
+                                    value={row.wastageBufferPercent || 0}
+                                    onChange={(e) => handleDraftIngredientChange(idx, 'wastageBufferPercent', e.target.value)}
+                                    title="Prep / trimming waste buffer %"
+                                    className="w-full px-2 py-2 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-center font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#E87916]"
+                                  />
+                                </div>
+
+                                {/* Line Cost + Share Bar + Remove */}
+                                <div className="md:col-span-2 flex items-center justify-between md:justify-end gap-3">
+                                  <div className="md:text-right">
+                                    <span className="font-black text-sm text-[#172033] dark:text-[#F8FAFC] tabular-nums block">
+                                      ₹{computedLineCost.toFixed(2)}
+                                    </span>
+                                    <span className="text-[10px] font-semibold text-[#64748B] tabular-nums">
+                                      {costSharePercent}% of plate
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveDraftIngredient(idx)}
+                                    className="p-2 rounded-xl text-[#DC2626] bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] hover:bg-[#FEF2F2] dark:hover:bg-rose-900/20 transition-colors"
+                                    title="Remove ingredient"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Prep Note Input */}
+                              <div className="flex items-center gap-2 pt-2 border-t border-[#ECE9E2] dark:border-[#222B36]">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#64748B] shrink-0">
+                                  Prep Note:
+                                </span>
+                                <input
+                                  type="text"
+                                  value={row.notes || ''}
+                                  onChange={(e) => handleDraftIngredientChange(idx, 'notes', e.target.value)}
+                                  placeholder="e.g. Finely diced, marinate 15 mins, garnish at pass..."
+                                  className="flex-1 px-2.5 py-1 rounded-lg border border-transparent focus:border-[#E8E5DF] dark:focus:border-[#26323E] bg-transparent focus:bg-white dark:focus:bg-[#161B22] text-[11px] text-[#172033] dark:text-[#F8FAFC] placeholder-[#94A3B8] focus:outline-none"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        <button
+                          type="button"
+                          onClick={handleAddIngredientRow}
+                          className="w-full py-3 rounded-2xl border-2 border-dashed border-[#DFDAD0] dark:border-[#2B3644] text-[#64748B] dark:text-[#94A3B8] text-xs font-bold hover:border-[#E87916] hover:text-[#E87916] hover:bg-[#FFF9F3] dark:hover:bg-[#E87916]/5 transition-all flex items-center justify-center gap-1.5"
+                        >
+                          <Plus className="w-4 h-4" />
+                          Add Another Raw Ingredient
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Sticky Modal Footer */}
+                  <div className="px-5 sm:px-6 py-4 bg-[#FAF9F6] dark:bg-[#11151B] border-t border-[#E8E5DF] dark:border-[#26323E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs text-[#64748B] font-medium flex flex-wrap items-center gap-2 tabular-nums">
+                      <span>
+                        <strong className="text-[#172033] dark:text-[#F8FAFC]">{recipeDraftIngredients.length}</strong> ingredient(s) mapped
+                      </span>
+                      {selectedRecipeDish.totalRecipeCost > 0 && (
+                        <>
+                          <span>•</span>
+                          <span>
+                            Saved cost: ₹{selectedRecipeDish.totalRecipeCost.toFixed(2)} → Live: <strong className="text-[#172033] dark:text-[#F8FAFC]">₹{draftRecipeTotalCost.toFixed(2)}</strong>
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 justify-end">
+                      {recipeDraftIngredients.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setRecipeDraftIngredients([])}
+                          className="px-3.5 py-2 rounded-xl text-xs font-bold text-[#DC2626] hover:bg-[#FEF2F2] dark:hover:bg-rose-950/30 transition-colors"
+                        >
+                          Clear All
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowRecipeModal(false)}
+                        className="px-4 py-2 rounded-xl text-xs font-bold border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] text-[#64748B] hover:text-[#172033] dark:hover:text-white"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveRecipeSubmit}
+                        className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:opacity-95 text-white font-black text-xs shadow-sm transition-all"
+                      >
+                        Save Recipe (BOM)
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Scanned Receipt / Slip Image Modal Lightbox */}
           {viewReceiptModalUrl && (

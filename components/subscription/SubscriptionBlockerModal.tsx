@@ -35,8 +35,10 @@ import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { SubscriptionPlan } from '@/types/subscription';
 import { PaymentGatewayService } from '@/payments/paymentGatewayService.web';
 import { WalletEvents } from '@shared/core/utils/walletEvents';
+import { SubscriptionEvents } from '@shared/core/utils/subscriptionEvents';
 import { hasRestaurantClaimedPlan, isOneTimeTrialPlan } from '@/services/subscriptionService';
 import { TaxInvoiceModal, TaxInvoiceItem } from '@/components/invoice/TaxInvoiceModal';
+import { PLATFORM_SUPPLIER_DEFAULTS } from '@shared/core/constants/platformSupplier';
 import {
   getSubscriptionFeatureList,
   getPlanFeatureList,
@@ -84,9 +86,9 @@ export const SubscriptionBlockerModal: React.FC = () => {
     undefined;
 
   const platformGstInfo = subscription?.platformGst;
-  const gstRate = platformGstInfo?.defaultGstPercentage ?? 18;
-  const platformGstin = platformGstInfo?.platformGstin || '27AABCM8821F1ZX';
-  const platformLegalName = platformGstInfo?.platformLegalName || 'Menza Technologies Private Limited';
+  const gstRate = platformGstInfo?.defaultGstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.defaultGstPercentage;
+  const platformGstin = platformGstInfo?.platformGstin || PLATFORM_SUPPLIER_DEFAULTS.platformGstin;
+  const platformLegalName = platformGstInfo?.platformLegalName || PLATFORM_SUPPLIER_DEFAULTS.platformLegalName;
 
   const handleOpenHistoryInvoice = (item: any) => {
     if (!item || !item.invoiceNumber || Number(item.amountPaid || 0) <= 0) return;
@@ -105,34 +107,40 @@ export const SubscriptionBlockerModal: React.FC = () => {
       invoiceDate: item.createdDateUtc || item.startDate,
       paymentReference: item.paymentReferenceNo || item.walletTransactionRef,
 
-      supplierLegalName: pGst?.platformLegalName,
-      supplierTradeName: pGst?.platformTradeName,
-      supplierGstin: pGst?.platformGstin,
-      supplierPan: pGst?.platformPan,
-      supplierStateCode: pGst?.platformStateCode,
-      supplierStateName: pGst?.platformStateName,
-      supplierAddress: pGst?.platformAddress,
-      supplierEmail: pGst?.supportEmail,
-      supplierWebsite: pGst?.websiteUrl,
+      supplierLegalName: pGst?.platformLegalName || PLATFORM_SUPPLIER_DEFAULTS.platformLegalName,
+      supplierTradeName: pGst?.platformTradeName || PLATFORM_SUPPLIER_DEFAULTS.platformTradeName,
+      supplierGstin: pGst?.platformGstin || PLATFORM_SUPPLIER_DEFAULTS.platformGstin,
+      supplierPan: pGst?.platformPan || PLATFORM_SUPPLIER_DEFAULTS.platformPan,
+      supplierCin: pGst?.platformCin || PLATFORM_SUPPLIER_DEFAULTS.platformCin,
+      supplierStateCode: pGst?.platformStateCode || PLATFORM_SUPPLIER_DEFAULTS.platformStateCode,
+      supplierStateName: pGst?.platformStateName || PLATFORM_SUPPLIER_DEFAULTS.platformStateName,
+      supplierAddress: pGst?.platformAddress || PLATFORM_SUPPLIER_DEFAULTS.platformAddress,
+      supplierEmail: pGst?.supportEmail || PLATFORM_SUPPLIER_DEFAULTS.supportEmail,
+      supplierWebsite: pGst?.websiteUrl || PLATFORM_SUPPLIER_DEFAULTS.websiteUrl,
 
       restaurantName: item.restaurantName || subscription?.restaurantName || activeRestaurant?.restaurantName || 'Restaurant Partner',
       restaurantId: currentRestId,
       outletAddress: (activeRestaurant as any)?.address || (activeRestaurant as any)?.outletAddress || (activeRestaurant as any)?.restaurantAddress,
+      recipientState: (activeRestaurant as any)?.state,
+      recipientStateCode: (activeRestaurant as any)?.stateCode,
       ownerName: (activeRestaurant as any)?.ownerName,
       contactPhone: (activeRestaurant as any)?.ownerMobile || (activeRestaurant as any)?.phone,
+      customerEmail: (user as any)?.email,
       customerGstin: itemRecipientGst,
 
       itemTitle: `Menza POS Software Subscription - ${item.subscriptionName || item.subscriptionCode || 'Plan'}`,
       itemDescription: 'Software as a Service (SaaS) Cloud POS, QR Table Ordering, KDS & Operating System Licensing',
-      sacCode: pGst?.subscriptionSacCode || '997331',
+      sacCode: pGst?.subscriptionSacCode || PLATFORM_SUPPLIER_DEFAULTS.subscriptionSacCode,
       coverageStart: item.startDate,
       coverageEnd: item.endDate,
       totalAmount: item.amountPaid,
       baseAmount: item.baseAmount,
       taxAmount: item.taxAmount,
-      taxPercentage: item.taxPercentage || pGst?.defaultGstPercentage || 18,
-      cgstPercentage: pGst?.cgstPercentage || (item.taxPercentage ? item.taxPercentage / 2 : 9),
-      sgstPercentage: pGst?.sgstPercentage || (item.taxPercentage ? item.taxPercentage / 2 : 9),
+      cgstAmount: item.cgstAmount,
+      sgstAmount: item.sgstAmount,
+      taxPercentage: item.taxPercentage || pGst?.defaultGstPercentage || PLATFORM_SUPPLIER_DEFAULTS.defaultGstPercentage,
+      cgstPercentage: item.cgstPercentage ?? pGst?.cgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.cgstPercentage,
+      sgstPercentage: item.sgstPercentage ?? pGst?.sgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.sgstPercentage,
     };
     setSelectedInvoice(invoiceItem);
     setInvoiceModalOpen(true);
@@ -488,6 +496,7 @@ export const SubscriptionBlockerModal: React.FC = () => {
           setTimeout(async () => {
             await fetchSubscriptionStatus(currentRestId);
             await fetchSubscriptionHistory(currentRestId);
+            SubscriptionEvents.emitUpdated();
             closeRenewalModal();
             setSubmitting(false);
           }, 1200);
@@ -556,8 +565,9 @@ export const SubscriptionBlockerModal: React.FC = () => {
       if (verifyRes?.success) {
         try {
           WalletEvents.emit();
+          SubscriptionEvents.emitUpdated();
         } catch (e) {
-          console.warn('Error emitting WalletEvents on verifyPayment:', e);
+          console.warn('Error emitting events on verifyPayment:', e);
         }
         setStatusMessage({
           type: 'success',
@@ -578,8 +588,9 @@ export const SubscriptionBlockerModal: React.FC = () => {
         if (latestSub && !useSubscriptionStore.getState().isExpired) {
           try {
             WalletEvents.emit();
+            SubscriptionEvents.emitUpdated();
           } catch (e) {
-            console.warn('Error emitting WalletEvents on sub activate:', e);
+            console.warn('Error emitting events on sub activate:', e);
           }
           setStatusMessage({
             type: 'success',

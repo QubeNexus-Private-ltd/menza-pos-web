@@ -10,6 +10,7 @@ import {
   SettleOrderRequest,
   SettleOrderResponse,
 } from '../../domain/models/Order';
+import { resolveOrderTypeLabel } from '../../domain/utils/deliveryHelpers';
 
 export class OrderRemoteDataSource {
   /**
@@ -151,6 +152,7 @@ export class OrderRemoteDataSource {
         ),
         gstRate: Number(it.gstRate ?? it.GstRate ?? it.gstPercent ?? it.GstPercent ?? it.taxRate ?? it.TaxRate ?? 0) || undefined,
         gstAmount: Number(it.gstAmount ?? it.GstAmount ?? it.taxAmount ?? it.TaxAmount ?? 0) || undefined,
+        hsnCode: it.hsnCode ?? it.HsnCode ?? undefined,
         stationCode,
         stationName,
         stationBadgeColor,
@@ -259,6 +261,8 @@ export class OrderRemoteDataSource {
           pickupToken: item.pickupToken ?? item.PickupToken ?? (item.tokenNumber ? String(item.tokenNumber) : (item.TokenNumber ? String(item.TokenNumber) : undefined)),
           tokenNumber: item.tokenNumber ?? item.TokenNumber ?? item.token ?? item.Token ?? undefined,
           gstNumber: item.gstNumber ?? item.GstNumber ?? item.gstin ?? item.Gstin ?? undefined,
+          fssaiNumber: item.fssaiNumber ?? item.FssaiNumber ?? undefined,
+          storeSlug: item.storeSlug ?? item.StoreSlug ?? undefined,
           address: item.address ?? item.Address ?? undefined,
           city: item.city ?? item.City ?? undefined,
           state: item.state ?? item.State ?? undefined,
@@ -361,6 +365,8 @@ export class OrderRemoteDataSource {
           pickupToken: item.pickupToken ?? item.PickupToken ?? (item.tokenNumber ? String(item.tokenNumber) : (item.TokenNumber ? String(item.TokenNumber) : undefined)),
           tokenNumber: item.tokenNumber ?? item.TokenNumber ?? item.token ?? item.Token ?? undefined,
           gstNumber: item.gstNumber ?? item.GstNumber ?? item.gstin ?? item.Gstin ?? undefined,
+          fssaiNumber: item.fssaiNumber ?? item.FssaiNumber ?? undefined,
+          storeSlug: item.storeSlug ?? item.StoreSlug ?? undefined,
           ...this.mapDeliveryFields(item),
           items: parsedItems,
         };
@@ -498,6 +504,8 @@ export class OrderRemoteDataSource {
       pickupToken: raw?.pickupToken ?? raw?.PickupToken ?? (raw?.tokenNumber ? String(raw?.tokenNumber) : (raw?.TokenNumber ? String(raw?.TokenNumber) : undefined)),
       tokenNumber: raw?.tokenNumber ?? raw?.TokenNumber ?? raw?.token ?? raw?.Token ?? undefined,
       gstNumber: raw?.gstNumber ?? raw?.GstNumber ?? raw?.gstin ?? raw?.Gstin ?? undefined,
+      fssaiNumber: raw?.fssaiNumber ?? raw?.FssaiNumber ?? undefined,
+      storeSlug: raw?.storeSlug ?? raw?.StoreSlug ?? undefined,
       address: raw?.address ?? raw?.Address ?? undefined,
       city: raw?.city ?? raw?.City ?? undefined,
       state: raw?.state ?? raw?.State ?? undefined,
@@ -564,12 +572,28 @@ export class OrderRemoteDataSource {
 
   private mapDeliveryFields(raw: any) {
     if (!raw) return {};
-    const orderTypeId = Number(raw.orderTypeId ?? raw.OrderTypeId ?? 1);
+    const rawOrderTypeId = raw.orderTypeId ?? raw.OrderTypeId;
+    const rawIsHomeDelivery = Boolean(raw.isHomeDelivery ?? raw.IsHomeDelivery);
     const rawTypeName = String(raw.orderTypeName ?? raw.OrderTypeName ?? '');
-    const isDelivery =
-      Boolean(raw.isHomeDelivery ?? raw.IsHomeDelivery) ||
-      orderTypeId === 3 ||
-      rawTypeName.toLowerCase().includes('delivery');
+    const orderTypeId =
+      rawOrderTypeId != null && Number(rawOrderTypeId) > 0
+        ? Number(rawOrderTypeId)
+        : rawIsHomeDelivery || rawTypeName.toLowerCase().includes('delivery')
+        ? 3
+        : rawTypeName.toLowerCase().includes('pickup') || rawTypeName.toLowerCase().includes('takeaway')
+        ? 2
+        : rawTypeName.toLowerCase().includes('counter')
+        ? 4
+        : 1;
+    const resolvedTypeName = resolveOrderTypeLabel({
+      orderTypeId,
+      orderTypeName: rawTypeName || undefined,
+      isDeliveryOrder: rawIsHomeDelivery,
+      tableId: raw.tableId ?? raw.TableId ?? undefined,
+      tableName: raw.tableName ?? raw.TableName ?? undefined,
+      source: raw.source ?? raw.Source ?? undefined,
+    });
+    const isDelivery = resolvedTypeName === 'Delivery';
     const addrObj =
       raw.deliveryAddressObj ??
       raw.DeliveryAddressObj ??
@@ -614,6 +638,8 @@ export class OrderRemoteDataSource {
         : undefined;
 
     return {
+      orderTypeId,
+      orderTypeName: resolvedTypeName,
       isDeliveryOrder: isDelivery,
       deliveryAddress: deliveryAddress ? String(deliveryAddress) : undefined,
       deliveryHouseFlatFloor: deliveryHouseFlatFloor ? String(deliveryHouseFlatFloor) : undefined,
@@ -638,6 +664,40 @@ export class OrderRemoteDataSource {
         raw.deliveryDistanceKm != null || raw.DeliveryDistanceKm != null
           ? Number(raw.deliveryDistanceKm ?? raw.DeliveryDistanceKm ?? 0)
           : undefined,
+      requiresHandoverOtp: Boolean(raw.requiresHandoverOtp ?? raw.RequiresHandoverOtp ?? false),
+      isHandoverOtpVerified: Boolean(raw.isHandoverOtpVerified ?? raw.IsHandoverOtpVerified ?? false),
+      invoiceNumber: raw.invoiceNumber ?? raw.InvoiceNumber ?? raw.foodInvoiceNumber ?? raw.FoodInvoiceNumber ?? undefined,
+      foodInvoiceNumber: raw.foodInvoiceNumber ?? raw.FoodInvoiceNumber ?? raw.invoiceNumber ?? raw.InvoiceNumber ?? undefined,
+      platformInvoiceNumber: raw.platformInvoiceNumber ?? raw.PlatformInvoiceNumber ?? undefined,
+      platformFeeGstAmount:
+        raw.platformFeeGstAmount != null || raw.PlatformFeeGstAmount != null
+          ? Number(raw.platformFeeGstAmount ?? raw.PlatformFeeGstAmount ?? 0)
+          : undefined,
+      isEcoSection95: Boolean(raw.isEcoSection95 ?? raw.IsEcoSection95 ?? false),
+      foodCgstPercentage:
+        raw.foodCgstPercentage != null || raw.FoodCgstPercentage != null
+          ? Number(raw.foodCgstPercentage ?? raw.FoodCgstPercentage ?? 0)
+          : undefined,
+      foodSgstPercentage:
+        raw.foodSgstPercentage != null || raw.FoodSgstPercentage != null
+          ? Number(raw.foodSgstPercentage ?? raw.FoodSgstPercentage ?? 0)
+          : undefined,
+      collectorType: raw.collectorType ?? raw.CollectorType ?? undefined,
+      ecoGstNumber: raw.ecoGstNumber ?? raw.EcoGstNumber ?? undefined,
+      placeOfSupplyStateCode: raw.placeOfSupplyStateCode ?? raw.PlaceOfSupplyStateCode ?? undefined,
+      platformLegalName: raw.platformLegalName ?? raw.PlatformLegalName ?? undefined,
+      platformGstin: raw.platformGstin ?? raw.PlatformGstin ?? raw.ecoGstNumber ?? raw.EcoGstNumber ?? undefined,
+      platformAddress: raw.platformAddress ?? raw.PlatformAddress ?? undefined,
+      platformStateCode: raw.platformStateCode ?? raw.PlatformStateCode ?? undefined,
+      platformStateName: raw.platformStateName ?? raw.PlatformStateName ?? undefined,
+      isBilledByPlatform: Boolean(
+        raw.isBilledByPlatform ??
+          raw.IsBilledByPlatform ??
+          raw.isEcoSection95 ??
+          raw.IsEcoSection95 ??
+          isDelivery ??
+          (orderTypeId === 2 || orderTypeId === 3)
+      ),
     };
   }
 
@@ -648,15 +708,36 @@ export class OrderRemoteDataSource {
 
   /**
    * POST /api/Order/{orderId}/Status
-   * Updates the workflow status of an order (e.g. Confirmed, Preparing, Ready, Served)
+   * Updates the workflow status of an order with optional 4-digit handover OTP verification.
    */
-  async updateOrderStatus(orderId: number, status: string): Promise<boolean> {
+  async updateOrderStatusDetailed(
+    orderId: number,
+    status: string,
+    handoverOtp?: string
+  ): Promise<{ success: boolean; errorCode?: string; message?: string }> {
     try {
-      const response = await apiClient.post(`/Order/${orderId}/Status`, { status });
-      return response.status === 200 || response.status === 204;
-    } catch {
-      return false;
+      const payload: Record<string, string> = { status };
+      if (handoverOtp && handoverOtp.trim()) {
+        payload.handoverOtp = handoverOtp.trim();
+      }
+      const response = await apiClient.post(`/Order/${orderId}/Status`, payload);
+      return {
+        success: response.status === 200 || response.status === 204,
+        message: response.data?.message,
+      };
+    } catch (err: any) {
+      const data = err?.response?.data;
+      return {
+        success: false,
+        errorCode: data?.errorCode ?? data?.ErrorCode,
+        message: data?.message ?? data?.Message ?? err?.message ?? 'Failed to update order status',
+      };
     }
+  }
+
+  async updateOrderStatus(orderId: number, status: string, handoverOtp?: string): Promise<boolean> {
+    const res = await this.updateOrderStatusDetailed(orderId, status, handoverOtp);
+    return res.success;
   }
 
   /**

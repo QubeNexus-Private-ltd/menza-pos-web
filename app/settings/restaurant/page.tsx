@@ -126,6 +126,9 @@ export default function RestaurantConfigPage() {
   const [imageUrl, setImageUrl] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [gstNumber, setGstNumber] = useState('');
+  const [fssaiNumber, setFssaiNumber] = useState('');
+  const [fssaiExpiryDate, setFssaiExpiryDate] = useState('');
+  const [storeSlug, setStoreSlug] = useState('');
   const [cgstRate, setCgstRate] = useState('2.5');
   const [sgstRate, setSgstRate] = useState('2.5');
   const [isOpen, setIsOpen] = useState(true);
@@ -293,6 +296,9 @@ export default function RestaurantConfigPage() {
         setImageUrl(c.imageUrl || activeRestaurant?.imageUrl || '');
         setLogoUrl(c.logoUrl || activeRestaurant?.logoUrl || '');
         setGstNumber(c.gstNumber || '');
+        setFssaiNumber(c.fssaiNumber || '');
+        setFssaiExpiryDate(c.fssaiExpiryDate ? String(c.fssaiExpiryDate).slice(0, 10) : '');
+        setStoreSlug(c.storeSlug || '');
         setCgstRate(String(c.cgstPercentage ?? 2.5));
         setSgstRate(String(c.sgstPercentage ?? 2.5));
         setDineInPaymentMode(((c.dineInPaymentMode || 'PREPAID').toUpperCase() === 'POSTPAID' ? 'POSTPAID' : 'PREPAID'));
@@ -523,6 +529,9 @@ export default function RestaurantConfigPage() {
           imageUrl: imageUrl.trim(),
           logoUrl: logoUrl.trim(),
           gstNumber: gstNumber.trim(),
+          fssaiNumber: fssaiNumber.trim(),
+          fssaiExpiryDate: fssaiExpiryDate || null,
+          storeSlug: storeSlug.trim().toLowerCase(),
           cgstPercentage: parseFloat(cgstRate) || 0,
           sgstPercentage: parseFloat(sgstRate) || 0,
           dineInPaymentMode,
@@ -1420,7 +1429,51 @@ export default function RestaurantConfigPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
+                    Direct Storefront URL Slug (Optional)
+                  </label>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <div className="flex-1 flex items-center rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] overflow-hidden focus-within:border-[#E87916]">
+                      <span className="px-3 py-2.5 text-[11px] font-bold text-[#64748B] bg-[#EFECE6] dark:bg-[#1A2029] border-r border-[#E8E5DF] dark:border-[#26323E] select-none shrink-0">
+                        menzaorder.co.in/
+                      </span>
+                      <input
+                        type="text"
+                        value={storeSlug}
+                        onChange={(e) =>
+                          setStoreSlug(
+                            e.target.value
+                              .toLowerCase()
+                              .replace(/[^a-z0-9-]+/g, '-')
+                              .replace(/^-+|-+$/g, '')
+                          )
+                        }
+                        placeholder="e.g. spice-villa"
+                        className="w-full bg-transparent px-3 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none"
+                      />
+                    </div>
+                    {storeSlug && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                            navigator.clipboard.writeText(`https://menzaorder.co.in/${storeSlug}`);
+                            showToast('Direct storefront link copied!', 'success');
+                          }
+                        }}
+                        className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-3 py-2 text-[11px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] shrink-0"
+                      >
+                        Copy Store URL
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-1">
+                    Share this clean link on Google Business Profile, Instagram, WhatsApp, and printed parcel stickers.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">City</label>
                   <input
@@ -1493,6 +1546,36 @@ export default function RestaurantConfigPage() {
                     min="0"
                     value={sgstRate}
                     onChange={(e) => setSgstRate(e.target.value)}
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#E8E5DF] dark:border-[#26323E]">
+                <div>
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
+                    FSSAI License / Reg No. (14 Digits)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={14}
+                    value={fssaiNumber}
+                    onChange={(e) => setFssaiNumber(e.target.value.replace(/\D/g, '').slice(0, 14))}
+                    placeholder="e.g. 11423850000123"
+                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
+                  />
+                  <p className="text-[11px] text-[#64748B] mt-1">
+                    Displayed on digital storefronts &amp; printed bills per FSSAI mandate.
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
+                    FSSAI License Expiry Date
+                  </label>
+                  <input
+                    type="date"
+                    value={fssaiExpiryDate}
+                    onChange={(e) => setFssaiExpiryDate(e.target.value)}
                     className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>

@@ -63,6 +63,7 @@ const WalletRechargeModal = dynamic(
   () => import('@/components/common/WalletRechargeModal').then((mod) => mod.WalletRechargeModal),
   { ssr: false }
 );
+import { HandoverOtpModal } from '@/components/orders/HandoverOtpModal';
 import {
   PipelineStageKey,
   DashboardPipelineStages,
@@ -71,6 +72,7 @@ import {
   getOrderStatusBadge,
   getNextRecommendedStatus,
   isOrderSettled,
+  shouldPromptHandoverOtp,
 } from '@/lib/utils/orderStatusEngine';
 import { extractUserRoles } from '@shared/core/auth/rolePermissions';
 import { isSalesPersonUser } from '@/lib/auth/permissions';
@@ -169,6 +171,12 @@ export default function DashboardPage() {
   const [activePipelineStage, setActivePipelineStage] = useState<PipelineStageKey>('ALL');
   const [selectedOrder, setSelectedOrder] = useState<OrderMaster | null>(null);
   const [settlingOrder, setSettlingOrder] = useState<OrderMaster | null>(null);
+  const [otpPrompt, setOtpPrompt] = useState<{
+    order: OrderMaster;
+    targetStatus: string;
+    errorMessage?: string | null;
+    isSubmitting?: boolean;
+  } | null>(null);
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [storeQrOpen, setStoreQrOpen] = useState(false);
 
@@ -456,15 +464,55 @@ export default function DashboardPage() {
   }, [currentRestId, isSuperAdmin, loadDashboardData]);
 
   // Status progression action from drawer or row
-  const handleUpdateOrderStatus = async (orderId: number, nextStatus: string) => {
-    try {
-      await orderRemoteDataSource.updateOrderStatus(orderId, nextStatus);
-      await loadDashboardData();
-      if (selectedOrder?.id === orderId) {
-        setSelectedOrder((prev) => (prev ? { ...prev, status: nextStatus as any } : null));
+  const executeStatusUpdate = async (orderId: number, nextStatus: string, handoverOtp?: string) => {
+    const res = await orderRemoteDataSource.updateOrderStatusDetailed(orderId, nextStatus, handoverOtp);
+    if (!res.success) {
+      if (res.errorCode === 'HANDOVER_OTP_REQUIRED' && !handoverOtp) {
+        const matchOrder = recentOrders.find((o) => o.id === orderId) || selectedOrder;
+        if (matchOrder) {
+          setOtpPrompt({ order: matchOrder, targetStatus: nextStatus });
+          return;
+        }
       }
+      throw new Error(res.message || `Could not update Order #${orderId} to ${nextStatus}.`);
+    }
+    await loadDashboardData();
+    if (selectedOrder?.id === orderId) {
+      setSelectedOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: nextStatus as any,
+              isHandoverOtpVerified: handoverOtp ? true : prev.isHandoverOtpVerified,
+            }
+          : null
+      );
+    }
+  };
+
+  const handleUpdateOrderStatus = async (orderId: number, nextStatus: string) => {
+    const matchOrder = recentOrders.find((o) => o.id === orderId) || selectedOrder;
+    if (matchOrder && shouldPromptHandoverOtp(matchOrder, nextStatus)) {
+      setOtpPrompt({ order: matchOrder, targetStatus: nextStatus });
+      return;
+    }
+    try {
+      await executeStatusUpdate(orderId, nextStatus);
     } catch (err: any) {
       alert(`Failed to update status: ${err?.message || 'Server error'}`);
+    }
+  };
+
+  const handleConfirmHandoverOtp = async (otp: string) => {
+    if (!otpPrompt) return;
+    setOtpPrompt((prev) => (prev ? { ...prev, isSubmitting: true, errorMessage: null } : null));
+    try {
+      await executeStatusUpdate(otpPrompt.order.id, otpPrompt.targetStatus, otp);
+      setOtpPrompt(null);
+    } catch (err: any) {
+      setOtpPrompt((prev) =>
+        prev ? { ...prev, isSubmitting: false, errorMessage: err?.message || 'Invalid handover OTP.' } : null
+      );
     }
   };
 
@@ -1019,7 +1067,13 @@ export default function DashboardPage() {
                       const norm = normalizeOrderStatus(order.status);
                       const isSettled = isOrderSettled(order);
                       const token = formatTokenDisplay(order);
-                      const nextProg = getNextRecommendedStatus(order.status, order.orderTypeName, order.tableId);
+                      const nextProg = getNextRecommendedStatus(
+                        order.status,
+                        order.orderTypeName,
+                        order.tableId,
+                        order.orderTypeId,
+                        order.isDeliveryOrder
+                      );
                       const orderTypeLabel = order.orderTypeName || (order.tableName || order.tableId ? 'Dine-In' : 'Takeaway');
 
                       return (
@@ -1156,7 +1210,13 @@ export default function DashboardPage() {
                         const norm = normalizeOrderStatus(order.status);
                         const isSettled = isOrderSettled(order);
                         const token = formatTokenDisplay(order);
-                        const nextProg = getNextRecommendedStatus(order.status, order.orderTypeName, order.tableId);
+                        const nextProg = getNextRecommendedStatus(
+                          order.status,
+                          order.orderTypeName,
+                          order.tableId,
+                          order.orderTypeId,
+                          order.isDeliveryOrder
+                        );
                         const orderTypeLabel = order.orderTypeName || (order.tableName || order.tableId ? 'Dine-In' : 'Takeaway');
 
                         return (
@@ -1331,6 +1391,16 @@ export default function DashboardPage() {
           }}
         />
       )}
+      {/* Handover OTP Verification Modal */}
+      <HandoverOtpModal
+        isOpen={Boolean(otpPrompt)}
+        order={otpPrompt?.order ?? null}
+        targetStatus={otpPrompt?.targetStatus ?? ''}
+        isSubmitting={Boolean(otpPrompt?.isSubmitting)}
+        errorMessage={otpPrompt?.errorMessage}
+        onClose={() => setOtpPrompt(null)}
+        onConfirm={handleConfirmHandoverOtp}
+      />
     </AuthGuard>
   );
 }

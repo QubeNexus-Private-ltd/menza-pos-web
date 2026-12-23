@@ -20,6 +20,7 @@ export interface ScannedInvoiceItem {
   priceDifferencePercent?: number;
   isNewIngredient?: boolean;
   confidence?: number;
+  unitConversionNote?: string;
 }
 
 export interface ScannedInvoiceResult {
@@ -30,6 +31,10 @@ export interface ScannedInvoiceResult {
   totalAmount: number;
   scannedImageUrl?: string;
   confidenceScore: number;
+  isFallback?: boolean;
+  fallbackReason?: string;
+  isDuplicateWarning?: boolean;
+  warnings?: string[];
   status: string;
   items: ScannedInvoiceItem[];
 }
@@ -196,6 +201,78 @@ export interface PagedScannedInvoiceResponse {
   totalPages: number;
 }
 
+export interface DishMarginAlert {
+  menuItemId: number;
+  menuItemName: string;
+  sellingPrice: number;
+  previousRecipeCost: number;
+  newRecipeCost: number;
+  previousMarginPercent: number;
+  newMarginPercent: number;
+  marginDeltaPercent: number;
+  triggerIngredientName: string;
+  costIncreasePercent: number;
+  severity: string;
+}
+
+export interface ConfirmInvoiceResponse {
+  success: boolean;
+  message: string;
+  marginAlerts?: DishMarginAlert[];
+}
+
+export interface IngredientForecastItem {
+  ingredientId: number;
+  ingredientName: string;
+  unitName: string;
+  currentStock: number;
+  minimumReorderLevel: number;
+  lastPurchaseCostPerUnit: number;
+  avgDailyUsage: number;
+  totalOutflowPeriod: number;
+  saleOutflowPeriod: number;
+  wasteOutflowPeriod: number;
+  estimatedDaysRemaining?: number | null;
+  suggestedReorderQty: number;
+  estimatedReorderCost: number;
+  urgency: 'OutOfStock' | 'Critical' | 'Warning' | 'Healthy' | 'NoUsage' | string;
+  preferredVendorName?: string;
+  lastPurchaseDate?: string;
+}
+
+export interface StockForecastResponse {
+  lookbackDays: number;
+  totalIngredients: number;
+  outOfStockCount: number;
+  criticalCount: number;
+  warningCount: number;
+  healthyCount: number;
+  estimatedTotalReorderBudget: number;
+  items: IngredientForecastItem[];
+}
+
+export interface SuggestedRecipeIngredient {
+  ingredientId: number;
+  ingredientName: string;
+  quantityRequired: number;
+  unitName: string;
+  wastageBufferPercent: number;
+  costPerUnit: number;
+  lineCost: number;
+  notes?: string;
+}
+
+export interface AiRecipeSuggestionResponse {
+  menuItemId: number;
+  menuItemName: string;
+  sellingPrice: number;
+  isAiFallback: boolean;
+  reasoningSummary: string;
+  estimatedFoodCost: number;
+  estimatedMarginPercent: number;
+  ingredients: SuggestedRecipeIngredient[];
+}
+
 export class WebInventoryService {
   static async scanInvoice(restaurantId: number, file: File): Promise<ScannedInvoiceResult> {
     const rid = resolveRestId(restaurantId);
@@ -216,9 +293,9 @@ export class WebInventoryService {
     return response.data;
   }
 
-  static async confirmInvoice(restaurantId: number, payload: ConfirmInvoicePayload): Promise<{ success: boolean; message: string }> {
+  static async confirmInvoice(restaurantId: number, payload: ConfirmInvoicePayload): Promise<ConfirmInvoiceResponse> {
     const rid = resolveRestId(restaurantId);
-    const response = await apiClient.post<{ success: boolean; message: string }>(
+    const response = await apiClient.post<ConfirmInvoiceResponse>(
       `/Inventory/invoices/confirm?restaurantId=${rid}`,
       payload
     );
@@ -474,5 +551,30 @@ export class WebInventoryService {
       page: 1,
     });
     return result.items || [];
+  }
+
+  static async getDemandForecast(restaurantId: number, lookbackDays = 14): Promise<StockForecastResponse> {
+    const rid = resolveRestId(restaurantId);
+    const response = await apiClient.get<StockForecastResponse>(
+      `/Inventory/forecast?restaurantId=${rid}&lookbackDays=${lookbackDays}`
+    );
+    return response.data;
+  }
+
+  static async getLowMarginAlerts(restaurantId: number, targetMarginPercent = 55): Promise<DishMarginAlert[]> {
+    const rid = resolveRestId(restaurantId);
+    const response = await apiClient.get<DishMarginAlert[]>(
+      `/Inventory/margin-alerts?restaurantId=${rid}&targetMarginPercent=${targetMarginPercent}`
+    );
+    return response.data || [];
+  }
+
+  static async suggestRecipeBom(restaurantId: number, menuItemId: number): Promise<AiRecipeSuggestionResponse> {
+    const rid = resolveRestId(restaurantId);
+    const response = await apiClient.post<AiRecipeSuggestionResponse>(
+      `/Inventory/recipes/${menuItemId}/ai-suggest?restaurantId=${rid}`,
+      {}
+    );
+    return response.data;
   }
 }

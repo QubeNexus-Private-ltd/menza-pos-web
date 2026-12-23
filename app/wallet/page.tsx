@@ -28,6 +28,10 @@ import { PaymentGatewayService, isRazorpayActive } from '@/payments/paymentGatew
 import { PdfLedgerGenerator } from '@shared/core/utils/pdfLedgerGenerator';
 import { WalletEvents } from '@shared/core/utils/walletEvents';
 import { TaxInvoiceModal, TaxInvoiceItem } from '@/components/invoice/TaxInvoiceModal';
+import {
+  PLATFORM_SUPPLIER_DEFAULTS,
+  computeInclusiveGstBreakup,
+} from '@shared/core/constants/platformSupplier';
 
 type LedgerFilterTab = 'ALL' | 'CREDIT' | 'DEBIT' | 'REFUND';
 type LedgerCategoryFilter = 'ALL' | 'PLATFORM_FEE' | 'RECHARGE' | 'REFUND' | 'BONUS' | 'ADJUSTMENT';
@@ -160,21 +164,24 @@ export default function WalletPage() {
       paymentReference: tx.paymentReference,
       orderId: tx.orderId,
 
-      // Supplier (Menza Platform)
-      supplierLegalName: pGst?.platformLegalName,
-      supplierTradeName: pGst?.platformTradeName,
-      supplierGstin: pGst?.platformGstin,
-      supplierPan: pGst?.platformPan,
-      supplierStateCode: pGst?.platformStateCode,
-      supplierStateName: pGst?.platformStateName,
-      supplierAddress: pGst?.platformAddress,
-      supplierEmail: pGst?.supportEmail,
-      supplierWebsite: pGst?.websiteUrl,
+      // Supplier (Qubenexus Technologies Private Limited)
+      supplierLegalName: pGst?.platformLegalName || PLATFORM_SUPPLIER_DEFAULTS.platformLegalName,
+      supplierTradeName: pGst?.platformTradeName || PLATFORM_SUPPLIER_DEFAULTS.platformTradeName,
+      supplierGstin: pGst?.platformGstin || PLATFORM_SUPPLIER_DEFAULTS.platformGstin,
+      supplierPan: pGst?.platformPan || PLATFORM_SUPPLIER_DEFAULTS.platformPan,
+      supplierCin: pGst?.platformCin || PLATFORM_SUPPLIER_DEFAULTS.platformCin,
+      supplierStateCode: pGst?.platformStateCode || PLATFORM_SUPPLIER_DEFAULTS.platformStateCode,
+      supplierStateName: pGst?.platformStateName || PLATFORM_SUPPLIER_DEFAULTS.platformStateName,
+      supplierAddress: pGst?.platformAddress || PLATFORM_SUPPLIER_DEFAULTS.platformAddress,
+      supplierEmail: pGst?.supportEmail || PLATFORM_SUPPLIER_DEFAULTS.supportEmail,
+      supplierWebsite: pGst?.websiteUrl || PLATFORM_SUPPLIER_DEFAULTS.websiteUrl,
 
       // Restaurant (Recipient)
       restaurantName: wallet?.restaurantName || activeRestaurant?.restaurantName || 'Restaurant Partner',
       restaurantId: currentRestId,
       outletAddress: (activeRestaurant as any)?.address || (activeRestaurant as any)?.outletAddress || (activeRestaurant as any)?.restaurantAddress,
+      recipientState: (activeRestaurant as any)?.state,
+      recipientStateCode: (activeRestaurant as any)?.stateCode,
       ownerName: (activeRestaurant as any)?.ownerName || user?.name,
       contactPhone: user?.mobile || (activeRestaurant as any)?.ownerMobile || (activeRestaurant as any)?.phone,
       customerEmail: (user as any)?.email,
@@ -182,13 +189,15 @@ export default function WalletPage() {
 
       itemTitle: 'Prepaid Platform Fee & SMS Top-Up Wallet Recharge',
       itemDescription: 'IT Business Support Services & prepaid credit top-up for order platform fees and transactional customer SMS',
-      sacCode: pGst?.walletSacCode || '998599',
+      sacCode: pGst?.walletSacCode || PLATFORM_SUPPLIER_DEFAULTS.walletSacCode,
       totalAmount: tx.amount,
       baseAmount: tx.baseAmount,
       taxAmount: tx.taxAmount,
-      taxPercentage: tx.taxPercentage || pGst?.defaultGstPercentage || 18,
-      cgstPercentage: pGst?.cgstPercentage || (tx.taxPercentage ? tx.taxPercentage / 2 : 9),
-      sgstPercentage: pGst?.sgstPercentage || (tx.taxPercentage ? tx.taxPercentage / 2 : 9),
+      cgstAmount: tx.cgstAmount,
+      sgstAmount: tx.sgstAmount,
+      taxPercentage: tx.taxPercentage || pGst?.defaultGstPercentage || PLATFORM_SUPPLIER_DEFAULTS.defaultGstPercentage,
+      cgstPercentage: tx.cgstPercentage ?? pGst?.cgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.cgstPercentage,
+      sgstPercentage: tx.sgstPercentage ?? pGst?.sgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.sgstPercentage,
     };
     setSelectedInvoice(invoiceItem);
     setInvoiceModalOpen(true);
@@ -631,13 +640,24 @@ export default function WalletPage() {
     undefined;
 
   const platformGstInfo = wallet?.platformGst;
-  const gstRate = platformGstInfo?.defaultGstPercentage ?? 18;
-  const cgstRate = platformGstInfo?.cgstPercentage ?? gstRate / 2;
-  const sgstRate = platformGstInfo?.sgstPercentage ?? gstRate / 2;
-  const rechargeBaseAmount = Math.round((rechargeAmount / (1 + gstRate / 100)) * 100) / 100;
-  const rechargeTaxAmount = Math.round((rechargeAmount - rechargeBaseAmount) * 100) / 100;
-  const rechargeCgstAmount = Math.round((rechargeBaseAmount * (cgstRate / 100)) * 100) / 100;
-  const rechargeSgstAmount = Math.round((rechargeTaxAmount - rechargeCgstAmount) * 100) / 100;
+  const gstRate = platformGstInfo?.defaultGstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.defaultGstPercentage;
+  const rechargeGst = computeInclusiveGstBreakup({
+    totalAmount: rechargeAmount,
+    taxPercentage: gstRate,
+    cgstPercentage: platformGstInfo?.cgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.cgstPercentage,
+    sgstPercentage: platformGstInfo?.sgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.sgstPercentage,
+    supplierStateCode: platformGstInfo?.platformStateCode ?? PLATFORM_SUPPLIER_DEFAULTS.platformStateCode,
+    supplierStateName: platformGstInfo?.platformStateName ?? PLATFORM_SUPPLIER_DEFAULTS.platformStateName,
+    recipientStateCode: (activeRestaurant as any)?.stateCode,
+    recipientState: (activeRestaurant as any)?.state,
+    recipientGstin: recipientGst,
+    recipientAddress: (activeRestaurant as any)?.address || (activeRestaurant as any)?.outletAddress,
+  });
+  const cgstRate = rechargeGst.cgstRate;
+  const sgstRate = rechargeGst.sgstRate;
+  const rechargeBaseAmount = rechargeGst.baseAmount;
+  const rechargeCgstAmount = rechargeGst.cgstAmount;
+  const rechargeSgstAmount = rechargeGst.sgstAmount;
 
   return (
     <AuthGuard>
@@ -823,17 +843,17 @@ export default function WalletPage() {
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-extrabold text-[#172033] dark:text-[#F8FAFC]">
-                    Menza Platform Supplier:
+                    Platform Supplier:
                   </span>
                   <span className="font-semibold text-[#172033] dark:text-[#E2E8F0]">
-                    {platformGstInfo?.platformLegalName || 'Menza Technologies Private Limited'}
+                    {platformGstInfo?.platformLegalName || PLATFORM_SUPPLIER_DEFAULTS.platformLegalName}
                   </span>
                   <span className="font-mono font-black text-[#E87916] bg-[#FFEBD6] dark:bg-[#E87916]/15 px-2 py-0.5 rounded border border-[#E87916]/25">
-                    GSTIN: {platformGstInfo?.platformGstin || '27AABCM8821F1ZX'}
+                    GSTIN: {platformGstInfo?.platformGstin || PLATFORM_SUPPLIER_DEFAULTS.platformGstin}
                   </span>
                 </div>
                 <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                  Inclusive GST {gstRate}% (CGST {cgstRate}% + SGST {sgstRate}%) • Tax Invoice issued on every recharge
+                  Inclusive GST {gstRate}% ({rechargeGst.isInterState ? `IGST ${rechargeGst.igstRate}%` : `CGST ${cgstRate}% + SGST ${sgstRate}%`}) • SAC: {platformGstInfo?.walletSacCode || PLATFORM_SUPPLIER_DEFAULTS.walletSacCode} • Tax Invoice issued on every recharge
                 </p>
               </div>
             </div>
@@ -1394,14 +1414,23 @@ export default function WalletPage() {
                         <span>Net Value (Taxable Base)</span>
                         <span className="font-mono font-semibold text-[#172033] dark:text-[#F8FAFC]">₹{formatCurrency(rechargeBaseAmount)}</span>
                       </div>
-                      <div className="flex justify-between">
-                        <span>Central GST (CGST @ {cgstRate}%)</span>
-                        <span className="font-mono">₹{formatCurrency(rechargeCgstAmount)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>State GST (SGST @ {sgstRate}%)</span>
-                        <span className="font-mono">₹{formatCurrency(rechargeSgstAmount)}</span>
-                      </div>
+                      {rechargeGst.isInterState ? (
+                        <div className="flex justify-between">
+                          <span>Integrated GST (IGST @ {rechargeGst.igstRate}%)</span>
+                          <span className="font-mono">₹{formatCurrency(rechargeGst.igstAmount)}</span>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex justify-between">
+                            <span>Central GST (CGST @ {cgstRate}%)</span>
+                            <span className="font-mono">₹{formatCurrency(rechargeCgstAmount)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>State GST (SGST @ {sgstRate}%)</span>
+                            <span className="font-mono">₹{formatCurrency(rechargeSgstAmount)}</span>
+                          </div>
+                        </>
+                      )}
                       <div className="flex justify-between font-bold text-[#172033] dark:text-[#F8FAFC] pt-1 border-t border-[#E8E5DF] dark:border-[#26323E]">
                         <span>Total Payable (incl. {gstRate}% GST)</span>
                         <span className="font-mono text-[#E87916] font-extrabold">₹{formatCurrency(rechargeAmount)}</span>
@@ -1409,9 +1438,13 @@ export default function WalletPage() {
                     </div>
 
                     <div className="pt-2 border-t border-[#E8E5DF] dark:border-[#26323E] text-[10px] space-y-1 text-[#64748B] dark:text-[#94A3B8]">
-                      <div className="flex items-center justify-between">
-                        <span>Paying to: <strong>{platformGstInfo?.platformLegalName || 'Menza Technologies Pvt Ltd'}</strong></span>
-                        <span className="font-mono font-bold text-[#E87916]">GSTIN: {platformGstInfo?.platformGstin || '27AABCM8821F1ZX'}</span>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span>Paying to: <strong>{platformGstInfo?.platformLegalName || PLATFORM_SUPPLIER_DEFAULTS.platformLegalName}</strong></span>
+                        <span className="font-mono font-bold text-[#E87916]">GSTIN: {platformGstInfo?.platformGstin || PLATFORM_SUPPLIER_DEFAULTS.platformGstin}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span>CIN: <strong className="font-mono">{platformGstInfo?.platformCin || PLATFORM_SUPPLIER_DEFAULTS.platformCin}</strong></span>
+                        <span>SAC: <strong className="font-mono">{platformGstInfo?.walletSacCode || PLATFORM_SUPPLIER_DEFAULTS.walletSacCode}</strong> • PoS: {rechargeGst.placeOfSupplyCode} - {rechargeGst.placeOfSupplyName}</span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span>Billed to: <strong>{wallet?.restaurantName || activeRestaurant?.restaurantName || 'Restaurant Partner'}</strong></span>

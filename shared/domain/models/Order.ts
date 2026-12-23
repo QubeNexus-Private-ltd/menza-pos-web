@@ -4,8 +4,10 @@ export type OrderStatus =
   | 'Confirmed'
   | 'Preparing'
   | 'Ready'
+  | 'OutForDelivery'
   | 'Served'
   | 'Delivered'
+  | 'PickedUp'
   | 'Completed'
   | 'Cancelled'
   | 'Settled'
@@ -19,7 +21,7 @@ export const OrderStatusHelper = {
   isActive: (status?: string): boolean => {
     if (!status) return false;
     const s = status.toLowerCase();
-    return ['placed', 'confirmed', 'preparing', 'ready', 'served', 'delivered'].includes(s);
+    return ['placed', 'confirmed', 'preparing', 'ready', 'outfordelivery', 'out_for_delivery', 'served', 'delivered', 'pickedup', 'picked_up'].includes(s);
   },
   isTerminal: (status?: string): boolean => {
     if (!status) return false;
@@ -42,6 +44,7 @@ export interface OrderItem {
   cookingInstruction?: string;
   gstRate?: number;
   gstAmount?: number;
+  hsnCode?: string;
   stationCode?: string;
   stationName?: string;
   stationBadgeColor?: string;
@@ -84,6 +87,8 @@ export interface OrderMaster {
   pickupToken?: string;
   tokenNumber?: number | string;
   gstNumber?: string;
+  fssaiNumber?: string;
+  storeSlug?: string;
   address?: string;
   city?: string;
   state?: string;
@@ -102,6 +107,24 @@ export interface OrderMaster {
   platformFee?: number;
   deliveryDistanceKm?: number;
   isDeliveryOrder?: boolean;
+  requiresHandoverOtp?: boolean;
+  isHandoverOtpVerified?: boolean;
+  invoiceNumber?: string;
+  foodInvoiceNumber?: string;
+  platformInvoiceNumber?: string;
+  platformFeeGstAmount?: number;
+  isEcoSection95?: boolean;
+  foodCgstPercentage?: number;
+  foodSgstPercentage?: number;
+  collectorType?: string;
+  ecoGstNumber?: string;
+  placeOfSupplyStateCode?: string;
+  platformLegalName?: string;
+  platformGstin?: string;
+  platformAddress?: string;
+  platformStateCode?: string;
+  platformStateName?: string;
+  isBilledByPlatform?: boolean;
 }
 
 export interface PlaceOrderItemRequest {

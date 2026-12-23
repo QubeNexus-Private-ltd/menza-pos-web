@@ -1539,8 +1539,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           const isSettled =
             latestIncomingOrder.eventType === 'SETTLED' ||
             statusUpper === 'SETTLED' ||
-            statusUpper === 'COMPLETED' ||
-            statusUpper === 'PAID';
+            statusUpper === 'COMPLETED';
           const isReady = statusUpper === 'READY';
           const isPreparing = statusUpper === 'PREPARING' || statusUpper === 'COOKING';
           const isServed = statusUpper === 'SERVED' || statusUpper === 'DELIVERED';

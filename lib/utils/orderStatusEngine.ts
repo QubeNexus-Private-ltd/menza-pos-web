@@ -10,8 +10,10 @@ export const OrderStatuses = {
   Confirmed: 'Confirmed',
   Preparing: 'Preparing',
   Ready: 'Ready',
+  OutForDelivery: 'OutForDelivery',
   Served: 'Served',
   Delivered: 'Delivered',
+  PickedUp: 'PickedUp',
   Completed: 'Completed',
   Cancelled: 'Cancelled',
   Settled: 'Settled',
@@ -25,8 +27,10 @@ export const ActiveOrderStatuses: readonly string[] = [
   OrderStatuses.Confirmed,
   OrderStatuses.Preparing,
   OrderStatuses.Ready,
+  OrderStatuses.OutForDelivery,
   OrderStatuses.Served,
   OrderStatuses.Delivered,
+  OrderStatuses.PickedUp,
 ];
 
 export const TerminalOrderStatuses: readonly string[] = [
@@ -57,11 +61,17 @@ export function normalizeOrderStatus(rawStatus?: string | null): OrderStatusKey 
       return OrderStatuses.Preparing;
     case 'READY':
       return OrderStatuses.Ready;
+    case 'OUTFORDELIVERY':
+    case 'OUT_FOR_DELIVERY':
+    case 'DISPATCHED':
+      return OrderStatuses.OutForDelivery;
     case 'SERVED':
       return OrderStatuses.Served;
     case 'DELIVERED':
-    case 'PICKED_UP':
       return OrderStatuses.Delivered;
+    case 'PICKED_UP':
+    case 'PICKEDUP':
+      return OrderStatuses.PickedUp;
     case 'COMPLETED':
       return OrderStatuses.Completed;
     case 'CANCELLED':
@@ -69,8 +79,9 @@ export function normalizeOrderStatus(rawStatus?: string | null): OrderStatusKey 
     case 'VOIDED':
       return OrderStatuses.Cancelled;
     case 'SETTLED':
-    case 'PAID':
       return OrderStatuses.Settled;
+    case 'PAID':
+      return OrderStatuses.Confirmed;
     default:
       return OrderStatuses.Placed;
   }
@@ -86,9 +97,28 @@ export function isStatusTerminal(status?: string | null): boolean {
   return TerminalOrderStatuses.includes(norm);
 }
 
+export function isNonDineInFulfillmentOrder(order?: Partial<any> | null): boolean {
+  if (!order) return false;
+  const orderTypeId = Number(order.orderTypeId ?? order.OrderTypeId ?? 0);
+  if (orderTypeId === 2 || orderTypeId === 3) return true;
+  if (order.isHomeDelivery === true || order.IsHomeDelivery === true || order.isDeliveryOrder === true) {
+    return true;
+  }
+  const typeText = String(
+    order.orderTypeName ??
+    order.OrderTypeName ??
+    order.orderType ??
+    order.deliveryType ??
+    order.DeliveryType ??
+    ''
+  ).toLowerCase();
+  return typeText.includes('delivery') || typeText.includes('pickup') || typeText.includes('takeaway');
+}
+
 /**
- * Authoritative settlement check matching F:\MenzaPos OrderDTO.IsSettled
- * Returns true if the order is settled or paid by any financial or lifecycle signal.
+ * Authoritative settlement check matching MenzaPOS OrderDTO.IsSettled.
+ * For Home Delivery & Self-Pickup, prepaid payment alone does NOT mark an order settled;
+ * it becomes settled only after handover/completion (Delivered, PickedUp, Completed, or Settled).
  */
 export function isOrderSettled(order?: Partial<any> | null): boolean {
   if (!order) return false;
@@ -102,18 +132,40 @@ export function isOrderSettled(order?: Partial<any> | null): boolean {
   const norm = normalizeOrderStatus(rawStatus);
   if (norm === OrderStatuses.Cancelled) return false;
 
-  // 1. Explicit Settled or Completed status
-  if (norm === OrderStatuses.Settled || norm === OrderStatuses.Completed) return true;
+  // Active kitchen / pre-fulfillment lifecycle statuses are NEVER settled,
+  // even when payment has been collected upfront (PaymentStatus = Paid / SettledDateUtc).
+  if (
+    norm === OrderStatuses.PendingPayment ||
+    norm === OrderStatuses.Placed ||
+    norm === OrderStatuses.Confirmed ||
+    norm === OrderStatuses.Preparing ||
+    norm === OrderStatuses.Ready ||
+    norm === OrderStatuses.OutForDelivery
+  ) {
+    return false;
+  }
 
-  // 2. Check Payment Status (PAID or SUCCESS)
   const pay = String(
     order.paymentStatus ??
     order.PaymentStatus ??
     order.payment_status ??
     ''
   ).trim().toUpperCase();
+  const isPaid = pay === 'PAID' || pay === 'SUCCESS' || pay === 'CAPTURED';
 
-  if (pay === 'PAID' || pay === 'SUCCESS') return true;
+  if (isNonDineInFulfillmentOrder(order)) {
+    return (
+      norm === OrderStatuses.Settled ||
+      norm === OrderStatuses.Completed ||
+      ((norm === OrderStatuses.Delivered || norm === OrderStatuses.PickedUp) && isPaid)
+    );
+  }
+
+  // 1. Explicit Settled or Completed status
+  if (norm === OrderStatuses.Settled || norm === OrderStatuses.Completed) return true;
+
+  // 2. Check Payment Status (PAID or SUCCESS)
+  if (isPaid) return true;
 
   // 3. Check SettledDateUtc
   const settledDate =
@@ -169,7 +221,16 @@ export function canTransitionOrderStatus(current?: string | null, target?: strin
 
     case OrderStatuses.Ready:
       return (
+        tgt === OrderStatuses.OutForDelivery ||
         tgt === OrderStatuses.Served ||
+        tgt === OrderStatuses.Delivered ||
+        tgt === OrderStatuses.PickedUp ||
+        tgt === OrderStatuses.Completed ||
+        tgt === OrderStatuses.Settled
+      );
+
+    case OrderStatuses.OutForDelivery:
+      return (
         tgt === OrderStatuses.Delivered ||
         tgt === OrderStatuses.Completed ||
         tgt === OrderStatuses.Settled
@@ -177,6 +238,7 @@ export function canTransitionOrderStatus(current?: string | null, target?: strin
 
     case OrderStatuses.Served:
     case OrderStatuses.Delivered:
+    case OrderStatuses.PickedUp:
       return tgt === OrderStatuses.Completed || tgt === OrderStatuses.Settled;
 
     default:
@@ -190,12 +252,25 @@ export function canTransitionOrderStatus(current?: string | null, target?: strin
 export function getNextRecommendedStatus(
   currentStatus?: string | null,
   orderTypeName?: string | null,
-  tableId?: number | null
+  tableId?: number | null,
+  orderTypeId?: number | null,
+  isDeliveryOrder?: boolean | null
 ): { nextStatus: OrderStatusKey; actionLabel: string; buttonColor: string } | null {
   const cur = normalizeOrderStatus(currentStatus);
+  const typeUpper = (orderTypeName || '').toUpperCase();
+  const isDelivery =
+    Boolean(isDeliveryOrder) ||
+    Number(orderTypeId) === 3 ||
+    typeUpper.includes('DELIVER');
+  const isSelfPickup =
+    !isDelivery &&
+    (Number(orderTypeId) === 2 ||
+      typeUpper.includes('PICKUP') ||
+      typeUpper.includes('TAKEAWAY'));
   const isDineIn =
-    Boolean(tableId) ||
-    (orderTypeName && ['DINE-IN', 'DINE_IN', 'TABLE'].includes(orderTypeName.toUpperCase()));
+    !isDelivery &&
+    !isSelfPickup &&
+    (Boolean(tableId) || ['DINE-IN', 'DINE_IN', 'TABLE'].includes(typeUpper));
 
   switch (cur) {
     case OrderStatuses.PendingPayment:
@@ -233,16 +308,37 @@ export function getNextRecommendedStatus(
           actionLabel: 'Mark Served to Table',
           buttonColor: 'bg-teal-600 hover:bg-teal-700 text-white',
         };
-      } else {
+      }
+      if (isDelivery) {
         return {
-          nextStatus: OrderStatuses.Delivered,
-          actionLabel: 'Handover / Delivered',
+          nextStatus: OrderStatuses.OutForDelivery,
+          actionLabel: 'Dispatch for Delivery',
+          buttonColor: 'bg-sky-600 hover:bg-sky-700 text-white',
+        };
+      }
+      if (isSelfPickup) {
+        return {
+          nextStatus: OrderStatuses.PickedUp,
+          actionLabel: 'Verify OTP & Mark Picked Up',
           buttonColor: 'bg-blue-600 hover:bg-blue-700 text-white',
         };
       }
+      return {
+        nextStatus: OrderStatuses.Delivered,
+        actionLabel: 'Handover / Delivered',
+        buttonColor: 'bg-blue-600 hover:bg-blue-700 text-white',
+      };
+
+    case OrderStatuses.OutForDelivery:
+      return {
+        nextStatus: OrderStatuses.Delivered,
+        actionLabel: 'Verify OTP & Mark Delivered',
+        buttonColor: 'bg-blue-600 hover:bg-blue-700 text-white',
+      };
 
     case OrderStatuses.Served:
     case OrderStatuses.Delivered:
+    case OrderStatuses.PickedUp:
       return {
         nextStatus: OrderStatuses.Settled,
         actionLabel: 'Collect & Settle Bill',
@@ -312,6 +408,15 @@ export function getOrderStatusBadge(status?: string | null): StatusBadgeConfig {
         borderClass: 'border-emerald-500/40',
         dotClass: 'bg-emerald-500 animate-ping',
       };
+    case OrderStatuses.OutForDelivery:
+      return {
+        key: norm,
+        label: 'Out for Delivery',
+        bgClass: 'bg-sky-500/10 dark:bg-sky-500/20',
+        textClass: 'text-sky-700 dark:text-sky-400',
+        borderClass: 'border-sky-500/30',
+        dotClass: 'bg-sky-500 animate-pulse',
+      };
     case OrderStatuses.Served:
       return {
         key: norm,
@@ -325,6 +430,15 @@ export function getOrderStatusBadge(status?: string | null): StatusBadgeConfig {
       return {
         key: norm,
         label: 'Delivered',
+        bgClass: 'bg-cyan-500/10 dark:bg-cyan-500/20',
+        textClass: 'text-cyan-700 dark:text-cyan-400',
+        borderClass: 'border-cyan-500/30',
+        dotClass: 'bg-cyan-500',
+      };
+    case OrderStatuses.PickedUp:
+      return {
+        key: norm,
+        label: 'Picked Up',
         bgClass: 'bg-cyan-500/10 dark:bg-cyan-500/20',
         textClass: 'text-cyan-700 dark:text-cyan-400',
         borderClass: 'border-cyan-500/30',
@@ -424,7 +538,7 @@ export const DashboardPipelineStages: readonly PipelineStageConfig[] = [
     accentColor: '#10B981',
     borderActive: 'border-emerald-500',
     bgActive: 'bg-emerald-500/10 text-emerald-600',
-    matchingStatuses: [OrderStatuses.Ready],
+    matchingStatuses: [OrderStatuses.Ready, OrderStatuses.OutForDelivery],
   },
   {
     key: 'SERVED',
@@ -434,7 +548,7 @@ export const DashboardPipelineStages: readonly PipelineStageConfig[] = [
     accentColor: '#0D9488',
     borderActive: 'border-teal-500',
     bgActive: 'bg-teal-500/10 text-teal-600',
-    matchingStatuses: [OrderStatuses.Served, OrderStatuses.Delivered],
+    matchingStatuses: [OrderStatuses.Served, OrderStatuses.Delivered, OrderStatuses.PickedUp],
   },
   {
     key: 'SETTLED',
@@ -447,3 +561,23 @@ export const DashboardPipelineStages: readonly PipelineStageConfig[] = [
     matchingStatuses: [OrderStatuses.Settled, OrderStatuses.Completed],
   },
 ];
+
+export function isHandoverCompletionTarget(targetStatus?: string | null): boolean {
+  const norm = normalizeOrderStatus(targetStatus);
+  return (
+    norm === OrderStatuses.Delivered ||
+    norm === OrderStatuses.PickedUp ||
+    norm === OrderStatuses.Completed ||
+    norm === OrderStatuses.Settled
+  );
+}
+
+export function shouldPromptHandoverOtp(
+  order?: Partial<any> | null,
+  targetStatus?: string | null
+): boolean {
+  if (!order || !isHandoverCompletionTarget(targetStatus)) return false;
+  if (!isNonDineInFulfillmentOrder(order)) return false;
+  if (order.isHandoverOtpVerified === true || order.IsHandoverOtpVerified === true) return false;
+  return Boolean(order.requiresHandoverOtp ?? order.RequiresHandoverOtp);
+}

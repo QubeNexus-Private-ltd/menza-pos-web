@@ -151,6 +151,11 @@ import {
   getOrderStatusBadge,
 } from '@/lib/utils/orderStatusEngine';
 import { ReceiptData } from '@shared/core/printer/EscPosBuilder';
+import {
+  PLATFORM_BILLING_INFO,
+  isPlatformBilledOrderType,
+  isUpiQrSuppressedOrderType,
+} from '@shared/core/constants/appConstants';
 import { WalletEvents } from '@shared/core/utils/walletEvents';
 import {
   startPosSignalRConnection,
@@ -1272,6 +1277,11 @@ export default function PosPage() {
     const effectiveOrderType = selectedTable
       ? 'Dine-in'
       : selectedTypeObj?.typeName || (selectedOrderType === 3 ? 'Delivery' : 'Takeaway');
+    const resolvedOrderTypeId = selectedTable ? 1 : selectedOrderType;
+    const isOfflinePlatformBilled = isPlatformBilledOrderType({
+      orderType: effectiveOrderType,
+      orderTypeId: resolvedOrderTypeId,
+    });
 
     // 3. Assemble standard ReceiptData for immediate thermal printing & reprint
     const receiptData: ReceiptData = {
@@ -1288,8 +1298,19 @@ export default function PosPage() {
       customerName: effectiveCustomerName,
       customerPhone: cleanPhone || undefined,
       orderType: effectiveOrderType,
+      orderTypeId: resolvedOrderTypeId,
       tableName: selectedTable ? `Table ${selectedTable.tableNumber}` : undefined,
       sectionName: selectedTable?.sectionName || undefined,
+      billedByPlatform: isOfflinePlatformBilled,
+      billedBy: isOfflinePlatformBilled
+        ? PLATFORM_BILLING_INFO.legalName
+        : restaurantConfig?.restaurantName || activeRestaurant?.restaurantName || 'Menza Restaurant',
+      platformLegalName: PLATFORM_BILLING_INFO.legalName,
+      platformGstin: PLATFORM_BILLING_INFO.gstin,
+      platformAddress: PLATFORM_BILLING_INFO.address,
+      platformStateCode: PLATFORM_BILLING_INFO.stateCode,
+      platformStateName: PLATFORM_BILLING_INFO.stateName,
+      isEcoSection95: isOfflinePlatformBilled,
       items: cart.map((c) => ({
         itemName: c.itemName,
         quantity: c.quantity,
@@ -1313,7 +1334,7 @@ export default function PosPage() {
       date: new Date().toLocaleString('en-IN'),
       upiId: (restaurantConfig?.bankerUpiId || (restaurantConfig as any)?.upiId || (activeRestaurant as any)?.bankerUpiId || '').trim(),
       upiPayeeName: restaurantConfig?.bankerAccountHolderName || restaurantConfig?.restaurantName || activeRestaurant?.restaurantName || 'Menza Restaurant',
-      showUpiQr: restaurantConfig?.printUpiQrOnReceipts !== false && (activeRestaurant as any)?.printUpiQrOnReceipts !== false,
+      showUpiQr: !isOfflinePlatformBilled && restaurantConfig?.printUpiQrOnReceipts !== false && (activeRestaurant as any)?.printUpiQrOnReceipts !== false,
       footerMessage: customFooter || 'Thank you! Please visit again. [OFFLINE BILL]',
     };
 
@@ -1636,7 +1657,8 @@ export default function PosPage() {
           }
         } catch {}
 
-        if (!isPostPaid) {
+        const isHomeDeliveryOrder = !selectedTable && selectedOrderType === 3;
+        if (!isPostPaid && !isHomeDeliveryOrder) {
           try {
             await orderRemoteDataSource.settleOrder(orderId, {
               orderId,
@@ -1651,12 +1673,29 @@ export default function PosPage() {
           } catch (settleErr) {
             console.warn('Instant settle call warning:', settleErr);
           }
+        } else if (isHomeDeliveryOrder) {
+          WalletEvents.emit();
         }
 
         const selectedTypeObj = orderTypes.find((t) => t.id === selectedOrderType);
         const effectiveOrderType = selectedTable
           ? 'Dine-in'
           : fetchedOrder?.orderTypeName || selectedTypeObj?.typeName || (selectedOrderType === 3 ? 'Delivery' : 'Takeaway');
+        const resolvedOnlineOrderTypeId = selectedTable ? 1 : (fetchedOrder?.orderTypeId ?? selectedOrderType);
+        const isOnlinePlatformBilled = isPlatformBilledOrderType({
+          orderType: effectiveOrderType,
+          orderTypeId: resolvedOnlineOrderTypeId,
+          isDeliveryOrder: fetchedOrder?.isDeliveryOrder,
+          isEcoSection95: fetchedOrder?.isEcoSection95,
+          billedByPlatform: fetchedOrder?.isBilledByPlatform,
+        });
+        const isOnlineQrSuppressed = isUpiQrSuppressedOrderType({
+          orderType: effectiveOrderType,
+          orderTypeId: resolvedOnlineOrderTypeId,
+          isDeliveryOrder: fetchedOrder?.isDeliveryOrder,
+          isEcoSection95: fetchedOrder?.isEcoSection95,
+          billedByPlatform: fetchedOrder?.isBilledByPlatform,
+        });
 
         const receiptData: ReceiptData = {
           orderId,
@@ -1671,9 +1710,28 @@ export default function PosPage() {
           gstNumber: hasGstNumber ? (restaurantConfig?.gstNumber || '') : undefined,
           customerName: effectiveCustomerName,
           customerPhone: cleanPhone || undefined,
+          deliveryAddress: fetchedOrder?.deliveryAddress,
+          deliveryInstructions: fetchedOrder?.deliveryInstructions,
+          deliveryFee: fetchedOrder?.deliveryFee,
+          deliveryGstAmount: fetchedOrder?.deliveryGstAmount,
+          platformFee: fetchedOrder?.platformFee,
+          platformFeeGstAmount: fetchedOrder?.platformFeeGstAmount,
           orderType: effectiveOrderType,
+          orderTypeId: resolvedOnlineOrderTypeId,
           tableName: selectedTable ? `Table ${selectedTable.tableNumber}` : undefined,
           sectionName: selectedTable?.sectionName || undefined,
+          billedByPlatform: isOnlinePlatformBilled,
+          billedBy: isOnlinePlatformBilled
+            ? (fetchedOrder?.platformLegalName || PLATFORM_BILLING_INFO.legalName)
+            : (restaurantConfig?.restaurantName || activeRestaurant?.restaurantName || 'Menza Restaurant'),
+          platformLegalName: fetchedOrder?.platformLegalName || PLATFORM_BILLING_INFO.legalName,
+          platformGstin: fetchedOrder?.platformGstin || fetchedOrder?.ecoGstNumber || PLATFORM_BILLING_INFO.gstin,
+          platformAddress: fetchedOrder?.platformAddress || PLATFORM_BILLING_INFO.address,
+          platformStateCode: fetchedOrder?.platformStateCode || PLATFORM_BILLING_INFO.stateCode,
+          platformStateName: fetchedOrder?.platformStateName || PLATFORM_BILLING_INFO.stateName,
+          foodInvoiceNumber: fetchedOrder?.foodInvoiceNumber || fetchedOrder?.invoiceNumber,
+          platformInvoiceNumber: fetchedOrder?.platformInvoiceNumber,
+          isEcoSection95: isOnlinePlatformBilled,
           items: cart.map((c) => ({
             itemName: c.itemName,
             quantity: c.quantity,
@@ -1682,13 +1740,14 @@ export default function PosPage() {
             cookingInstruction: c.notes,
             stationName: c.stationName,
             stationCode: c.stationCode,
+            hsnCode: (hasGstNumber || isOnlinePlatformBilled) ? PLATFORM_BILLING_INFO.foodSacCode : undefined,
           })),
           subtotal,
           discountAmount,
-          cgstPercentage: hasGstNumber ? cgstRate : undefined,
-          cgstAmount: hasGstNumber ? cgstAmount : undefined,
-          sgstPercentage: hasGstNumber ? sgstRate : undefined,
-          sgstAmount: hasGstNumber ? sgstAmount : undefined,
+          cgstPercentage: hasGstNumber || isOnlinePlatformBilled ? (fetchedOrder?.foodCgstPercentage ?? cgstRate) : undefined,
+          cgstAmount: hasGstNumber || isOnlinePlatformBilled ? (fetchedOrder?.cgst ?? cgstAmount) : undefined,
+          sgstPercentage: hasGstNumber || isOnlinePlatformBilled ? (fetchedOrder?.foodSgstPercentage ?? sgstRate) : undefined,
+          sgstAmount: hasGstNumber || isOnlinePlatformBilled ? (fetchedOrder?.sgst ?? sgstAmount) : undefined,
           taxAmount: totalTaxAmount,
           grandTotal: fetchedOrder?.totalAmount && fetchedOrder.totalAmount > 0 ? fetchedOrder.totalAmount : grandTotal,
           paymentMode: isPostPaid ? 'KOT (Pay Later)' : effectivePaymentMode,
@@ -1697,7 +1756,7 @@ export default function PosPage() {
           date: new Date().toLocaleString('en-IN'),
           upiId: (restaurantConfig?.bankerUpiId || (restaurantConfig as any)?.upiId || (activeRestaurant as any)?.bankerUpiId || (activeRestaurant as any)?.upiId || '').trim(),
           upiPayeeName: restaurantConfig?.bankerAccountHolderName || restaurantConfig?.restaurantName || activeRestaurant?.restaurantName || 'Menza Restaurant',
-          showUpiQr: restaurantConfig?.printUpiQrOnReceipts !== false && (activeRestaurant as any)?.printUpiQrOnReceipts !== false,
+          showUpiQr: !isOnlineQrSuppressed && restaurantConfig?.printUpiQrOnReceipts !== false && (activeRestaurant as any)?.printUpiQrOnReceipts !== false,
           footerMessage: customFooter || 'Thank you! Please visit again.',
         };
 

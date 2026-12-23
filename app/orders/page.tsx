@@ -27,6 +27,9 @@ import {
   History as HistoryIcon,
   Ban,
   FileText,
+  Building2,
+  MapPin,
+  ShieldCheck,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
@@ -36,6 +39,7 @@ const OrderSettleModal = dynamic(
   () => import('@/components/orders/OrderSettleModal').then((mod) => mod.OrderSettleModal),
   { ssr: false }
 );
+import { HandoverOtpModal } from '@/components/orders/HandoverOtpModal';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePrinterStore } from '@shared/presentation/state/usePrinterStore';
 import { OrderRemoteDataSource } from '@shared/data/datasources/OrderRemoteDataSource';
@@ -51,6 +55,13 @@ import { WhatsAppShareModal } from '@/components/orders/WhatsAppShareModal';
 import { WebOrderHistoryService } from '@/services/orderHistoryService';
 import { ReceiptData } from '@shared/core/printer/EscPosBuilder';
 import {
+  resolveOrderTypeLabel,
+  resolveKotTableName,
+  buildDeliveryReceiptExtras,
+} from '@shared/domain/utils/deliveryHelpers';
+import { buildOrderReceiptData } from '@/lib/utils/receiptMapper';
+import { PLATFORM_BILLING_INFO, isPlatformBilledOrderType } from '@shared/core/constants/appConstants';
+import {
   startPosSignalRConnection,
   onPosOrderCreated,
   onPosOrderStatusChanged,
@@ -61,7 +72,9 @@ import {
   normalizeOrderStatus,
   OrderStatuses,
   getOrderStatusBadge,
+  getNextRecommendedStatus,
   isOrderSettled as isOrderCanonicalSettled,
+  shouldPromptHandoverOtp,
 } from '@/lib/utils/orderStatusEngine';
 
 const orderDataSource = new OrderRemoteDataSource();
@@ -125,6 +138,12 @@ export default function OrdersPage() {
   const [printingOrderId, setPrintingOrderId] = useState<number | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(null);
   const [updatingStatusId, setUpdatingStatusId] = useState<number | null>(null);
+  const [otpPrompt, setOtpPrompt] = useState<{
+    order: OrderMaster;
+    targetStatus: string;
+    errorMessage?: string | null;
+    isSubmitting?: boolean;
+  } | null>(null);
 
   // Clean slate and show skeleton immediately upon restaurant switch
   useEffect(() => {
@@ -286,59 +305,17 @@ export default function OrdersPage() {
     }
   };
 
-  // Quick Print Receipt (supports standard, duplicate reprint, or proforma/guest check)
-  const handlePrintReceipt = async (order: OrderMaster, isDuplicate = false, isProforma = false) => {
+  // Quick Print Bill / Receipt (supports full customer details, GSTIN, & item-wise GST breakup)
+  const handlePrintReceipt = async (order: OrderMaster, isDuplicate = false, isBill = false) => {
     try {
       setPrintingOrderId(order.id);
-      const receiptData: ReceiptData = {
-        restaurantName: restaurantConfig?.restaurantName || activeRestaurant?.restaurantName || order.restaurantName || 'Menza Restaurant',
-        logoUrl: restaurantConfig?.logoUrl || activeRestaurant?.logoUrl || undefined,
-        address: restaurantConfig?.address || activeRestaurant?.address,
-        city: restaurantConfig?.city || activeRestaurant?.city,
-        state: restaurantConfig?.state || activeRestaurant?.state,
-        contactPhone: restaurantConfig?.contactNumber || (activeRestaurant as any)?.contactNumber || activeRestaurant?.ownerMobile || '',
-        gstNumber: restaurantConfig?.gstNumber || (activeRestaurant as any)?.gstNumber || (activeRestaurant as any)?.gstin,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        tableName: order.tableName,
-        orderType: order.orderTypeName,
-        date: order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN'),
-        customerName: order.customerName,
-        customerPhone: order.mobileNumber,
-        items: Array.isArray(order.items)
-          ? order.items.map((i) => ({
-              itemName: i.itemName,
-              quantity: i.quantity,
-              unitPrice: Number(i.unitPrice || 0),
-              totalPrice: Number(i.totalPrice || (i.quantity * (i.unitPrice || 0))),
-            }))
-          : [],
-        subtotal: Number(order.subtotal || order.totalAmount),
-        taxAmount: Number(order.cgst || 0) + Number(order.sgst || 0),
-        discountAmount: Number(order.discountAmount || 0),
-        grandTotal: Number(order.totalAmount),
-        paymentMode: order.paymentMode || 'CASH',
-        tenderedAmount: Number(order.tenderedAmount || 0),
-        changeAmount: Number(order.changeAmount || 0),
-        footerMessage: customFooter || 'Thank you for dining with us! Please visit again.',
+      const receiptData = buildOrderReceiptData(order, {
+        restaurantConfig,
+        activeRestaurant,
+        customFooter,
         isDuplicate,
-        isProforma,
-        upiId: (
-          restaurantConfig?.bankerUpiId ||
-          (restaurantConfig as any)?.upiId ||
-          (activeRestaurant as any)?.bankerUpiId ||
-          (activeRestaurant as any)?.upiId ||
-          ''
-        ).trim(),
-        upiPayeeName:
-          restaurantConfig?.bankerAccountHolderName ||
-          restaurantConfig?.restaurantName ||
-          activeRestaurant?.restaurantName ||
-          'Menza Restaurant',
-        showUpiQr:
-          restaurantConfig?.printUpiQrOnReceipts !== false &&
-          (activeRestaurant as any)?.printUpiQrOnReceipts !== false,
-      };
+        isProforma: isBill,
+      });
 
       await WebPrinterService.printReceipt(receiptData, paperWidth);
     } catch (err: any) {
@@ -352,22 +329,29 @@ export default function OrdersPage() {
   const handlePrintKot = async (order: OrderMaster) => {
     try {
       setPrintingOrderId(order.id);
+      const resolvedOrderType = resolveOrderTypeLabel(order);
+      const deliveryExtras = buildDeliveryReceiptExtras(order);
       const kotData: ReceiptData = {
         restaurantName: activeRestaurant?.restaurantName || order.restaurantName || 'Menza Restaurant',
         orderId: order.id,
         orderNumber: order.orderNumber,
-        pickupToken: order.orderNumber || String(order.id),
-        tableName: order.tableName,
-        orderType: order.orderTypeName || (order.tableId ? 'DINE_IN' : 'COUNTER'),
+        pickupToken: order.pickupToken || (order.tokenNumber ? String(order.tokenNumber) : (order.orderNumber || String(order.id))),
+        tableName: resolveKotTableName(order),
+        orderType: resolvedOrderType,
+        source: order.source,
         date: order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN'),
         customerName: order.customerName,
         customerPhone: order.mobileNumber,
+        ...deliveryExtras,
         items: Array.isArray(order.items)
           ? order.items.map((i) => ({
               itemName: i.itemName,
               quantity: i.quantity,
               unitPrice: Number(i.unitPrice || 0),
               totalPrice: Number(i.totalPrice || (i.quantity * (i.unitPrice || 0))),
+              cookingInstruction: i.cookingInstruction,
+              stationName: i.stationName,
+              stationCode: i.stationCode,
             }))
           : [],
         grandTotal: Number(order.totalAmount || 0),
@@ -415,24 +399,56 @@ export default function OrdersPage() {
     }
   };
 
-  // Update order status (Confirmed, Preparing, Ready, Served, Cancelled)
-  const handleUpdateOrderStatus = async (orderId: number, nextStatus: string) => {
-    if (!orderId || !nextStatus || updatingStatusId === orderId) return;
-    try {
-      setUpdatingStatusId(orderId);
-      const success = await orderDataSource.updateOrderStatus(orderId, nextStatus);
-      if (success) {
-        await loadOrders();
-        if (viewingOrder?.id === orderId) {
-          setViewingOrder((prev) => (prev ? { ...prev, status: nextStatus as any } : null));
-        }
-      } else {
-        alert(`Could not update Order #${orderId} to ${nextStatus}.`);
+  // Update order status (Confirmed, Preparing, Ready, OutForDelivery, Served, Delivered, PickedUp, Cancelled)
+  const executeStatusTransition = async (order: OrderMaster, nextStatus: string, handoverOtp?: string) => {
+    const res = await orderDataSource.updateOrderStatusDetailed(order.id, nextStatus, handoverOtp);
+    if (!res.success) {
+      if (res.errorCode === 'HANDOVER_OTP_REQUIRED' && !handoverOtp) {
+        setOtpPrompt({ order, targetStatus: nextStatus });
+        return;
       }
+      throw new Error(res.message || `Could not update Order #${order.id} to ${nextStatus}.`);
+    }
+    await loadOrders();
+    if (viewingOrder?.id === order.id) {
+      setViewingOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: nextStatus as any,
+              isHandoverOtpVerified: handoverOtp ? true : prev.isHandoverOtpVerified,
+            }
+          : null
+      );
+    }
+  };
+
+  const handleUpdateOrderStatus = async (order: OrderMaster, nextStatus: string) => {
+    if (!order?.id || !nextStatus || updatingStatusId === order.id) return;
+    if (shouldPromptHandoverOtp(order, nextStatus)) {
+      setOtpPrompt({ order, targetStatus: nextStatus });
+      return;
+    }
+    try {
+      setUpdatingStatusId(order.id);
+      await executeStatusTransition(order, nextStatus);
     } catch (err: any) {
       alert(`Failed to update order status: ${err?.message || 'Server error'}`);
     } finally {
       setUpdatingStatusId(null);
+    }
+  };
+
+  const handleConfirmHandoverOtp = async (otp: string) => {
+    if (!otpPrompt) return;
+    setOtpPrompt((prev) => (prev ? { ...prev, isSubmitting: true, errorMessage: null } : null));
+    try {
+      await executeStatusTransition(otpPrompt.order, otpPrompt.targetStatus, otp);
+      setOtpPrompt(null);
+    } catch (err: any) {
+      setOtpPrompt((prev) =>
+        prev ? { ...prev, isSubmitting: false, errorMessage: err?.message || 'Invalid handover OTP.' } : null
+      );
     }
   };
 
@@ -876,7 +892,7 @@ export default function OrdersPage() {
                             </span>
                           </div>
 
-                          {/* Quick Operations Strip: KOT, Guest Check, Void */}
+                          {/* Quick Operations Strip: KOT, Bill, Void */}
                           <div className="flex items-center justify-between gap-1.5 mb-2.5 pb-2 border-b border-[#E8E5DF] dark:border-[#26323E]">
                             <button
                               onClick={() => handlePrintKot(order)}
@@ -891,11 +907,11 @@ export default function OrdersPage() {
                             <button
                               onClick={() => handlePrintReceipt(order, false, true)}
                               disabled={printingOrderId === order.id}
-                              title="Print Proforma / Guest Check Bill"
+                              title="Print Customer Bill with GST & Address"
                               className="flex items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-500/20 transition-colors disabled:opacity-50"
                             >
                               <FileText className="h-3 w-3 text-blue-600" />
-                              <span>Guest Check</span>
+                              <span>Bill</span>
                             </button>
 
                             <button
@@ -946,23 +962,46 @@ export default function OrdersPage() {
                               );
                             }
 
-                            return (
-                              <div className="grid grid-cols-2 gap-2">
-                                <button
-                                  onClick={() => handleViewTimeline(order)}
-                                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#1B2127] text-xs font-semibold text-[#64748B] hover:border-[#E87916] hover:text-[#E87916] transition-colors"
-                                >
-                                  <Eye className="h-3.5 w-3.5" />
-                                  <span>Details</span>
-                                </button>
+                            const nextProg = getNextRecommendedStatus(
+                              order.status,
+                              order.orderTypeName,
+                              order.tableId,
+                              order.orderTypeId,
+                              order.isDeliveryOrder
+                            );
 
-                                <button
-                                  onClick={() => setSettlingOrder(order)}
-                                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#087A50] to-[#063D30] hover:brightness-110 text-xs font-bold text-white shadow-xs transition-all"
-                                >
-                                  <Receipt className="h-3.5 w-3.5" />
-                                  <span>Settle Bill</span>
-                                </button>
+                            return (
+                              <div className="space-y-2">
+                                {nextProg && nextProg.nextStatus !== OrderStatuses.Settled && (
+                                  <button
+                                    onClick={() => handleUpdateOrderStatus(order, nextProg.nextStatus)}
+                                    disabled={updatingStatusId === order.id}
+                                    className={`flex w-full h-9 items-center justify-center gap-1.5 rounded-xl text-xs font-bold shadow-2xs transition-all disabled:opacity-50 ${nextProg.buttonColor}`}
+                                  >
+                                    <Sparkles className="h-3.5 w-3.5" />
+                                    <span>
+                                      {updatingStatusId === order.id ? 'Updating...' : nextProg.actionLabel}
+                                    </span>
+                                  </button>
+                                )}
+
+                                <div className="grid grid-cols-2 gap-2">
+                                  <button
+                                    onClick={() => handleViewTimeline(order)}
+                                    className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#1B2127] text-xs font-semibold text-[#64748B] hover:border-[#E87916] hover:text-[#E87916] transition-colors"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                    <span>Details</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => setSettlingOrder(order)}
+                                    className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#087A50] to-[#063D30] hover:brightness-110 text-xs font-bold text-white shadow-xs transition-all"
+                                  >
+                                    <Receipt className="h-3.5 w-3.5" />
+                                    <span>Settle Bill</span>
+                                  </button>
+                                </div>
                               </div>
                             );
                           })()}
@@ -1147,7 +1186,7 @@ export default function OrdersPage() {
                                 : '-'}
                             </td>
                             <td className="py-3 px-4 font-semibold text-[#172033] dark:text-[#F8FAFC]">
-                              {order.tableName || order.orderTypeName || 'Counter'}
+                              {resolveKotTableName(order) || resolveOrderTypeLabel(order)}
                             </td>
                             <td className="py-3 px-4 text-[#64748B] dark:text-[#94A3B8]">
                               <div>{order.customerName || 'Guest'}</div>
@@ -1415,23 +1454,41 @@ export default function OrdersPage() {
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {['Confirmed', 'Preparing', 'Ready', 'Served', 'Cancelled'].map((st) => {
-                      const isCurrent = (viewingOrder.status || '').toLowerCase() === st.toLowerCase();
-                      return (
-                        <button
-                          key={`workflow-btn-${st}`}
-                          disabled={isCurrent || updatingStatusId === viewingOrder.id}
-                          onClick={() => handleUpdateOrderStatus(viewingOrder.id, st)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                            isCurrent
-                              ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
-                              : 'bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]'
-                          } disabled:opacity-50`}
-                        >
-                          {isCurrent ? `✓ ${st}` : st}
-                        </button>
-                      );
-                    })}
+                    {(() => {
+                      const typeUpper = String(viewingOrder.orderTypeName || '').toUpperCase();
+                      const isDel =
+                        viewingOrder.isDeliveryOrder === true ||
+                        Number(viewingOrder.orderTypeId) === 3 ||
+                        typeUpper.includes('DELIVER');
+                      const isPickup =
+                        !isDel &&
+                        (Number(viewingOrder.orderTypeId) === 2 ||
+                          typeUpper.includes('PICKUP') ||
+                          typeUpper.includes('TAKEAWAY'));
+                      const steps = isDel
+                        ? ['Confirmed', 'Preparing', 'Ready', 'OutForDelivery', 'Delivered', 'Cancelled']
+                        : isPickup
+                        ? ['Confirmed', 'Preparing', 'Ready', 'PickedUp', 'Cancelled']
+                        : ['Confirmed', 'Preparing', 'Ready', 'Served', 'Cancelled'];
+                      return steps.map((st) => {
+                        const isCurrent = (viewingOrder.status || '').toLowerCase() === st.toLowerCase();
+                        const label = st === 'OutForDelivery' ? 'Out for Delivery' : st === 'PickedUp' ? 'Picked Up' : st;
+                        return (
+                          <button
+                            key={`workflow-btn-${st}`}
+                            disabled={isCurrent || updatingStatusId === viewingOrder.id}
+                            onClick={() => handleUpdateOrderStatus(viewingOrder, st)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                              isCurrent
+                                ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] text-white shadow-xs'
+                                : 'bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916]'
+                            } disabled:opacity-50`}
+                          >
+                            {isCurrent ? `✓ ${label}` : label}
+                          </button>
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
               )}
@@ -1477,7 +1534,7 @@ export default function OrdersPage() {
                   >
                     <Printer className="h-3.5 w-3.5 text-[#087A50]" />
                     <span>
-                      {isOrderSettled(viewingOrder) ? 'Reprint Receipt' : 'Guest Check'}
+                      {isOrderSettled(viewingOrder) ? 'Reprint Bill' : 'Bill'}
                     </span>
                   </button>
                 </div>
@@ -1528,11 +1585,21 @@ export default function OrdersPage() {
         {/* 2. DIGITAL RECEIPT PREVIEW MODAL */}
         {receiptModalOrder && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="w-full max-w-sm rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-2xl">
+            <div className="w-full max-w-md rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 sm:p-6 shadow-2xl">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">
-                  Receipt Preview
-                </h3>
+                <div className="flex items-center gap-2">
+                  <div className="h-8 w-8 rounded-xl bg-[#E87916]/10 flex items-center justify-center text-[#E87916]">
+                    <FileText className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC] leading-tight">
+                      Tax Invoice / Bill Preview
+                    </h3>
+                    <p className="text-[11px] text-[#64748B]">
+                      Order #{receiptModalOrder.id}
+                    </p>
+                  </div>
+                </div>
                 <button
                   onClick={() => setReceiptModalOrder(null)}
                   className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5"
@@ -1541,69 +1608,286 @@ export default function OrdersPage() {
                 </button>
               </div>
 
-              {/* Printable Receipt Card */}
-              <div className="rounded-2xl border border-dashed border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-4 text-xs font-mono mb-4 space-y-2">
-                <div className="text-center pb-2 border-b border-dashed border-[#E8E5DF] dark:border-[#26323E]">
-                  {(restaurantConfig?.logoUrl || (activeRestaurant as any)?.logoUrl) && (
+              {/* Printable Premium Tax Invoice Card */}
+              {(() => {
+                const previewReceipt = buildOrderReceiptData(receiptModalOrder, {
+                  restaurantConfig,
+                  activeRestaurant,
+                  customFooter,
+                });
+                const previewCgst = Number(previewReceipt.cgstAmount || 0);
+                const previewSgst = Number(previewReceipt.sgstAmount || 0);
+                const previewTotalGst = previewCgst + previewSgst;
+                const isPlatformBilled = isPlatformBilledOrderType({
+                  orderType: previewReceipt.orderType,
+                  orderTypeId: previewReceipt.orderTypeId,
+                  isEcoSection95: previewReceipt.isEcoSection95,
+                  billedByPlatform: previewReceipt.billedByPlatform,
+                });
+                const hasGstSummary = Boolean(
+                  (previewReceipt.gstNumber && previewReceipt.gstNumber.trim().length > 0) ||
+                    isPlatformBilled ||
+                    previewTotalGst > 0
+                );
+                return (
+              <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#26323E] bg-[#FAFAFA] dark:bg-[#11151B] p-4 text-xs mb-4 space-y-3 max-h-[62vh] overflow-y-auto tabular-nums">
+                {/* Store Header */}
+                <div className="text-center pb-3 border-b border-[#E2E8F0] dark:border-[#26323E]">
+                  {previewReceipt.logoUrl && (
                     <div className="flex justify-center pb-2">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={restaurantConfig?.logoUrl || (activeRestaurant as any)?.logoUrl}
+                        src={previewReceipt.logoUrl}
                         alt="Store Logo"
-                        className="max-h-28 max-w-[140px] object-contain mx-auto"
+                        className="max-h-16 max-w-[120px] object-contain mx-auto rounded-lg"
                       />
                     </div>
                   )}
-                  <h4 className="font-bold text-sm uppercase text-[#172033] dark:text-[#F8FAFC]">
-                    {restaurantConfig?.restaurantName || activeRestaurant?.restaurantName || 'Menza Restaurant'}
+                  <div className="inline-flex items-center gap-1 rounded-full border border-[#CBD5E1] dark:border-[#334155] bg-white dark:bg-[#161B22] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#1E293B] dark:text-[#E2E8F0] mb-1.5">
+                    <ShieldCheck className="h-3 w-3 text-[#E87916]" />
+                    {isPlatformBilled ? 'Tax Invoice • ECO Sec 9(5)' : hasGstSummary ? 'GST Tax Invoice' : 'Retail Bill / Cash Receipt'}
+                  </div>
+                  <h4 className="font-extrabold text-sm uppercase tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
+                    {previewReceipt.restaurantName}
                   </h4>
-                  <p className="text-[10px] text-[#64748B]">{activeRestaurant?.address}</p>
-                  <p className="text-[10px] text-[#64748B]">Phone: {(activeRestaurant as any)?.contactNumber || activeRestaurant?.ownerMobile || '-'}</p>
+                  {(previewReceipt.address || previewReceipt.city || previewReceipt.state) && (
+                    <p className="text-[10.5px] text-[#64748B] mt-0.5">
+                      {[previewReceipt.address, previewReceipt.city, previewReceipt.state].filter(Boolean).join(', ')}
+                    </p>
+                  )}
+                  <p className="text-[10.5px] text-[#64748B]">Phone: {previewReceipt.contactPhone || '-'}</p>
+                  <p className="text-[10.5px] font-semibold text-[#1E293B] dark:text-[#E2E8F0] mt-0.5">
+                    {previewReceipt.gstNumber
+                      ? `Restaurant GSTIN: ${previewReceipt.gstNumber}`
+                      : isPlatformBilled
+                      ? 'Restaurant GSTIN: Unregistered (Sec 9(5) Supply)'
+                      : ''}
+                  </p>
+                  {previewReceipt.fssaiNumber && (
+                    <p className="text-[10.5px] font-semibold text-[#1E293B] dark:text-[#E2E8F0]">
+                      FSSAI Lic No.: {previewReceipt.fssaiNumber}
+                    </p>
+                  )}
                 </div>
 
-                <div className="flex justify-between text-[11px] text-[#172033] dark:text-[#F8FAFC]">
-                  <span>Order: #{receiptModalOrder.id}</span>
-                  <span>{receiptModalOrder.tableName || receiptModalOrder.orderTypeName || 'Counter'}</span>
-                </div>
-                <div className="flex justify-between text-[10px] text-[#64748B]">
-                  <span>Date: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleDateString() : '-'}</span>
-                  <span>Time: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}</span>
+                {/* Billed By Card */}
+                <div className="rounded-xl border border-[#E2E8F0] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-2.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                    <Building2 className="h-3 w-3 text-[#E87916]" />
+                    <span>{isPlatformBilled ? 'Billed & Collected By (ECO u/s 9(5))' : 'Billed By'}</span>
+                  </div>
+                  {isPlatformBilled ? (
+                    <>
+                      <div className="text-[11px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {previewReceipt.platformLegalName || PLATFORM_BILLING_INFO.legalName}{' '}
+                        <span className="font-normal text-[#64748B]">({PLATFORM_BILLING_INFO.tradeName})</span>
+                      </div>
+                      <div className="text-[10.5px] text-[#334155] dark:text-[#CBD5E1]">
+                        Platform GSTIN:{' '}
+                        <strong className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                          {previewReceipt.platformGstin || PLATFORM_BILLING_INFO.gstin}
+                        </strong>
+                      </div>
+                      <div className="text-[10px] text-[#64748B]">
+                        Place of Supply: {previewReceipt.platformStateName || PLATFORM_BILLING_INFO.stateName} ({previewReceipt.platformStateCode || PLATFORM_BILLING_INFO.stateCode})
+                      </div>
+                      {(previewReceipt.foodInvoiceNumber || previewReceipt.platformInvoiceNumber) && (
+                        <div className="pt-1 mt-1 border-t border-dashed border-[#E2E8F0] dark:border-[#26323E] flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-[#475569] dark:text-[#94A3B8]">
+                          {previewReceipt.foodInvoiceNumber && (
+                            <span>Food Inv: <strong className="text-[#0F172A] dark:text-[#F8FAFC]">{previewReceipt.foodInvoiceNumber}</strong></span>
+                          )}
+                          {previewReceipt.platformInvoiceNumber && (
+                            <span>Platform Inv: <strong className="text-[#0F172A] dark:text-[#F8FAFC]">{previewReceipt.platformInvoiceNumber}</strong></span>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-[11px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {previewReceipt.restaurantName}
+                      </div>
+                      {previewReceipt.gstNumber && (
+                        <div className="text-[10.5px] text-[#334155] dark:text-[#CBD5E1]">
+                          GSTIN: <strong>{previewReceipt.gstNumber}</strong>
+                        </div>
+                      )}
+                      {previewReceipt.foodInvoiceNumber && (
+                        <div className="text-[10px] text-[#64748B]">
+                          Invoice No: <strong>{previewReceipt.foodInvoiceNumber}</strong>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
 
-                <div className="py-2 border-t border-b border-dashed border-[#E8E5DF] dark:border-[#26323E] space-y-1 text-[#172033] dark:text-[#F8FAFC]">
-                  {(Array.isArray(receiptModalOrder.items) ? receiptModalOrder.items : []).map((it, idx) => (
-                    <div key={idx} className="flex justify-between items-start gap-2 text-[11px]">
-                      <span className="break-words flex-1 min-w-0">{it.quantity}x {it.itemName}</span>
-                      <span className="shrink-0 tabular-nums">₹{it.totalPrice || (it.quantity * it.unitPrice)}</span>
+                {/* Order & Customer Details Card */}
+                <div className="rounded-xl border border-[#E2E8F0] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[11px] text-[#0F172A] dark:text-[#F8FAFC]">
+                      Bill #{previewReceipt.pickupToken || previewReceipt.orderNumber || receiptModalOrder.id}
+                    </span>
+                    <span className="rounded-md bg-[#0F172A] dark:bg-[#E87916] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                      {previewReceipt.tableName || previewReceipt.orderType}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[10px] text-[#64748B]">
+                    <span>Date: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleDateString('en-IN') : '-'}</span>
+                    <span>Time: {receiptModalOrder.createdAt ? new Date(receiptModalOrder.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '-'}</span>
+                  </div>
+                  <div className="pt-1.5 border-t border-dashed border-[#E2E8F0] dark:border-[#26323E] space-y-0.5 text-[10.5px]">
+                    <div className="text-[#0F172A] dark:text-[#F8FAFC]">
+                      Customer: <strong>{previewReceipt.customerName}</strong>
+                      {previewReceipt.customerPhone ? ` · ${previewReceipt.customerPhone}` : ''}
+                    </div>
+                    {previewReceipt.deliveryAddress && (
+                      <div className="flex items-start gap-1 text-[#475569] dark:text-[#94A3B8] break-words">
+                        <MapPin className="h-3 w-3 shrink-0 mt-0.5 text-[#E87916]" />
+                        <span>{previewReceipt.deliveryAddress}</span>
+                      </div>
+                    )}
+                    {previewReceipt.deliveryInstructions && (
+                      <div className="text-[10px] italic text-[#64748B]">
+                        Note: {previewReceipt.deliveryInstructions}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Items List */}
+                <div className="rounded-xl border border-[#E2E8F0] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-2.5 space-y-2 text-[#0F172A] dark:text-[#F8FAFC]">
+                  <div className="flex justify-between text-[10px] font-extrabold uppercase tracking-wider text-[#64748B] pb-1 border-b border-[#E2E8F0] dark:border-[#26323E]">
+                    <span>Item Details</span>
+                    <span>Amount</span>
+                  </div>
+                  {previewReceipt.items.map((it, idx) => (
+                    <div key={idx} className="space-y-0.5 pb-1.5 border-b last:border-b-0 last:pb-0 border-dashed border-[#E2E8F0] dark:border-[#26323E]">
+                      <div className="flex justify-between items-start gap-2 text-[11px]">
+                        <span className="break-words flex-1 min-w-0 font-semibold">
+                          {it.quantity} × {it.itemName}
+                        </span>
+                        <span className="shrink-0 font-bold">
+                          ₹{Number(it.totalPrice ?? (it.quantity * it.unitPrice)).toFixed(2)}
+                        </span>
+                      </div>
+                      {(Number(it.gstAmount || 0) > 0 || Number(it.gstRate || 0) > 0) && (
+                        <div className="text-[9.5px] text-[#64748B]">
+                          ₹{Number(it.unitPrice || 0).toFixed(2)} ea
+                          {it.hsnCode ? ` · SAC ${it.hsnCode}` : ''}
+                          {' · '}GST {Number(it.gstRate || 0).toFixed(1)}% (C {Number(it.cgstRate || 0)}% ₹{Number(it.cgstAmount || 0).toFixed(2)} + S {Number(it.sgstRate || 0)}% ₹{Number(it.sgstAmount || 0).toFixed(2)})
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
 
-                <div className="space-y-1 pt-1 text-[11px] text-[#172033] dark:text-[#F8FAFC]">
-                  <div className="flex justify-between">
-                    <span>Subtotal:</span>
-                    <span className="tabular-nums">₹{receiptModalOrder.subtotal || receiptModalOrder.totalAmount}</span>
+                {/* Tax & Totals Breakdown */}
+                <div className="rounded-xl border border-[#E2E8F0] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-2.5 space-y-1 text-[11px] text-[#0F172A] dark:text-[#F8FAFC]">
+                  <div className="flex justify-between text-[#475569] dark:text-[#94A3B8]">
+                    <span>Items Subtotal</span>
+                    <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">₹{Number(previewReceipt.subtotal || 0).toFixed(2)}</span>
                   </div>
-                  {Number(receiptModalOrder.discountAmount || 0) > 0 && (
+                  {Number(previewReceipt.discountAmount || 0) > 0 && (
                     <div className="flex justify-between text-[#087A50] dark:text-emerald-400">
-                      <span>Discount:</span>
-                      <span className="tabular-nums">-₹{receiptModalOrder.discountAmount}</span>
+                      <span>Discount</span>
+                      <span className="font-semibold">-₹{Number(previewReceipt.discountAmount || 0).toFixed(2)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between font-bold text-sm border-t border-dashed border-[#E8E5DF] dark:border-[#26323E] pt-1.5">
-                    <span>GRAND TOTAL:</span>
-                    <span className="tabular-nums">₹{receiptModalOrder.totalAmount}</span>
+                  {hasGstSummary && (
+                    <>
+                      <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                        <span>Food CGST ({previewReceipt.cgstPercentage ?? 0}%)</span>
+                        <span>₹{previewCgst.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                        <span>Food SGST ({previewReceipt.sgstPercentage ?? 0}%)</span>
+                        <span>₹{previewSgst.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-[10.5px] font-bold">
+                        <span>Total Food GST</span>
+                        <span>₹{previewTotalGst.toFixed(2)}</span>
+                      </div>
+                    </>
+                  )}
+                  {Number(previewReceipt.deliveryFee || 0) > 0 && (
+                    <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                      <span>Delivery Charge</span>
+                      <span>₹{Number(previewReceipt.deliveryFee).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {hasGstSummary && Number(previewReceipt.deliveryGstAmount || 0) > 0 && (
+                    <>
+                      <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                        <span>Delivery CGST (9%)</span>
+                        <span>₹{(Number(previewReceipt.deliveryGstAmount) / 2).toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                        <span>Delivery SGST (9%)</span>
+                        <span>₹{(Number(previewReceipt.deliveryGstAmount) - Number(previewReceipt.deliveryGstAmount) / 2).toFixed(2)}</span>
+                      </div>
+                    </>
+                  )}
+                  {Number(previewReceipt.platformFee || 0) > 0 && (
+                    <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                      <span>Platform Fee</span>
+                      <span>₹{Number(previewReceipt.platformFee).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {Number(previewReceipt.platformFeeGstAmount || 0) > 0 && (
+                    <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                      <span>Platform Fee GST (18%)</span>
+                      <span>₹{Number(previewReceipt.platformFeeGstAmount).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {(() => {
+                    const rawPreview = Number(
+                      Math.max(
+                        0,
+                        Number(previewReceipt.subtotal || 0) -
+                          Number(previewReceipt.discountAmount || 0) +
+                          (hasGstSummary ? previewTotalGst : 0) +
+                          Number(previewReceipt.deliveryFee || 0) +
+                          (hasGstSummary ? Number(previewReceipt.deliveryGstAmount || 0) : 0) +
+                          Number(previewReceipt.platformFee || 0) +
+                          Number(previewReceipt.platformFeeGstAmount || 0)
+                      ).toFixed(2)
+                    );
+                    const finalPreview = Number(previewReceipt.grandTotal || Math.floor(rawPreview + 0.5 + 1e-9));
+                    const previewRoundOff = Number((finalPreview - rawPreview).toFixed(2));
+                    if (previewRoundOff === 0) return null;
+                    return (
+                      <div className="flex justify-between text-[10.5px] text-[#64748B]">
+                        <span>Round Off (+/-)</span>
+                        <span>{previewRoundOff > 0 ? `+₹${previewRoundOff.toFixed(2)}` : `-₹${Math.abs(previewRoundOff).toFixed(2)}`}</span>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="flex items-center justify-between rounded-xl bg-[#0F172A] dark:bg-black/60 px-3 py-2 text-white font-extrabold text-sm mt-2">
+                    <span>GRAND TOTAL</span>
+                    <span>₹{Number(previewReceipt.grandTotal || 0).toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-[10px] text-[#64748B]">
-                    <span>Payment Mode:</span>
-                    <span className="uppercase font-bold">{receiptModalOrder.paymentMode || 'CASH'}</span>
+
+                  <div className="flex justify-between items-center text-[10px] text-[#64748B] pt-1">
+                    <span>Payment Mode</span>
+                    <span className="uppercase font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      {receiptModalOrder.paymentMode || 'CASH'}
+                      {receiptModalOrder.paymentStatus ? ` (${receiptModalOrder.paymentStatus})` : ''}
+                    </span>
                   </div>
                 </div>
 
-                <div className="text-center pt-2 text-[10px] text-[#64748B] italic border-t border-dashed border-[#E8E5DF] dark:border-[#26323E]">
-                  {customFooter || 'Thank you for your visit!'}
+                <div className="text-center pt-1 text-[10px] text-[#64748B] space-y-0.5">
+                  <div className="italic">{customFooter || 'Thank you for your visit!'}</div>
+                  {isPlatformBilled && (
+                    <div className="text-[9px]">
+                      Tax payable on restaurant service by E-Commerce Operator u/s 9(5) of CGST Act.
+                    </div>
+                  )}
                 </div>
               </div>
+                );
+              })()}
 
               {/* Actions */}
               <div className="space-y-2">
@@ -1655,6 +1939,17 @@ export default function OrdersPage() {
             order={whatsAppModalOrder}
           />
         )}
+
+        {/* 5. HANDOVER OTP VERIFICATION MODAL */}
+        <HandoverOtpModal
+          isOpen={Boolean(otpPrompt)}
+          order={otpPrompt?.order ?? null}
+          targetStatus={otpPrompt?.targetStatus ?? ''}
+          isSubmitting={Boolean(otpPrompt?.isSubmitting)}
+          errorMessage={otpPrompt?.errorMessage}
+          onClose={() => setOtpPrompt(null)}
+          onConfirm={handleConfirmHandoverOtp}
+        />
       </AppShell>
     </AuthGuard>
   );

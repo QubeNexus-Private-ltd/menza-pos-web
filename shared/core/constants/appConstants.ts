@@ -102,3 +102,72 @@ export const APP_CONSTANTS = {
     },
   ]
 };
+
+export const PLATFORM_BILLING_INFO = {
+  legalName: 'Qubenexus Technologies Private Limited',
+  shortLegalName: 'Qubenexus Technologies Pvt. Ltd.',
+  tradeName: 'Menza',
+  gstin: '23AABCQ2654A1Z1',
+  stateCode: '23',
+  stateName: 'Madhya Pradesh',
+  address: 'Plot No 31 Sage Sun City Phase-2, Katara Extension, Bhopal, Madhya Pradesh',
+  foodSacCode: '996331',
+  deliverySacCode: '996812',
+  platformFeeSacCode: '998599',
+  ecoFoodCgstRate: 2.5,
+  ecoFoodSgstRate: 2.5,
+} as const;
+
+/**
+ * Returns true ONLY when an order is explicitly billed under ECO Section 9(5)
+ * by Qubenexus Technologies Private Limited. Under Direct B2B SaaS, restaurants
+ * collect GST directly across Dine-In, Self-Pickup, and Home Delivery when they
+ * have a registered GSTNumber.
+ */
+export function isPlatformBilledOrderType(params: {
+  orderType?: string;
+  orderTypeId?: number;
+  isDeliveryOrder?: boolean;
+  isHomeDelivery?: boolean;
+  isEcoSection95?: boolean;
+  billedByPlatform?: boolean;
+}): boolean {
+  return Boolean(params.billedByPlatform || params.isEcoSection95);
+}
+
+/**
+ * Returns true when UPI QR code must be suppressed on printed receipts
+ * (Home Delivery, Self Pickup, and legacy ECO Section 9(5) orders).
+ */
+export function isUpiQrSuppressedOrderType(params: {
+  orderType?: string;
+  orderTypeId?: number;
+  isDeliveryOrder?: boolean;
+  isHomeDelivery?: boolean;
+  isEcoSection95?: boolean;
+  billedByPlatform?: boolean;
+}): boolean {
+  if (
+    isPlatformBilledOrderType(params) ||
+    params.isDeliveryOrder ||
+    params.isHomeDelivery
+  ) {
+    return true;
+  }
+  const typeId = Number(params.orderTypeId || 0);
+  if (typeId === 2 || typeId === 3) {
+    return true;
+  }
+  const norm = String(params.orderType || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '');
+  if (!norm) return false;
+  return (
+    norm.includes('delivery') ||
+    norm.includes('selfpickup') ||
+    norm.includes('pickup') ||
+    norm.includes('takeaway')
+  );
+}
+

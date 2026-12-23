@@ -1,4 +1,5 @@
 import { PaperWidth, ReceiptData, EscPosBuilder } from '@shared/core/printer/EscPosBuilder';
+import { PLATFORM_BILLING_INFO, isPlatformBilledOrderType, isUpiQrSuppressedOrderType } from '@shared/core/constants/appConstants';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { RestaurantConfigRemoteDataSource } from '@shared/data/datasources/RestaurantConfigRemoteDataSource';
 import { usePosCatalogStore } from '@/stores/usePosCatalogStore';
@@ -67,14 +68,28 @@ export class WebPrinterService {
       }
     }
 
+    const isPlatformBilled = isPlatformBilledOrderType({
+      orderType: data.orderType,
+      orderTypeId: data.orderTypeId,
+      isEcoSection95: data.isEcoSection95,
+      billedByPlatform: data.billedByPlatform,
+    });
+    const isQrSuppressed = isUpiQrSuppressedOrderType({
+      orderType: data.orderType,
+      orderTypeId: data.orderTypeId,
+      isEcoSection95: data.isEcoSection95,
+      billedByPlatform: data.billedByPlatform,
+    });
+    const resolvedRestaurantName =
+      data.restaurantName ||
+      catalogConfig?.restaurantName ||
+      activeRest?.restaurantName ||
+      'Menza Restaurant';
+
     return {
       ...data,
       logoUrl: resolvedLogoUrl || undefined,
-      restaurantName:
-        data.restaurantName ||
-        catalogConfig?.restaurantName ||
-        activeRest?.restaurantName ||
-        'Menza Restaurant',
+      restaurantName: resolvedRestaurantName,
       address:
         data.address ||
         catalogConfig?.address ||
@@ -101,6 +116,28 @@ export class WebPrinterService {
         ((catalogConfig as any)?.isGstApplicable !== false
           ? catalogConfig?.gstNumber || activeRest?.gstNumber || activeRest?.gstin
           : undefined),
+      fssaiNumber:
+        data.fssaiNumber ||
+        catalogConfig?.fssaiNumber ||
+        (activeRest as any)?.fssaiNumber ||
+        undefined,
+      storeSlug:
+        data.storeSlug ||
+        catalogConfig?.storeSlug ||
+        (activeRest as any)?.storeSlug ||
+        undefined,
+      billedByPlatform: isPlatformBilled,
+      billedBy: isPlatformBilled
+        ? (data.platformLegalName || PLATFORM_BILLING_INFO.legalName)
+        : resolvedRestaurantName,
+      platformLegalName: data.platformLegalName || PLATFORM_BILLING_INFO.legalName,
+      platformGstin: data.platformGstin || PLATFORM_BILLING_INFO.gstin,
+      platformAddress: data.platformAddress || PLATFORM_BILLING_INFO.address,
+      platformStateCode: data.platformStateCode || PLATFORM_BILLING_INFO.stateCode,
+      platformStateName: data.platformStateName || PLATFORM_BILLING_INFO.stateName,
+      isEcoSection95: isPlatformBilled,
+      // Never print UPI QR on Home Delivery or Self Pickup orders
+      showUpiQr: isQrSuppressed ? false : data.showUpiQr,
     };
   }
 
@@ -1103,10 +1140,33 @@ export class WebPrinterService {
     const deliveryFee = Number(data.deliveryFee || 0);
     const deliveryGst = Number(data.deliveryGstAmount || 0);
     const platformFee = Number(data.platformFee || 0);
+    const platformFeeGst = Number(data.platformFeeGstAmount || 0);
     const grandTotal = Number(data.grandTotal || 0);
 
+    const isPlatformBilled = isPlatformBilledOrderType({
+      orderType: data.orderType,
+      orderTypeId: data.orderTypeId,
+      isEcoSection95: data.isEcoSection95,
+      billedByPlatform: data.billedByPlatform,
+    });
+    const isQrSuppressed = isUpiQrSuppressedOrderType({
+      orderType: data.orderType,
+      orderTypeId: data.orderTypeId,
+      isEcoSection95: data.isEcoSection95,
+      billedByPlatform: data.billedByPlatform,
+    });
+    const platformLegalName = data.platformLegalName || PLATFORM_BILLING_INFO.legalName;
+    const platformGstin = data.platformGstin || PLATFORM_BILLING_INFO.gstin;
+    const platformAddress = data.platformAddress || PLATFORM_BILLING_INFO.address;
+    const platformStateLabel = `${data.platformStateName || PLATFORM_BILLING_INFO.stateName} (${data.platformStateCode || PLATFORM_BILLING_INFO.stateCode})`;
+    const hasGstSummary = Boolean(
+      (data.gstNumber && data.gstNumber.trim().length > 0) || isPlatformBilled || cgst > 0 || sgst > 0
+    );
+    const isDeliveryOrder = Boolean(data.orderType?.toLowerCase().includes('delivery'));
+
+    // Strictly suppress UPI QR for Home Delivery & Self Pickup orders
     let upiQrHtml = '';
-    if (data.upiId && data.upiId.trim().length > 0 && data.showUpiQr !== false) {
+    if (!isQrSuppressed && data.upiId && data.upiId.trim().length > 0 && data.showUpiQr !== false) {
       try {
         const cleanUpi = data.upiId.trim();
         const payee = encodeURIComponent(data.upiPayeeName || data.restaurantName || 'Menza Restaurant');
@@ -1125,29 +1185,30 @@ export class WebPrinterService {
         });
 
         upiQrHtml = `
-    <div class="divider-dashed"></div>
-    <div class="center" style="margin: 6px 0;">
-      <div style="font-size: ${is80mm ? '11px' : '9.5px'}; font-weight: 900; letter-spacing: 0.5px; margin-bottom: 3px;">
-        SCAN &amp; PAY WITH ANY UPI APP
-      </div>
-      <img src="${qrDataUrl}" alt="UPI QR Code" style="width: ${is80mm ? '145px' : '120px'}; height: ${is80mm ? '145px' : '120px'}; margin: 0 auto; display: block; image-rendering: pixelated;" />
-      <div style="font-size: ${is80mm ? '9.5px' : '8.5px'}; font-weight: bold; margin-top: 3px;">
-        UPI ID: ${this.escape(cleanUpi)}
-      </div>
-      <div style="font-size: ${is80mm ? '8.5px' : '7.5px'}; opacity: 0.8; margin-top: 2px;">
-        Google Pay • PhonePe • Paytm • BHIM • Cred
-      </div>
+    <div class="qr-card">
+      <div class="qr-title">SCAN &amp; PAY WITH ANY UPI APP</div>
+      <img src="${qrDataUrl}" alt="UPI QR Code" style="width: ${is80mm ? '138px' : '116px'}; height: ${is80mm ? '138px' : '116px'}; margin: 4px auto; display: block; image-rendering: pixelated;" />
+      <div class="qr-upi">UPI ID: ${this.escape(cleanUpi)}</div>
+      <div class="qr-apps">GPay • PhonePe • Paytm • BHIM</div>
     </div>`;
       } catch (qrErr) {
         console.warn('Failed to generate receipt UPI QR code:', qrErr);
       }
     }
 
+    const invoiceHeading = isPlatformBilled
+      ? 'TAX INVOICE • ECO SEC 9(5)'
+      : data.isProforma
+      ? 'CUSTOMER BILL / PROFORMA'
+      : hasGstSummary
+      ? 'TAX INVOICE'
+      : 'RETAIL BILL';
+
     return `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Receipt #${data.orderNumber || data.orderId}</title>
+  <title>Invoice #${this.escape(String(data.orderNumber || data.orderId))}</title>
   <style>
     @page {
       size: ${paperWidth} auto;
@@ -1162,241 +1223,372 @@ export class WebPrinterService {
       margin: 0 !important;
       padding: 0 !important;
       background: #FFFFFF !important;
-      color: #000000 !important;
-      font-family: 'Courier New', Courier, monospace;
-      font-size: ${is80mm ? '12px' : '11px'};
-      line-height: 1.25;
-      font-weight: 600;
+      color: #111827 !important;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      font-size: ${is80mm ? '11.5px' : '10.5px'};
+      line-height: 1.35;
+      font-variant-numeric: tabular-nums;
     }
     .receipt-container {
       width: ${printWidth};
       max-width: ${containerWidth};
       margin: 0 auto;
-      padding: 4px 2px;
+      padding: 6px 4px;
     }
     .center { text-align: center; }
     .right { text-align: right; }
     .left { text-align: left; }
-    .bold { font-weight: 900; }
+    .bold { font-weight: 700; }
+    .extra-bold { font-weight: 800; }
+    .muted { color: #4B5563; }
     .receipt-logo {
       display: block;
-      margin: 0 auto 6px auto;
-      width: auto;
-      height: auto;
-      max-width: ${is80mm ? '200px' : '160px'};
-      max-height: ${is80mm ? '180px' : '145px'};
+      margin: 0 auto 5px auto;
+      max-width: ${is80mm ? '130px' : '100px'};
+      max-height: ${is80mm ? '72px' : '58px'};
       object-fit: contain;
+    }
+    .badge-row {
+      display: inline-block;
+      border: 1.25px solid #111827;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: ${is80mm ? '9px' : '8px'};
+      font-weight: 800;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+      background: #F3F4F6;
     }
     .title {
       font-size: ${is80mm ? '15px' : '13px'};
       font-weight: 900;
+      letter-spacing: -0.2px;
       text-transform: uppercase;
       margin-bottom: 2px;
+      color: #000000;
     }
     .subtitle {
-      font-size: ${is80mm ? '11px' : '10px'};
+      font-size: ${is80mm ? '10px' : '9px'};
+      color: #374151;
       margin-bottom: 1px;
     }
+    .box {
+      border: 1px solid #D1D5DB;
+      border-radius: 6px;
+      padding: 5px 6px;
+      margin: 5px 0;
+      background: #F9FAFB;
+    }
+    .box-title {
+      font-size: ${is80mm ? '8.5px' : '7.5px'};
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #374151;
+      margin-bottom: 2px;
+    }
+    .kv-line {
+      font-size: ${is80mm ? '9.8px' : '8.8px'};
+      margin: 1.5px 0;
+      word-break: break-word;
+    }
     .divider-solid {
-      border-top: 1px solid #000000;
-      margin: 4px 0;
+      border-top: 1.5px solid #111827;
+      margin: 6px 0;
     }
     .divider-dashed {
-      border-top: 1px dashed #000000;
+      border-top: 1px dashed #9CA3AF;
+      margin: 5px 0;
+    }
+    .meta-grid {
       margin: 4px 0;
+      font-size: ${is80mm ? '10px' : '9px'};
     }
     .row {
       display: flex;
       justify-content: space-between;
-      margin: 1.5px 0;
+      align-items: baseline;
+      gap: 6px;
+      margin: 2px 0;
     }
-    .table-header {
+    .pill-type {
+      display: inline-block;
+      background: #111827;
+      color: #FFFFFF;
+      font-weight: 800;
+      font-size: ${is80mm ? '9px' : '8px'};
+      padding: 1.5px 6px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    table.items-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 5px 0;
+    }
+    table.items-table thead th {
+      font-size: ${is80mm ? '9px' : '8px'};
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding: 4px 0;
+      border-top: 1.25px solid #111827;
+      border-bottom: 1.25px solid #111827;
+      color: #111827;
+    }
+    table.items-table tbody td {
+      padding: 4px 0 2px 0;
+      vertical-align: top;
+      font-size: ${is80mm ? '10.8px' : '9.8px'};
+    }
+    table.items-table tbody tr.item-subrow td {
+      padding: 0 0 4px 0;
+      border-bottom: 1px dashed #E5E7EB;
+      font-size: ${is80mm ? '8.8px' : '8px'};
+      color: #4B5563;
+    }
+    .summary-row {
       display: flex;
       justify-content: space-between;
-      border-top: 1px dashed #000;
-      border-bottom: 1px dashed #000;
-      padding: 3px 0;
-      margin: 3px 0;
-      font-weight: bold;
+      font-size: ${is80mm ? '10.3px' : '9.3px'};
+      margin: 2px 0;
     }
-    .item-row {
+    .grand-total-bar {
       display: flex;
       justify-content: space-between;
-      margin: 2.5px 0;
+      align-items: center;
+      background: #111827;
+      color: #FFFFFF;
+      border-radius: 6px;
+      padding: 6px 8px;
+      margin: 6px 0;
+      font-size: ${is80mm ? '13.5px' : '12px'};
+      font-weight: 900;
     }
-    .item-name {
-      flex: 1;
-      padding-right: 4px;
-      word-break: break-word;
-    }
-    .item-qty {
-      width: ${is80mm ? '32px' : '26px'};
+    .qr-card {
+      border: 1px dashed #6B7280;
+      border-radius: 6px;
+      padding: 6px;
+      margin: 6px 0;
       text-align: center;
     }
-    .item-total {
-      width: ${is80mm ? '60px' : '48px'};
-      text-align: right;
+    .qr-title {
+      font-size: ${is80mm ? '9.5px' : '8.5px'};
+      font-weight: 800;
+      letter-spacing: 0.5px;
     }
-    .grand-total {
-      font-size: ${is80mm ? '14px' : '13px'};
-      font-weight: 900;
-      padding: 3px 0;
-      border-top: 1px dashed #000;
-      border-bottom: 1px dashed #000;
-      margin: 4px 0;
+    .qr-upi {
+      font-size: ${is80mm ? '9.2px' : '8.2px'};
+      font-weight: 700;
+      margin-top: 2px;
+    }
+    .qr-apps {
+      font-size: ${is80mm ? '8px' : '7.2px'};
+      color: #4B5563;
+      margin-top: 1px;
     }
     .footer {
-      font-size: ${is80mm ? '10px' : '9.5px'};
+      font-size: ${is80mm ? '9.5px' : '8.5px'};
       margin-top: 6px;
       text-align: center;
+      color: #374151;
     }
     .paper-feed {
-      height: 15mm;
+      height: 14mm;
     }
   </style>
 </head>
 <body>
   <div class="receipt-container">
-    <!-- Header -->
+    <!-- Brand Header -->
     <div class="center">
-      ${logoDataUrl ? `<img src="${logoDataUrl}" alt="Store Logo" class="receipt-logo" style="max-width: ${is80mm ? '200px' : '160px'}; max-height: ${is80mm ? '180px' : '145px'}; margin: 0 auto 6px auto; display: block; object-fit: contain;" />` : ''}
+      ${logoDataUrl ? `<img src="${logoDataUrl}" alt="Store Logo" class="receipt-logo" />` : ''}
+      <div><span class="badge-row">${this.escape(invoiceHeading)}</span></div>
       <div class="title">${this.escape(data.restaurantName || 'Menza Restaurant')}</div>
       ${data.address ? `<div class="subtitle">${this.escape(data.address)}</div>` : ''}
       ${data.city || data.state ? `<div class="subtitle">${this.escape([data.city, data.state].filter(Boolean).join(', '))}</div>` : ''}
       ${data.contactPhone ? `<div class="subtitle">Phone: ${this.escape(data.contactPhone)}</div>` : ''}
-      ${data.gstNumber ? `<div class="subtitle">GSTIN: ${this.escape(data.gstNumber)}</div>` : ''}
+      <div class="subtitle bold">${data.gstNumber ? `Restaurant GSTIN: ${this.escape(data.gstNumber)}` : (isPlatformBilled ? 'Restaurant GSTIN: Unregistered (Sec 9(5) Supply)' : '')}</div>
+      ${data.fssaiNumber ? `<div class="subtitle bold">FSSAI Lic No.: ${this.escape(data.fssaiNumber)}</div>` : ''}
     </div>
 
-    <div class="divider-solid"></div>
-
-    ${data.isProforma ? `
-    <div class="center bold" style="border: 1px dashed #000; padding: 3px 0; margin: 4px 0; font-size: ${is80mm ? '12px' : '10.5px'};">
-      ${data.gstNumber || cgst > 0 || sgst > 0 ? '*** BILL / TAX INVOICE ***' : '*** CUSTOMER BILL ***'}
-    </div>` : data.isDuplicate ? `
-    <div class="center bold" style="border: 1px dashed #000; padding: 3px 0; margin: 4px 0; font-size: ${is80mm ? '12px' : '10.5px'};">
-      *** DUPLICATE BILL ***
+    ${data.isDuplicate ? `
+    <div class="center bold" style="border: 1px dashed #111827; border-radius: 4px; padding: 2px 0; margin: 4px 0; font-size: ${is80mm ? '10px' : '9px'};">
+      DUPLICATE COPY
     </div>` : ''}
 
-    <!-- Metadata -->
-    <div class="row">
-      <span>Order: #${this.escape(String(data.orderNumber || data.orderId))}</span>
-      <span>${this.escape(formattedDate)}</span>
-    </div>
-    ${data.orderType ? `
-    <div class="row">
-      <span>Type: <span class="bold">${this.escape(data.orderType)}</span></span>
-      ${data.tableName ? `<span>Table: <span class="bold">${this.escape(data.tableName)}</span></span>` : ''}
-    </div>` : ''}
-    ${data.customerName || data.customerPhone ? `
-    <div class="row">
-      <span>Customer: <span class="bold">${this.escape(data.customerName || 'Guest')}</span></span>
-      ${data.customerPhone ? `<span>${this.escape(data.customerPhone)}</span>` : ''}
-    </div>` : ''}
-    ${data.deliveryAddress && data.deliveryAddress.trim().length > 0 ? `
-    <div style="font-size: ${is80mm ? '10.5px' : '9.5px'}; margin: 2px 0; word-break: break-word;">
-      <span class="bold">${data.orderType?.toLowerCase().includes('delivery') ? 'Deliver To:' : 'Address:'}</span>
-      ${this.escape(data.deliveryAddress.trim())}
-    </div>` : ''}
-    ${data.deliveryInstructions && data.deliveryInstructions.trim().length > 0 ? `
-    <div style="font-size: ${is80mm ? '10px' : '9px'}; font-style: italic; margin-bottom: 2px;">
-      Note: ${this.escape(data.deliveryInstructions.trim())}
-    </div>` : ''}
+    <!-- Billing Legal Entity Box -->
+    ${isPlatformBilled ? `
+    <div class="box">
+      <div class="box-title">Billed &amp; Collected By (E-Commerce Operator)</div>
+      <div class="kv-line bold">${this.escape(platformLegalName)} <span class="muted">(${this.escape(PLATFORM_BILLING_INFO.tradeName)})</span></div>
+      <div class="kv-line">Platform GSTIN: <span class="bold">${this.escape(platformGstin)}</span></div>
+      <div class="kv-line">Place of Supply: ${this.escape(platformStateLabel)}</div>
+      <div class="kv-line muted" style="font-size: ${is80mm ? '8.5px' : '7.5px'};">${this.escape(platformAddress)}</div>
+      ${data.foodInvoiceNumber || data.platformInvoiceNumber ? `
+      <div style="margin-top: 3px; padding-top: 3px; border-top: 1px dashed #D1D5DB; font-size: ${is80mm ? '9px' : '8px'};">
+        ${data.foodInvoiceNumber ? `<div>Food Inv: <span class="bold">${this.escape(data.foodInvoiceNumber)}</span></div>` : ''}
+        ${data.platformInvoiceNumber ? `<div>Platform Inv: <span class="bold">${this.escape(data.platformInvoiceNumber)}</span></div>` : ''}
+      </div>` : ''}
+    </div>` : `
+    <div class="box">
+      <div class="kv-line">Billed By: <span class="bold">${this.escape(data.restaurantName || 'Menza Restaurant')}</span></div>
+      ${data.gstNumber ? `<div class="kv-line">GSTIN: <span class="bold">${this.escape(data.gstNumber)}</span></div>` : ''}
+      ${data.foodInvoiceNumber ? `<div class="kv-line">Invoice No: <span class="bold">${this.escape(data.foodInvoiceNumber)}</span></div>` : ''}
+    </div>`}
 
-    <!-- Items Header -->
-    <div class="table-header">
-      <span class="left">ITEM</span>
-      <span class="item-qty">QTY</span>
-      <span class="right item-total">AMT (₹)</span>
-    </div>
-
-    <!-- Line Items -->
-    ${items.map((i) => {
-      const qty = Number(i.quantity || 1);
-      const unitP = Number(i.unitPrice || 0);
-      const lineAmt = Number(i.totalPrice !== undefined ? i.totalPrice : (unitP * qty));
-      const itemGstAmt = Number(i.gstAmount ?? 0);
-      const itemGstRate = Number(i.gstRate ?? 0);
-      const itemCgstRate = Number(i.cgstRate ?? (itemGstRate > 0 ? Number((itemGstRate / 2).toFixed(2)) : cgstPct));
-      const itemSgstRate = Number(i.sgstRate ?? (itemGstRate > 0 ? Number((itemGstRate / 2).toFixed(2)) : sgstPct));
-      const itemCgstAmt = Number(i.cgstAmount ?? (itemGstAmt > 0 ? itemGstAmt / 2 : 0));
-      const itemSgstAmt = Number(i.sgstAmount ?? (itemGstAmt > 0 ? itemGstAmt - itemCgstAmt : 0));
-      const showItemBreakup = itemGstAmt > 0 || itemGstRate > 0;
-      return `
-      <div class="item-row">
-        <span class="item-name">${this.escape(i.itemName)}</span>
-        <span class="item-qty">x${qty}</span>
-        <span class="item-total">₹${lineAmt.toFixed(2)}</span>
+    <!-- Order Metadata -->
+    <div class="meta-grid">
+      <div class="row">
+        <span>Order: <span class="extra-bold">#${this.escape(String(data.pickupToken || data.orderNumber || data.orderId))}</span></span>
+        ${data.orderType ? `<span class="pill-type">${this.escape(data.orderType)}</span>` : ''}
       </div>
-      ${showItemBreakup ? `<div style="font-size: ${is80mm ? '9.5px' : '8.5px'}; padding-left: 4px; opacity: 0.85;">${unitP > 0 ? `Rate ₹${unitP.toFixed(2)} · ` : ''}GST ${itemGstRate.toFixed(1)}% (CGST ${itemCgstRate}% ₹${itemCgstAmt.toFixed(2)} + SGST ${itemSgstRate}% ₹${itemSgstAmt.toFixed(2)})</div>` : ''}
-      ${i.cookingInstruction ? `<div style="font-size: 9px; padding-left: 6px; font-style: italic;">* ${this.escape(i.cookingInstruction)}</div>` : ''}`;
-    }).join('')}
+      <div class="row muted">
+        <span>Date: ${this.escape(formattedDate)}</span>
+        ${data.tableName ? `<span class="bold">${this.escape(data.tableName)}${data.sectionName ? ` (${this.escape(data.sectionName)})` : ''}</span>` : ''}
+      </div>
+    </div>
 
-    <div class="divider-dashed"></div>
-
-    <!-- Totals & Taxes -->
-    <div class="row">
-      <span>Total Items:</span>
-      <span>${totalQty} Qty</span>
-    </div>
-    <div class="row">
-      <span>Subtotal:</span>
-      <span>₹${subtotal.toFixed(2)}</span>
-    </div>
-    ${discount > 0 ? `
-    <div class="row">
-      <span>Discount:</span>
-      <span>-₹${discount.toFixed(2)}</span>
-    </div>` : ''}
-    ${cgst > 0 || sgst > 0 || Boolean(data.gstNumber) ? `
-    <div class="row">
-      <span>CGST (${cgstPct}%):</span>
-      <span>₹${cgst.toFixed(2)}</span>
-    </div>
-    <div class="row">
-      <span>SGST (${sgstPct}%):</span>
-      <span>₹${sgst.toFixed(2)}</span>
-    </div>
-    <div class="row bold">
-      <span>Total GST:</span>
-      <span>₹${(cgst + sgst).toFixed(2)}</span>
-    </div>` : ''}
-    ${deliveryFee > 0 ? `
-    <div class="row">
-      <span>Delivery Fee:</span>
-      <span>₹${deliveryFee.toFixed(2)}</span>
-    </div>` : ''}
-    ${deliveryGst > 0 ? `
-    <div class="row">
-      <span>Delivery GST:</span>
-      <span>₹${deliveryGst.toFixed(2)}</span>
-    </div>` : ''}
-    ${platformFee > 0 ? `
-    <div class="row">
-      <span>Platform Fee:</span>
-      <span>₹${platformFee.toFixed(2)}</span>
+    <!-- Customer & Delivery Address Box -->
+    ${(data.customerName || data.customerPhone || (data.deliveryAddress && data.deliveryAddress.trim().length > 0)) ? `
+    <div class="box">
+      <div class="box-title">${isDeliveryOrder ? 'Customer &amp; Delivery Address' : 'Customer Details'}</div>
+      ${data.customerName ? `<div class="kv-line bold">${this.escape(data.customerName)}${data.customerPhone ? ` · ${this.escape(data.customerPhone)}` : ''}</div>` : (data.customerPhone ? `<div class="kv-line bold">${this.escape(data.customerPhone)}</div>` : '')}
+      ${data.deliveryAddress && data.deliveryAddress.trim().length > 0 ? `<div class="kv-line">${this.escape(data.deliveryAddress.trim())}</div>` : ''}
+      ${data.deliveryInstructions && data.deliveryInstructions.trim().length > 0 ? `<div class="kv-line muted" style="font-style: italic;">Note: ${this.escape(data.deliveryInstructions.trim())}</div>` : ''}
     </div>` : ''}
 
-    <!-- Grand Total -->
-    <div class="row grand-total">
-      <span>GRAND TOTAL:</span>
+    <!-- Items Table -->
+    <table class="items-table">
+      <thead>
+        <tr>
+          <th class="left">Item</th>
+          <th class="center" style="width: ${is80mm ? '34px' : '26px'};">Qty</th>
+          <th class="right" style="width: ${is80mm ? '62px' : '50px'};">Amt (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${items.map((i) => {
+          const qty = Number(i.quantity || 1);
+          const unitP = Number(i.unitPrice || 0);
+          const lineAmt = Number(i.totalPrice !== undefined ? i.totalPrice : (unitP * qty));
+          const itemGstAmt = Number(i.gstAmount ?? 0);
+          const itemGstRate = Number(i.gstRate ?? 0);
+          const itemCgstRate = Number(i.cgstRate ?? (itemGstRate > 0 ? Number((itemGstRate / 2).toFixed(2)) : cgstPct));
+          const itemSgstRate = Number(i.sgstRate ?? (itemGstRate > 0 ? Number((itemGstRate / 2).toFixed(2)) : sgstPct));
+          const itemCgstAmt = Number(i.cgstAmount ?? (itemGstAmt > 0 ? itemGstAmt / 2 : 0));
+          const itemSgstAmt = Number(i.sgstAmount ?? (itemGstAmt > 0 ? itemGstAmt - itemCgstAmt : 0));
+          const showItemBreakup = itemGstAmt > 0 || itemGstRate > 0;
+          const sacBadge = i.hsnCode ? ` · SAC ${this.escape(i.hsnCode)}` : '';
+          return `
+        <tr>
+          <td class="bold" style="word-break: break-word; padding-right: 4px;">${this.escape(i.itemName)}</td>
+          <td class="center">x${qty}</td>
+          <td class="right bold">₹${lineAmt.toFixed(2)}</td>
+        </tr>
+        ${(showItemBreakup || i.cookingInstruction) ? `
+        <tr class="item-subrow">
+          <td colspan="3">
+            ${showItemBreakup ? `${unitP > 0 ? `₹${unitP.toFixed(2)} ea` : ''}${sacBadge} · GST ${itemGstRate.toFixed(1)}% (C ${itemCgstRate}% ₹${itemCgstAmt.toFixed(2)} + S ${itemSgstRate}% ₹${itemSgstAmt.toFixed(2)})` : ''}
+            ${i.cookingInstruction ? `<div style="font-style: italic;">* ${this.escape(i.cookingInstruction)}</div>` : ''}
+          </td>
+        </tr>` : `<tr class="item-subrow"><td colspan="3" style="padding: 0 0 2px 0;"></td></tr>`}`;
+        }).join('')}
+      </tbody>
+    </table>
+
+    <!-- Summary & GST Breakup -->
+    <div style="margin-top: 4px;">
+      <div class="summary-row">
+        <span class="muted">Subtotal (${totalQty} Qty)</span>
+        <span class="bold">₹${subtotal.toFixed(2)}</span>
+      </div>
+      ${discount > 0 ? `
+      <div class="summary-row">
+        <span>Discount</span>
+        <span class="bold">-₹${discount.toFixed(2)}</span>
+      </div>` : ''}
+      ${hasGstSummary ? `
+      <div class="summary-row">
+        <span class="muted">Food CGST (${cgstPct}%)</span>
+        <span>₹${cgst.toFixed(2)}</span>
+      </div>
+      <div class="summary-row">
+        <span class="muted">Food SGST (${sgstPct}%)</span>
+        <span>₹${sgst.toFixed(2)}</span>
+      </div>
+      <div class="summary-row bold">
+        <span>Total Food GST</span>
+        <span>₹${(cgst + sgst).toFixed(2)}</span>
+      </div>` : ''}
+      ${deliveryFee > 0 ? `
+      <div class="summary-row">
+        <span class="muted">Delivery Charge</span>
+        <span>₹${deliveryFee.toFixed(2)}</span>
+      </div>` : ''}
+      ${hasGstSummary && deliveryGst > 0 ? `
+      <div class="summary-row">
+        <span class="muted">Delivery CGST (9%)</span>
+        <span>₹${(deliveryGst / 2).toFixed(2)}</span>
+      </div>
+      <div class="summary-row">
+        <span class="muted">Delivery SGST (9%)</span>
+        <span>₹${(deliveryGst - deliveryGst / 2).toFixed(2)}</span>
+      </div>` : ''}
+      ${platformFee > 0 ? `
+      <div class="summary-row">
+        <span class="muted">Platform Fee</span>
+        <span>₹${platformFee.toFixed(2)}</span>
+      </div>` : ''}
+      ${platformFeeGst > 0 ? `
+      <div class="summary-row">
+        <span class="muted">Platform Fee GST (18%)</span>
+        <span>₹${platformFeeGst.toFixed(2)}</span>
+      </div>` : ''}
+      ${(() => {
+        const rawBillTotal = Number(Math.max(0, subtotal - discount + (hasGstSummary ? cgst + sgst : 0) + deliveryFee + (hasGstSummary ? deliveryGst : 0) + platformFee + platformFeeGst).toFixed(2));
+        const finalBillTotal = grandTotal > 0 ? grandTotal : Math.floor(rawBillTotal + 0.5 + 1e-9);
+        const billRoundOff = Number((finalBillTotal - rawBillTotal).toFixed(2));
+        if (billRoundOff === 0) return '';
+        const roundLabel = billRoundOff > 0 ? `+₹${billRoundOff.toFixed(2)}` : `-₹${Math.abs(billRoundOff).toFixed(2)}`;
+        return `
+      <div class="summary-row">
+        <span class="muted">Round Off (+/-)</span>
+        <span>${roundLabel}</span>
+      </div>`;
+      })()}
+    </div>
+
+    <!-- Grand Total Bar -->
+    <div class="grand-total-bar">
+      <span>GRAND TOTAL</span>
       <span>₹${grandTotal.toFixed(2)}</span>
     </div>
+    ${!hasGstSummary ? `<div class="right muted" style="font-size: ${is80mm ? '8.5px' : '7.5px'}; margin-top: -3px; margin-bottom: 4px;">(No GST Charged • Non-GST Bill)</div>` : ''}
 
-    <!-- Payment & Settlement -->
-    ${data.paymentMode ? `
-    <div class="row">
-      <span>Payment Mode:</span>
-      <span class="bold">${this.escape(data.paymentMode.toUpperCase())}</span>
-    </div>` : ''}
-    ${data.tenderedAmount !== undefined && data.tenderedAmount > 0 ? `
-    <div class="row">
-      <span>Cash Tendered:</span>
-      <span>₹${Number(data.tenderedAmount).toFixed(2)}</span>
+    <!-- Payment Details -->
+    <div style="font-size: ${is80mm ? '9.8px' : '8.8px'}; margin: 4px 0;">
+      ${data.isCod ? `
+      <div class="row bold">
+        <span>Payment Status:</span>
+        <span>COD • COLLECT ₹${grandTotal.toFixed(2)}</span>
+      </div>` : data.paymentMode ? `
+      <div class="row">
+        <span class="muted">Payment Mode:</span>
+        <span class="bold">${this.escape(data.paymentMode.toUpperCase())}${data.paymentStatus ? ` (${this.escape(data.paymentStatus)})` : ''}</span>
+      </div>` : ''}
+      ${data.tenderedAmount !== undefined && data.tenderedAmount > 0 ? `
+      <div class="row">
+        <span class="muted">Cash Tendered:</span>
+        <span>₹${Number(data.tenderedAmount).toFixed(2)}</span>
+      </div>
+      <div class="row bold">
+        <span>Change Returned:</span>
+        <span>₹${Number(data.changeAmount ?? 0).toFixed(2)}</span>
+      </div>` : ''}
     </div>
-    <div class="row bold">
-      <span>Change Return:</span>
-      <span>₹${Number(data.changeAmount ?? 0).toFixed(2)}</span>
-    </div>` : ''}
 
     ${upiQrHtml}
 
@@ -1404,8 +1596,10 @@ export class WebPrinterService {
 
     <!-- Footer -->
     <div class="footer">
-      <div>${this.escape(data.footerMessage || 'Thank you! Please visit again.')}</div>
-      <div style="font-size: 8px; margin-top: 3px; opacity: 0.7;">Powered by Menza Cloud POS</div>
+      <div class="bold">${this.escape(data.footerMessage || 'Thank you! Please visit again.')}</div>
+      ${data.storeSlug ? `<div style="font-size: ${is80mm ? '8.5px' : '7.5px'}; margin-top: 3px; font-weight: 700;">Order direct: menzaorder.co.in/${this.escape(data.storeSlug)}</div>` : ''}
+      ${isPlatformBilled ? `<div style="font-size: ${is80mm ? '8px' : '7px'}; margin-top: 2px;">Tax payable on restaurant service by E-Commerce Operator u/s 9(5) of CGST Act.</div>` : ''}
+      <div style="font-size: ${is80mm ? '8px' : '7px'}; margin-top: 2px; color: #6B7280;">Powered by Menza Cloud POS • Qubenexus</div>
     </div>
 
     <!-- Space for physical thermal tear-off -->

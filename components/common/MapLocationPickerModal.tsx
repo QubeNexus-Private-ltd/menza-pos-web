@@ -13,17 +13,35 @@ import {
 } from 'lucide-react';
 import {
   isValidCoordinates,
-  parseNominatimReverseResponse,
+  searchOsmPlaces,
   ResolvedMapAddress,
 } from '@shared/domain/utils/locationUtils';
+import {
+  buildPinInnerHtml,
+  CARTO_VOYAGER_TILE_OPTIONS,
+  CARTO_VOYAGER_TILE_URL,
+  createGooglePinElement,
+  DEFAULT_MAP_CENTER,
+  extractLatLng,
+  GOOGLE_MAPS_CONFIG,
+  GoogleMapsBundle,
+  GPS_POSITION_OPTIONS,
+  loadGoogleMaps,
+  PlaceSuggestionItem,
+  resolveGooglePlaceSuggestion,
+  reverseGeocodeLocation,
+  searchPlacesGoogle,
+} from '@/lib/googleMaps';
 
 export type { ResolvedMapAddress };
 
-interface NominatimResult {
-  place_id: number;
-  display_name: string;
-  lat: string;
-  lon: string;
+interface UnifiedSearchResult {
+  id: string;
+  displayName: string;
+  shortLabel: string;
+  lat?: number;
+  lng?: number;
+  googleItem?: PlaceSuggestionItem;
 }
 
 export interface MapLocationPickerModalProps {
@@ -40,8 +58,6 @@ export interface MapLocationPickerModalProps {
   }) => void;
 }
 
-const DEFAULT_CENTER: [number, number] = [12.9716, 77.5946];
-
 export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
   isOpen,
   onClose,
@@ -52,27 +68,46 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
   onConfirm,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapInstanceRef = useRef<any>(null);
-  const markerRef = useRef<any>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const reverseDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reverseAbortRef = useRef<AbortController | null>(null);
+  const sessionTokenRef = useRef<any>(null);
+
+  // Google Maps refs
+  const googleBundleRef = useRef<GoogleMapsBundle | null>(null);
+  const googleMapRef = useRef<any>(null);
+  const googleMarkerRef = useRef<any>(null);
+  const googleIsAdvancedRef = useRef(false);
+
+  // Leaflet fallback refs
+  const leafletMapRef = useRef<any>(null);
+  const leafletMarkerRef = useRef<any>(null);
 
   const hasInitial = isValidCoordinates(initialLatitude, initialLongitude);
   const [selectedLat, setSelectedLat] = useState<number>(
-    hasInitial ? Number(initialLatitude) : DEFAULT_CENTER[0]
+    hasInitial ? Number(initialLatitude) : DEFAULT_MAP_CENTER.lat
   );
   const [selectedLng, setSelectedLng] = useState<number>(
-    hasInitial ? Number(initialLongitude) : DEFAULT_CENTER[1]
+    hasInitial ? Number(initialLongitude) : DEFAULT_MAP_CENTER.lng
   );
+  const [engineReady, setEngineReady] = useState<'loading' | 'google' | 'leaflet'>('loading');
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
-  const [searchResults, setSearchResults] = useState<NominatimResult[]>([]);
+  const [searchResults, setSearchResults] = useState<UnifiedSearchResult[]>([]);
   const [locatingGps, setLocatingGps] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [resolvedAddress, setResolvedAddress] = useState<ResolvedMapAddress | null>(null);
   const [reverseLoading, setReverseLoading] = useState(false);
+
+  const getOrCreateSessionToken = () => {
+    if (sessionTokenRef.current) return sessionTokenRef.current;
+    const TokenCtor = googleBundleRef.current?.places?.AutocompleteSessionToken;
+    if (TokenCtor) {
+      sessionTokenRef.current = new TokenCtor();
+    }
+    return sessionTokenRef.current;
+  };
 
   const updateCoordinates = (lat: number, lng: number, panMap = false, zoom?: number) => {
     const roundedLat = Number(lat.toFixed(6));
@@ -80,17 +115,39 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
     setSelectedLat(roundedLat);
     setSelectedLng(roundedLng);
 
-    if (markerRef.current) {
-      markerRef.current.setLatLng([roundedLat, roundedLng]);
+    if (googleMapRef.current) {
+      const nextPos = { lat: roundedLat, lng: roundedLng };
+      if (googleMarkerRef.current) {
+        if (googleIsAdvancedRef.current) {
+          googleMarkerRef.current.position = nextPos;
+        } else if (typeof googleMarkerRef.current.setPosition === 'function') {
+          googleMarkerRef.current.setPosition(nextPos);
+        }
+      }
+      if (panMap) {
+        googleMapRef.current.panTo(nextPos);
+        if (zoom && typeof googleMapRef.current.setZoom === 'function') {
+          googleMapRef.current.setZoom(zoom);
+        }
+      }
+      return;
     }
-    if (panMap && mapInstanceRef.current) {
-      mapInstanceRef.current.setView([roundedLat, roundedLng], zoom ?? mapInstanceRef.current.getZoom());
+
+    if (leafletMarkerRef.current) {
+      leafletMarkerRef.current.setLatLng([roundedLat, roundedLng]);
+    }
+    if (panMap && leafletMapRef.current) {
+      leafletMapRef.current.setView(
+        [roundedLat, roundedLng],
+        zoom ?? leafletMapRef.current.getZoom()
+      );
     }
   };
 
   const runGeocodeSearch = async (query: string, autoPickFirst = false) => {
     const trimmed = query.trim();
     if (!trimmed || trimmed.length < 2) {
+      sessionTokenRef.current = null;
       setSearchResults([]);
       return;
     }
@@ -104,39 +161,93 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
     setSearching(true);
     setStatusMessage(null);
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=6&q=${encodeURIComponent(trimmed)}`,
-        {
-          headers: {
-            Accept: 'application/json',
-          },
-          signal: controller.signal,
-        }
-      );
-      if (!res.ok) throw new Error('Search unavailable');
-      const items: NominatimResult[] = await res.json();
-      setSearchResults(Array.isArray(items) ? items : []);
+      let items: UnifiedSearchResult[] = [];
+      const bundle = googleBundleRef.current;
+      if (bundle?.places || bundle?.geocoding) {
+        const gItems = await searchPlacesGoogle(
+          bundle.places || null,
+          bundle.geocoding || null,
+          trimmed,
+          {
+            sessionToken: getOrCreateSessionToken(),
+            regionCodes: ['in'],
+            locationBias: { lat: selectedLat, lng: selectedLng },
+          }
+        );
+        items = gItems.map((it) => ({
+          id: it.id,
+          displayName: it.displayName,
+          shortLabel: it.label || it.displayName.split(',')[0] || it.displayName,
+          lat: it.lat,
+          lng: it.lng,
+          googleItem: it,
+        }));
+      }
 
-      if (autoPickFirst && items?.length > 0) {
-        const firstLat = Number(items[0].lat);
-        const firstLng = Number(items[0].lon);
-        if (Number.isFinite(firstLat) && Number.isFinite(firstLng)) {
-          updateCoordinates(firstLat, firstLng, true, 16);
-          setStatusMessage(`Centered near ${items[0].display_name.split(',').slice(0, 2).join(', ')}`);
+      if (items.length === 0) {
+        const osmItems = await searchOsmPlaces(trimmed, controller.signal);
+        items = osmItems.map((it) => ({
+          id: it.placeId,
+          displayName: it.displayName,
+          shortLabel: it.shortLabel,
+          lat: it.latitude,
+          lng: it.longitude,
+        }));
+      }
+
+      if (controller.signal.aborted) return;
+      setSearchResults(items);
+
+      if (autoPickFirst && items.length > 0) {
+        const picked = items[0];
+        let coords: { lat: number; lng: number } | null =
+          typeof picked.lat === 'number' && typeof picked.lng === 'number'
+            ? { lat: picked.lat, lng: picked.lng }
+            : null;
+        if (!coords && picked.googleItem) {
+          const resolved = await resolveGooglePlaceSuggestion(picked.googleItem);
+          sessionTokenRef.current = null;
+          if (resolved) coords = { lat: resolved.lat, lng: resolved.lng };
+        }
+        if (coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lng)) {
+          updateCoordinates(coords.lat, coords.lng, true, 16);
+          setStatusMessage(`Centered near ${picked.shortLabel}`);
           setSearchResults([]);
         }
-      } else if (!items || items.length === 0) {
-        setStatusMessage('No matching places found. Try city, locality, or drag pin directly on map.');
+      } else if (items.length === 0) {
+        setStatusMessage(
+          'No matching places found. Try city, locality, or drag pin directly on map.'
+        );
       }
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
       if (!autoPickFirst) {
-        setStatusMessage('Address lookup timed out — you can still pan/zoom and click anywhere on the map.');
+        setStatusMessage(
+          'Address lookup timed out — you can still pan/zoom and click anywhere on the map.'
+        );
       }
     } finally {
       if (searchAbortRef.current === controller) {
         setSearching(false);
       }
+    }
+  };
+
+  const handleSelectSearchResult = async (item: UnifiedSearchResult) => {
+    let lat = item.lat;
+    let lng = item.lng;
+    if ((typeof lat !== 'number' || typeof lng !== 'number') && item.googleItem) {
+      const resolved = await resolveGooglePlaceSuggestion(item.googleItem);
+      sessionTokenRef.current = null;
+      if (resolved) {
+        lat = resolved.lat;
+        lng = resolved.lng;
+      }
+    }
+    if (typeof lat === 'number' && typeof lng === 'number') {
+      updateCoordinates(lat, lng, true, 17);
+      setSearchResults([]);
+      setStatusMessage(`Pinned: ${item.shortLabel}`);
     }
   };
 
@@ -151,57 +262,64 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
       if (searchAbortRef.current) {
         searchAbortRef.current.abort();
       }
+      sessionTokenRef.current = null;
       setSearchResults([]);
       setSearching(false);
       setStatusMessage(null);
       return;
     }
     searchDebounceRef.current = setTimeout(() => {
-      runGeocodeSearch(trimmed, false);
-    }, 300);
+      void runGeocodeSearch(trimmed, false);
+    }, 320);
   };
 
   useEffect(() => {
     if (!isOpen) return;
 
     const startHasValid = isValidCoordinates(initialLatitude, initialLongitude);
-    const startLat = startHasValid ? Number(initialLatitude) : DEFAULT_CENTER[0];
-    const startLng = startHasValid ? Number(initialLongitude) : DEFAULT_CENTER[1];
+    const startLat = startHasValid ? Number(initialLatitude) : DEFAULT_MAP_CENTER.lat;
+    const startLng = startHasValid ? Number(initialLongitude) : DEFAULT_MAP_CENTER.lng;
     setSelectedLat(Number(startLat.toFixed(6)));
     setSelectedLng(Number(startLng.toFixed(6)));
     setSearchQuery(addressHint?.trim() || '');
     setSearchResults([]);
     setStatusMessage(null);
     setResolvedAddress(null);
+    setEngineReady('loading');
+    sessionTokenRef.current = null;
 
     let disposed = false;
+    let resizeObserver: ResizeObserver | null = null;
+    let leafletTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const initMap = async () => {
-      if (!mapContainerRef.current) return;
+    const initLeafletFallback = async () => {
+      if (disposed || !mapContainerRef.current) return;
       const L = (await import('leaflet')).default;
       if (disposed || !mapContainerRef.current) return;
 
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
       }
 
       const map = L.map(mapContainerRef.current, {
         center: [startLat, startLng],
         zoom: startHasValid ? 16 : 12,
         zoomControl: true,
+        attributionControl: false,
       });
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 19,
-      }).addTo(map);
+      L.tileLayer(CARTO_VOYAGER_TILE_URL, CARTO_VOYAGER_TILE_OPTIONS).addTo(map);
 
       const pinIcon = L.divIcon({
-        className: 'menza-map-pin-icon',
-        html: `<div style="width:34px;height:34px;border-radius:50% 50% 50% 0;background:#DE8626;border:3px solid #FFFFFF;box-shadow:0 6px 14px rgba(0,0,0,0.35);transform:rotate(-45deg);display:flex;align-items:center;justify-content:center;"><div style="width:10px;height:10px;border-radius:50%;background:#FFFFFF;transform:rotate(45deg);"></div></div>`,
-        iconSize: [34, 34],
-        iconAnchor: [17, 34],
+        className: 'menza-custom-map-pin',
+        html: `<div style="width:152px;height:62px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;pointer-events:none;">${buildPinInnerHtml(
+          '#DE8626',
+          'Outlet',
+          144
+        )}</div>`,
+        iconSize: [152, 62],
+        iconAnchor: [76, 62],
       });
 
       const marker = L.marker([startLat, startLng], {
@@ -218,21 +336,108 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
         updateCoordinates(e.latlng.lat, e.latlng.lng, false);
       });
 
-      mapInstanceRef.current = map;
-      markerRef.current = marker;
+      leafletMapRef.current = map;
+      leafletMarkerRef.current = marker;
 
-      setTimeout(() => {
-        if (!disposed && mapInstanceRef.current) {
-          mapInstanceRef.current.invalidateSize();
+      leafletTimer = setTimeout(() => {
+        if (!disposed && leafletMapRef.current) {
+          leafletMapRef.current.invalidateSize();
         }
       }, 150);
 
+      if (typeof ResizeObserver !== 'undefined' && mapContainerRef.current) {
+        resizeObserver = new ResizeObserver(() => {
+          leafletMapRef.current?.invalidateSize();
+        });
+        resizeObserver.observe(mapContainerRef.current);
+      }
+
+      setEngineReady('leaflet');
+
       if (!startHasValid && addressHint?.trim()) {
-        runGeocodeSearch(addressHint.trim(), true);
+        void runGeocodeSearch(addressHint.trim(), true);
       }
     };
 
-    initMap();
+    const initMap = async () => {
+      const bundle = await loadGoogleMaps();
+      if (disposed || !mapContainerRef.current) return;
+
+      if (bundle?.maps?.Map) {
+        try {
+          googleBundleRef.current = bundle;
+          const initPos = { lat: startLat, lng: startLng };
+
+          const map = new bundle.maps.Map(mapContainerRef.current, {
+            center: initPos,
+            zoom: startHasValid ? 16 : 12,
+            mapId: GOOGLE_MAPS_CONFIG.mapId,
+            mapTypeControl: false,
+            streetViewControl: false,
+            fullscreenControl: false,
+            clickableIcons: false,
+            gestureHandling: 'greedy',
+          });
+
+          let marker: any = null;
+          const AdvancedMarker = bundle.marker?.AdvancedMarkerElement;
+          if (AdvancedMarker) {
+            try {
+              marker = new AdvancedMarker({
+                map,
+                position: initPos,
+                gmpDraggable: true,
+                content: createGooglePinElement('#DE8626', 'Outlet', 140),
+                title: 'Outlet Location',
+              });
+              marker.addListener('dragend', () => {
+                const pos = extractLatLng(marker.position);
+                if (pos) updateCoordinates(pos.lat, pos.lng, false);
+              });
+              googleIsAdvancedRef.current = true;
+            } catch {
+              marker = null;
+            }
+          }
+
+          if (!marker && (window as any).google?.maps?.Marker) {
+            marker = new (window as any).google.maps.Marker({
+              map,
+              position: initPos,
+              draggable: true,
+              title: 'Outlet Location',
+            });
+            marker.addListener('dragend', () => {
+              const pos = extractLatLng(marker.getPosition());
+              if (pos) updateCoordinates(pos.lat, pos.lng, false);
+            });
+            googleIsAdvancedRef.current = false;
+          }
+
+          map.addListener('click', (e: any) => {
+            const pos = extractLatLng(e?.latLng);
+            if (!pos) return;
+            updateCoordinates(pos.lat, pos.lng, false);
+          });
+
+          googleMapRef.current = map;
+          googleMarkerRef.current = marker;
+          setEngineReady('google');
+
+          if (!startHasValid && addressHint?.trim()) {
+            void runGeocodeSearch(addressHint.trim(), true);
+          }
+          return;
+        } catch {
+          googleBundleRef.current = null;
+          googleMapRef.current = null;
+        }
+      }
+
+      await initLeafletFallback();
+    };
+
+    void initMap();
 
     return () => {
       disposed = true;
@@ -244,11 +449,24 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
         searchAbortRef.current.abort();
         searchAbortRef.current = null;
       }
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-        markerRef.current = null;
+      if (leafletTimer) clearTimeout(leafletTimer);
+      if (resizeObserver) resizeObserver.disconnect();
+
+      if (googleMarkerRef.current) {
+        if (googleIsAdvancedRef.current) {
+          googleMarkerRef.current.map = null;
+        } else if (typeof googleMarkerRef.current.setMap === 'function') {
+          googleMarkerRef.current.setMap(null);
+        }
+        googleMarkerRef.current = null;
       }
+      googleMapRef.current = null;
+
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
+      }
+      leafletMarkerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
@@ -280,18 +498,7 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
       setReverseLoading(true);
 
       try {
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
-            selectedLat
-          )}&lon=${encodeURIComponent(selectedLng)}`,
-          {
-            headers: { Accept: 'application/json' },
-            signal: controller.signal,
-          }
-        );
-        if (!res.ok) throw new Error('Reverse lookup unavailable');
-        const json = await res.json();
-        const parsed = parseNominatimReverseResponse(json);
+        const parsed = await reverseGeocodeLocation(selectedLat, selectedLng, controller.signal);
         if (reverseAbortRef.current === controller) {
           setResolvedAddress(parsed);
         }
@@ -321,7 +528,9 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
 
   const handleUseCurrentGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setStatusMessage('Browser GPS is unavailable here. Search an area or click directly on the map.');
+      setStatusMessage(
+        'Browser GPS is unavailable here. Search an area or click directly on the map.'
+      );
       return;
     }
     setLocatingGps(true);
@@ -334,13 +543,17 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
       },
       (err) => {
         setLocatingGps(false);
-        setStatusMessage(err?.message || 'GPS permission blocked. Use search or click directly on the map.');
+        setStatusMessage(
+          err?.message || 'GPS permission blocked. Use search or click directly on the map.'
+        );
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      GPS_POSITION_OPTIONS
     );
   };
 
   if (!isOpen) return null;
+
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${selectedLat},${selectedLng}`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-3 sm:p-5">
@@ -385,10 +598,10 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
                       clearTimeout(searchDebounceRef.current);
                       searchDebounceRef.current = null;
                     }
-                    runGeocodeSearch(searchQuery, false);
+                    void runGeocodeSearch(searchQuery, false);
                   }
                 }}
-                placeholder="Type street, area, city, or pincode to search live (e.g. Indiranagar)..."
+                placeholder="Search street, area, landmark, or pincode..."
                 className="w-full rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] pl-9 pr-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] outline-hidden focus:border-[#DE8626]"
               />
             </div>
@@ -399,7 +612,7 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
                   clearTimeout(searchDebounceRef.current);
                   searchDebounceRef.current = null;
                 }
-                runGeocodeSearch(searchQuery, false);
+                void runGeocodeSearch(searchQuery, false);
               }}
               disabled={searching || !searchQuery.trim()}
               className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1E2930] dark:bg-[#2B3540] px-4 py-2 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
@@ -422,17 +635,18 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
             <div className="max-h-36 overflow-y-auto rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-white dark:bg-[#1B2127] divide-y divide-[#E7E1DA]/50 dark:divide-[#2B3540]/50">
               {searchResults.map((item) => (
                 <button
-                  key={item.place_id}
+                  key={item.id}
                   type="button"
-                  onClick={() => {
-                    updateCoordinates(Number(item.lat), Number(item.lon), true, 17);
-                    setSearchResults([]);
-                    setStatusMessage(`Pinned: ${item.display_name.split(',').slice(0, 3).join(', ')}`);
-                  }}
+                  onClick={() => void handleSelectSearchResult(item)}
                   className="w-full text-left px-3 py-2 text-xs text-[#1E2930] dark:text-[#F3F4F6] hover:bg-amber-500/10 flex items-center gap-2"
                 >
                   <Navigation className="h-3.5 w-3.5 shrink-0 text-[#DE8626]" />
-                  <span className="truncate">{item.display_name}</span>
+                  <div className="min-w-0">
+                    <div className="font-bold truncate">{item.shortLabel}</div>
+                    <div className="text-[11px] text-[#667085] dark:text-[#94A3B8] truncate">
+                      {item.displayName}
+                    </div>
+                  </div>
                 </button>
               ))}
             </div>
@@ -443,9 +657,15 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
           )}
         </div>
 
-        {/* Interactive OpenStreetMap Canvas */}
+        {/* Interactive Map Canvas (Google Maps primary, CartoDB Voyager Leaflet fallback) */}
         <div className="relative w-full h-[340px] sm:h-[400px] bg-[#E5E7EB] dark:bg-[#11161C]">
           <div ref={mapContainerRef} className="w-full h-full z-0" />
+          {engineReady === 'loading' && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#FAF7F2]/80 dark:bg-[#11161C]/80 text-xs font-semibold text-[#667085]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#DE8626] mr-2" />
+              Loading map...
+            </div>
+          )}
         </div>
 
         {/* Footer with Resolved Address Preview, Selected Coordinates & Confirm CTA */}
@@ -466,13 +686,21 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
           )}
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <div className="rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3 py-1.5 font-mono font-bold text-[#1E2930] dark:text-[#F3F4F6]">
                 Lat: {selectedLat.toFixed(6)}
               </div>
               <div className="rounded-xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-3 py-1.5 font-mono font-bold text-[#1E2930] dark:text-[#F3F4F6]">
                 Lng: {selectedLng.toFixed(6)}
               </div>
+              <a
+                href={googleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[11px] font-bold text-[#DE8626] hover:underline px-1"
+              >
+                Open Maps ↗
+              </a>
             </div>
 
             <div className="flex items-center justify-end gap-2">

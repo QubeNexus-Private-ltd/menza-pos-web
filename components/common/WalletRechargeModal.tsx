@@ -22,6 +22,10 @@ import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { WebWalletService, RestaurantWalletDTO, WalletTransactionDTO } from '@/services/walletService';
 import { PaymentGatewayService } from '@/payments/paymentGatewayService.web';
 import { WalletEvents } from '@shared/core/utils/walletEvents';
+import {
+  PLATFORM_SUPPLIER_DEFAULTS,
+  computeInclusiveGstBreakup,
+} from '@shared/core/constants/platformSupplier';
 
 const PRESET_AMOUNTS = [500, 1000, 2000, 5000];
 
@@ -237,6 +241,24 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
   const balance = Number(wallet?.balance ?? 0);
   const lowThreshold = Number(wallet?.lowBalanceThreshold ?? 200);
   const isLowBalance = balance < lowThreshold;
+  const pGst = wallet?.platformGst;
+  const recipientGst =
+    wallet?.restaurantGstNumber ||
+    (activeRestaurant as any)?.gstNumber ||
+    (activeRestaurant as any)?.gstin ||
+    undefined;
+  const rechargeGst = computeInclusiveGstBreakup({
+    totalAmount: selectedAmount,
+    taxPercentage: pGst?.defaultGstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.defaultGstPercentage,
+    cgstPercentage: pGst?.cgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.cgstPercentage,
+    sgstPercentage: pGst?.sgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.sgstPercentage,
+    supplierStateCode: pGst?.platformStateCode ?? PLATFORM_SUPPLIER_DEFAULTS.platformStateCode,
+    supplierStateName: pGst?.platformStateName ?? PLATFORM_SUPPLIER_DEFAULTS.platformStateName,
+    recipientStateCode: (activeRestaurant as any)?.stateCode,
+    recipientState: (activeRestaurant as any)?.state,
+    recipientGstin: recipientGst,
+    recipientAddress: (activeRestaurant as any)?.address || (activeRestaurant as any)?.outletAddress,
+  });
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
@@ -381,6 +403,51 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
                 <p className="mt-1.5 text-[11px] text-[#64748B]">
                   Minimum recharge is ₹100. Money is credited instantly upon payment confirmation.
                 </p>
+              </div>
+
+              {/* GST Tax Invoice Breakdown Card (Qubenexus Technologies Pvt. Ltd.) */}
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-3.5 space-y-2 text-[11px]">
+                <div className="flex items-center justify-between font-bold text-[#172033] dark:text-[#F8FAFC] border-b border-[#E8E5DF] dark:border-[#26323E] pb-1.5">
+                  <span>GST Tax Invoice Breakdown</span>
+                  <span className="font-mono text-[10px] text-[#64748B]">SAC: {pGst?.walletSacCode || PLATFORM_SUPPLIER_DEFAULTS.walletSacCode}</span>
+                </div>
+                <div className="space-y-1 text-[#64748B] dark:text-[#94A3B8] tabular-nums">
+                  <div className="flex justify-between">
+                    <span>Taxable Value (Base)</span>
+                    <span className="font-mono font-semibold text-[#172033] dark:text-[#F8FAFC]">₹{rechargeGst.baseAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                  {rechargeGst.isInterState ? (
+                    <div className="flex justify-between">
+                      <span>Integrated GST (IGST @ {rechargeGst.igstRate}%)</span>
+                      <span className="font-mono">₹{rechargeGst.igstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex justify-between">
+                        <span>Central GST (CGST @ {rechargeGst.cgstRate}%)</span>
+                        <span className="font-mono">₹{rechargeGst.cgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>State GST (SGST @ {rechargeGst.sgstRate}%)</span>
+                        <span className="font-mono">₹{rechargeGst.sgstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex justify-between font-bold text-[#172033] dark:text-[#F8FAFC] pt-1 border-t border-[#E8E5DF] dark:border-[#26323E]">
+                    <span>Total Payable (incl. {rechargeGst.taxPercentage}% GST)</span>
+                    <span className="font-mono text-[#E87916] font-extrabold">₹{selectedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                </div>
+                <div className="pt-1.5 border-t border-[#E8E5DF] dark:border-[#26323E] text-[10px] text-[#64748B] dark:text-[#94A3B8] space-y-0.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span>Paying to: <strong>{pGst?.platformLegalName || PLATFORM_SUPPLIER_DEFAULTS.platformLegalName}</strong></span>
+                    <span className="font-mono font-bold text-[#E87916]">GSTIN: {pGst?.platformGstin || PLATFORM_SUPPLIER_DEFAULTS.platformGstin}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span>CIN: <strong className="font-mono">{pGst?.platformCin || PLATFORM_SUPPLIER_DEFAULTS.platformCin}</strong></span>
+                    <span>PoS: {rechargeGst.placeOfSupplyCode} - {rechargeGst.placeOfSupplyName}</span>
+                  </div>
+                </div>
               </div>
 
               {/* Reassurances */}

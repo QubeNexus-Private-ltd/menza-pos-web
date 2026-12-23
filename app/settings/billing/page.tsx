@@ -44,10 +44,13 @@ import {
   SubscriptionPlan,
   UserSubscriptionStatus,
   RestaurantSubscriptionHistory,
+  SubscriptionPaymentRecord,
 } from '@/types/subscription';
 import { useSubscriptionStore } from '@/stores/useSubscriptionStore';
 import { TaxInvoiceModal, TaxInvoiceItem } from '@/components/invoice/TaxInvoiceModal';
 import { BillingSkeleton } from '@/components/common/Skeleton';
+import { PLATFORM_SUPPLIER_DEFAULTS } from '@shared/core/constants/platformSupplier';
+import { SubscriptionEvents } from '@shared/core/utils/subscriptionEvents';
 
 export default function SubscriptionBillingPage() {
   const router = useRouter();
@@ -63,6 +66,7 @@ export default function SubscriptionBillingPage() {
   const [activeSub, setActiveSub] = useState<UserSubscriptionStatus | null>(null);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [history, setHistory] = useState<RestaurantSubscriptionHistory[]>([]);
+  const [payments, setPayments] = useState<SubscriptionPaymentRecord[]>([]);
   const [selectedPlanId, setSelectedPlanId] = useState<number | null>(null);
 
   // Tax Invoice Modal State
@@ -73,11 +77,80 @@ export default function SubscriptionBillingPage() {
   useEffect(() => {
     setActiveSub(null);
     setHistory([]);
+    setPayments([]);
     setLoading(true);
   }, [currentRestId]);
 
+  const handleOpenPaymentInvoice = (payment: SubscriptionPaymentRecord) => {
+    if (!payment || !payment.invoiceNumber || Number(payment.amount || 0) <= 0) return;
+
+    const recipientGst =
+      activeSub?.restaurantGstNumber ||
+      (activeRestaurant as any)?.gstNumber ||
+      (activeRestaurant as any)?.gstin ||
+      undefined;
+
+    const pGst = activeSub?.platformGst;
+
+    const invoiceItem: TaxInvoiceItem = {
+      type: 'SUBSCRIPTION',
+      invoiceNumber: payment.invoiceNumber,
+      invoiceDate: payment.paymentDate || activeSub?.startDate || new Date().toISOString(),
+      paymentReference: payment.transactionId || activeSub?.paymentReferenceNo,
+      paymentMode: payment.paymentMode,
+      orderId: payment.transactionId,
+
+      supplierLegalName: pGst?.platformLegalName || PLATFORM_SUPPLIER_DEFAULTS.platformLegalName,
+      supplierTradeName: pGst?.platformTradeName || PLATFORM_SUPPLIER_DEFAULTS.platformTradeName,
+      supplierGstin: pGst?.platformGstin || PLATFORM_SUPPLIER_DEFAULTS.platformGstin,
+      supplierPan: pGst?.platformPan || PLATFORM_SUPPLIER_DEFAULTS.platformPan,
+      supplierCin: pGst?.platformCin || PLATFORM_SUPPLIER_DEFAULTS.platformCin,
+      supplierStateCode: pGst?.platformStateCode || PLATFORM_SUPPLIER_DEFAULTS.platformStateCode,
+      supplierStateName: pGst?.platformStateName || PLATFORM_SUPPLIER_DEFAULTS.platformStateName,
+      supplierAddress: pGst?.platformAddress || PLATFORM_SUPPLIER_DEFAULTS.platformAddress,
+      supplierEmail: pGst?.supportEmail || PLATFORM_SUPPLIER_DEFAULTS.supportEmail,
+      supplierWebsite: pGst?.websiteUrl || PLATFORM_SUPPLIER_DEFAULTS.websiteUrl,
+
+      restaurantName: activeSub?.restaurantName || activeRestaurant?.restaurantName || 'Restaurant Partner',
+      restaurantId: currentRestId,
+      outletAddress: (activeRestaurant as any)?.address || (activeRestaurant as any)?.outletAddress || (activeRestaurant as any)?.restaurantAddress,
+      recipientState: (activeRestaurant as any)?.state,
+      recipientStateCode: (activeRestaurant as any)?.stateCode,
+      ownerName: (activeRestaurant as any)?.ownerName,
+      contactPhone: (activeRestaurant as any)?.ownerMobile || (activeRestaurant as any)?.phone,
+      customerEmail: (user as any)?.email,
+      customerGstin: recipientGst,
+
+      itemTitle: `Menza POS Software Subscription - ${history.find((h) => h.invoiceNumber && h.invoiceNumber === payment.invoiceNumber)?.subscriptionName || activeSub?.planName || 'Plan'}`,
+      itemDescription: 'Software as a Service (SaaS) Cloud POS, QR Table Ordering, KDS & Operating System Licensing',
+      sacCode: pGst?.subscriptionSacCode || PLATFORM_SUPPLIER_DEFAULTS.subscriptionSacCode,
+      coverageStart: activeSub?.startDate,
+      coverageEnd: activeSub?.endDate || activeSub?.expiryDate,
+      totalAmount: payment.amount,
+      baseAmount: payment.baseAmount,
+      taxAmount: payment.taxAmount,
+      cgstAmount: payment.cgstAmount,
+      sgstAmount: payment.sgstAmount,
+      taxPercentage: payment.taxPercentage || pGst?.defaultGstPercentage || PLATFORM_SUPPLIER_DEFAULTS.defaultGstPercentage,
+      cgstPercentage: payment.cgstPercentage ?? pGst?.cgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.cgstPercentage,
+      sgstPercentage: payment.sgstPercentage ?? pGst?.sgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.sgstPercentage,
+    };
+    setSelectedInvoice(invoiceItem);
+    setInvoiceModalOpen(true);
+  };
 
   const handleOpenActiveSubInvoice = () => {
+    const latestSettledPayment = payments.find(
+      (p) =>
+        Boolean(p.invoiceNumber) &&
+        Number(p.amount || 0) > 0 &&
+        ['SUCCESS', 'PAID'].includes((p.paymentStatus || '').toUpperCase())
+    );
+    if (latestSettledPayment) {
+      handleOpenPaymentInvoice(latestSettledPayment);
+      return;
+    }
+
     if (!activeSub || !activeSub.invoiceNumber || Number(activeSub.amountPaid || 0) <= 0) return;
     const invNumber = activeSub.invoiceNumber;
 
@@ -95,36 +168,42 @@ export default function SubscriptionBillingPage() {
       invoiceDate: activeSub.startDate || new Date().toISOString(),
       paymentReference: activeSub.paymentReferenceNo,
 
-      // Supplier (Menza Platform)
-      supplierLegalName: pGst?.platformLegalName,
-      supplierTradeName: pGst?.platformTradeName,
-      supplierGstin: pGst?.platformGstin,
-      supplierPan: pGst?.platformPan,
-      supplierStateCode: pGst?.platformStateCode,
-      supplierStateName: pGst?.platformStateName,
-      supplierAddress: pGst?.platformAddress,
-      supplierEmail: pGst?.supportEmail,
-      supplierWebsite: pGst?.websiteUrl,
+      // Supplier (Qubenexus Technologies Private Limited)
+      supplierLegalName: pGst?.platformLegalName || PLATFORM_SUPPLIER_DEFAULTS.platformLegalName,
+      supplierTradeName: pGst?.platformTradeName || PLATFORM_SUPPLIER_DEFAULTS.platformTradeName,
+      supplierGstin: pGst?.platformGstin || PLATFORM_SUPPLIER_DEFAULTS.platformGstin,
+      supplierPan: pGst?.platformPan || PLATFORM_SUPPLIER_DEFAULTS.platformPan,
+      supplierCin: pGst?.platformCin || PLATFORM_SUPPLIER_DEFAULTS.platformCin,
+      supplierStateCode: pGst?.platformStateCode || PLATFORM_SUPPLIER_DEFAULTS.platformStateCode,
+      supplierStateName: pGst?.platformStateName || PLATFORM_SUPPLIER_DEFAULTS.platformStateName,
+      supplierAddress: pGst?.platformAddress || PLATFORM_SUPPLIER_DEFAULTS.platformAddress,
+      supplierEmail: pGst?.supportEmail || PLATFORM_SUPPLIER_DEFAULTS.supportEmail,
+      supplierWebsite: pGst?.websiteUrl || PLATFORM_SUPPLIER_DEFAULTS.websiteUrl,
 
       // Restaurant (Recipient)
       restaurantName: activeSub.restaurantName || activeRestaurant?.restaurantName || 'Restaurant Partner',
       restaurantId: currentRestId,
       outletAddress: (activeRestaurant as any)?.address || (activeRestaurant as any)?.outletAddress || (activeRestaurant as any)?.restaurantAddress,
+      recipientState: (activeRestaurant as any)?.state,
+      recipientStateCode: (activeRestaurant as any)?.stateCode,
       ownerName: (activeRestaurant as any)?.ownerName,
       contactPhone: (activeRestaurant as any)?.ownerMobile || (activeRestaurant as any)?.phone,
+      customerEmail: (user as any)?.email,
       customerGstin: recipientGst,
 
       itemTitle: `Menza POS Software Subscription - ${activeSub.planName}`,
       itemDescription: 'Software as a Service (SaaS) Cloud POS, QR Table Ordering, KDS & Operating System Licensing',
-      sacCode: pGst?.subscriptionSacCode || '997331',
+      sacCode: pGst?.subscriptionSacCode || PLATFORM_SUPPLIER_DEFAULTS.subscriptionSacCode,
       coverageStart: activeSub.startDate,
       coverageEnd: activeSub.endDate || activeSub.expiryDate,
       totalAmount: activeSub.amountPaid ?? 0,
       baseAmount: activeSub.baseAmount,
       taxAmount: activeSub.taxAmount,
-      taxPercentage: activeSub.taxPercentage || pGst?.defaultGstPercentage || 18,
-      cgstPercentage: pGst?.cgstPercentage || (activeSub.taxPercentage ? activeSub.taxPercentage / 2 : 9),
-      sgstPercentage: pGst?.sgstPercentage || (activeSub.taxPercentage ? activeSub.taxPercentage / 2 : 9),
+      cgstAmount: activeSub.cgstAmount,
+      sgstAmount: activeSub.sgstAmount,
+      taxPercentage: activeSub.taxPercentage || pGst?.defaultGstPercentage || PLATFORM_SUPPLIER_DEFAULTS.defaultGstPercentage,
+      cgstPercentage: activeSub.cgstPercentage ?? pGst?.cgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.cgstPercentage,
+      sgstPercentage: activeSub.sgstPercentage ?? pGst?.sgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.sgstPercentage,
     };
     setSelectedInvoice(invoiceItem);
     setInvoiceModalOpen(true);
@@ -149,36 +228,42 @@ export default function SubscriptionBillingPage() {
       invoiceDate: item.createdDateUtc || item.startDate,
       paymentReference: item.paymentReferenceNo || item.walletTransactionRef,
 
-      // Supplier (Menza Platform)
-      supplierLegalName: pGst?.platformLegalName,
-      supplierTradeName: pGst?.platformTradeName,
-      supplierGstin: pGst?.platformGstin,
-      supplierPan: pGst?.platformPan,
-      supplierStateCode: pGst?.platformStateCode,
-      supplierStateName: pGst?.platformStateName,
-      supplierAddress: pGst?.platformAddress,
-      supplierEmail: pGst?.supportEmail,
-      supplierWebsite: pGst?.websiteUrl,
+      // Supplier (Qubenexus Technologies Private Limited)
+      supplierLegalName: pGst?.platformLegalName || PLATFORM_SUPPLIER_DEFAULTS.platformLegalName,
+      supplierTradeName: pGst?.platformTradeName || PLATFORM_SUPPLIER_DEFAULTS.platformTradeName,
+      supplierGstin: pGst?.platformGstin || PLATFORM_SUPPLIER_DEFAULTS.platformGstin,
+      supplierPan: pGst?.platformPan || PLATFORM_SUPPLIER_DEFAULTS.platformPan,
+      supplierCin: pGst?.platformCin || PLATFORM_SUPPLIER_DEFAULTS.platformCin,
+      supplierStateCode: pGst?.platformStateCode || PLATFORM_SUPPLIER_DEFAULTS.platformStateCode,
+      supplierStateName: pGst?.platformStateName || PLATFORM_SUPPLIER_DEFAULTS.platformStateName,
+      supplierAddress: pGst?.platformAddress || PLATFORM_SUPPLIER_DEFAULTS.platformAddress,
+      supplierEmail: pGst?.supportEmail || PLATFORM_SUPPLIER_DEFAULTS.supportEmail,
+      supplierWebsite: pGst?.websiteUrl || PLATFORM_SUPPLIER_DEFAULTS.websiteUrl,
 
       // Restaurant (Recipient)
       restaurantName: item.restaurantName || activeSub?.restaurantName || activeRestaurant?.restaurantName || 'Restaurant Partner',
       restaurantId: currentRestId,
       outletAddress: (activeRestaurant as any)?.address || (activeRestaurant as any)?.outletAddress || (activeRestaurant as any)?.restaurantAddress,
+      recipientState: (activeRestaurant as any)?.state,
+      recipientStateCode: (activeRestaurant as any)?.stateCode,
       ownerName: (activeRestaurant as any)?.ownerName,
       contactPhone: (activeRestaurant as any)?.ownerMobile || (activeRestaurant as any)?.phone,
+      customerEmail: (user as any)?.email,
       customerGstin: recipientGst,
 
       itemTitle: `Menza POS Software Subscription - ${item.subscriptionName || item.subscriptionCode || 'Plan'}`,
       itemDescription: 'Software as a Service (SaaS) Cloud POS, QR Table Ordering, KDS & Operating System Licensing',
-      sacCode: pGst?.subscriptionSacCode || '997331',
+      sacCode: pGst?.subscriptionSacCode || PLATFORM_SUPPLIER_DEFAULTS.subscriptionSacCode,
       coverageStart: item.startDate,
       coverageEnd: item.endDate,
       totalAmount: item.amountPaid,
       baseAmount: item.baseAmount,
       taxAmount: item.taxAmount,
-      taxPercentage: item.taxPercentage || pGst?.defaultGstPercentage || 18,
-      cgstPercentage: pGst?.cgstPercentage || (item.taxPercentage ? item.taxPercentage / 2 : 9),
-      sgstPercentage: pGst?.sgstPercentage || (item.taxPercentage ? item.taxPercentage / 2 : 9),
+      cgstAmount: item.cgstAmount,
+      sgstAmount: item.sgstAmount,
+      taxPercentage: item.taxPercentage || pGst?.defaultGstPercentage || PLATFORM_SUPPLIER_DEFAULTS.defaultGstPercentage,
+      cgstPercentage: item.cgstPercentage ?? pGst?.cgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.cgstPercentage,
+      sgstPercentage: item.sgstPercentage ?? pGst?.sgstPercentage ?? PLATFORM_SUPPLIER_DEFAULTS.sgstPercentage,
     };
     setSelectedInvoice(invoiceItem);
     setInvoiceModalOpen(true);
@@ -188,13 +273,23 @@ export default function SubscriptionBillingPage() {
     if (!currentRestId) return;
     try {
       setLoading(true);
-      const [subRes, plansRes, histRes] = await Promise.allSettled([
+      const [subRes, plansRes, histRes, restPayRes] = await Promise.allSettled([
         SubscriptionService.getRestaurantSubscription(currentRestId),
         SubscriptionService.getPlans(currentRestId),
         SubscriptionService.getSubscriptionHistory(currentRestId),
+        SubscriptionService.getPaymentsByRestaurant(currentRestId),
       ]);
 
-      if (subRes.status === 'fulfilled') setActiveSub(subRes.value);
+      let loadedPayments: SubscriptionPaymentRecord[] =
+        restPayRes.status === 'fulfilled' && Array.isArray(restPayRes.value) ? restPayRes.value : [];
+
+      if (subRes.status === 'fulfilled') {
+        setActiveSub(subRes.value);
+        if (loadedPayments.length === 0 && subRes.value?.subscriptionId) {
+          loadedPayments = await SubscriptionService.getSubscriptionPayments(subRes.value.subscriptionId);
+        }
+      }
+      setPayments(loadedPayments);
       if (plansRes.status === 'fulfilled' && Array.isArray(plansRes.value)) {
         setPlans(plansRes.value.filter((p) => p.isActive));
       }
@@ -210,6 +305,16 @@ export default function SubscriptionBillingPage() {
 
   useEffect(() => {
     loadData();
+  }, [loadData]);
+
+  // Automatically refresh active plan, payment invoices, and history after a renewal/upgrade completes in modal
+  useEffect(() => {
+    const unsubscribe = SubscriptionEvents.subscribeUpdated(() => {
+      loadData();
+    });
+    return () => {
+      unsubscribe();
+    };
   }, [loadData]);
 
   const formatDate = (dateStr?: string, includeTime = false) => {
@@ -412,8 +517,8 @@ export default function SubscriptionBillingPage() {
       commissionDesc = 'Disabled in active subscription';
     } else if (featureCommissionPct > 0 && featureFlatFee > 0) {
       const flatStr = featureFlatFee.toFixed(2).replace(/\.00$/, '');
-      commissionBadge = `+${featureCommissionPct}% + ?${flatStr}/order`;
-      commissionDesc = `+${featureCommissionPct}% + ?${flatStr}/order feature surcharge`;
+      commissionBadge = `+${featureCommissionPct}% + ₹${flatStr}/order`;
+      commissionDesc = `+${featureCommissionPct}% + ₹${flatStr}/order feature surcharge`;
       isSurcharge = true;
     } else if (featureCommissionPct > 0) {
       commissionBadge = `+${featureCommissionPct}% Take-Rate`;
@@ -421,23 +526,23 @@ export default function SubscriptionBillingPage() {
       isSurcharge = true;
     } else if (featureFlatFee > 0) {
       const flatStr = featureFlatFee.toFixed(2).replace(/\.00$/, '');
-      commissionBadge = `+?${flatStr} / order`;
-      commissionDesc = `+?${flatStr} flat fee per order surcharge`;
+      commissionBadge = `+₹${flatStr} / order`;
+      commissionDesc = `+₹${flatStr} flat fee per order surcharge`;
       isSurcharge = true;
     } else if (commissionType === 'FEATURE_DRIVEN') {
       commissionBadge = '0% Surcharge';
       commissionDesc = 'Included in plan (0% extra surcharge)';
     } else if (baseCommissionPct > 0 && baseFlatFee > 0) {
       const flatStr = baseFlatFee.toFixed(2).replace(/\.00$/, '');
-      commissionBadge = `${baseCommissionPct}% + ?${flatStr} Base`;
+      commissionBadge = `${baseCommissionPct}% + ₹${flatStr} Base`;
       commissionDesc = `Covered under ${baseCommissionPct}% + ?${flatStr}/order base platform fee`;
     } else if (baseCommissionPct > 0) {
       commissionBadge = `${baseCommissionPct}% Base Rate`;
       commissionDesc = `Covered under ${baseCommissionPct}% base platform fee`;
     } else if (baseFlatFee > 0) {
       const flatStr = baseFlatFee.toFixed(2).replace(/\.00$/, '');
-      commissionBadge = `?${flatStr} Base / order`;
-      commissionDesc = `Covered under ?${flatStr}/order base platform fee`;
+      commissionBadge = `₹${flatStr} Base / order`;
+      commissionDesc = `Covered under ₹${flatStr}/order base platform fee`;
     } else {
       commissionBadge = '0% Commission';
       commissionDesc = 'Included in plan (0% commission)';
@@ -475,11 +580,11 @@ export default function SubscriptionBillingPage() {
 
   const effectiveFeeDisplay =
     effectiveTotalPct > 0 && effectiveTotalFlat > 0
-      ? `${effectiveTotalPct.toFixed(2).replace(/\.00$/, '')}% + ?${effectiveTotalFlat.toFixed(2).replace(/\.00$/, '')} / order`
+      ? `${effectiveTotalPct.toFixed(2).replace(/\.00$/, '')}% + ₹${effectiveTotalFlat.toFixed(2).replace(/\.00$/, '')} / order`
       : effectiveTotalPct > 0
       ? `${effectiveTotalPct.toFixed(2).replace(/\.00$/, '')}% per order`
       : effectiveTotalFlat > 0
-      ? `?${effectiveTotalFlat.toFixed(2).replace(/\.00$/, '')} flat / order`
+      ? `₹${effectiveTotalFlat.toFixed(2).replace(/\.00$/, '')} flat / order`
       : '0% Commission Plan';
 
   return (
@@ -568,7 +673,7 @@ export default function SubscriptionBillingPage() {
                         : activeSub?.isInGracePeriod
                         ? 'Grace Period'
                         : hasQueuedRenewal
-                        ? 'Active � Renewed'
+                        ? 'Active • Renewed'
                         : activeSub?.status || 'Active'}
                     </span>
                     {matchedPlan?.subscriptionCode && (
@@ -578,14 +683,14 @@ export default function SubscriptionBillingPage() {
                     )}
                   </div>
                   <p className="text-xs text-[#667085] dark:text-[#94A3B8] mt-1">
-                    Outlet: <strong>{activeRestaurant?.restaurantName || 'Active Store'}</strong> �{' '}
+                    Outlet: <strong>{activeRestaurant?.restaurantName || 'Active Store'}</strong> •{' '}
                     {matchedPlan?.description || 'Seamless POS billing, kitchen KOT routing, and analytics'}
                   </p>
                   <div className="flex items-center gap-2 flex-wrap text-[11px] text-[#667085] dark:text-[#94A3B8] mt-1.5">
-                    <span>Menza Supplier: <strong className="font-mono text-[#DE8626]">{activeSub?.platformGst?.platformGstin || '27AABCM8821F1ZX'}</strong> ({activeSub?.platformGst?.platformLegalName || 'Menza Technologies Pvt Ltd'})</span>
+                    <span>Supplier: <strong className="font-mono text-[#DE8626]">{activeSub?.platformGst?.platformGstin || PLATFORM_SUPPLIER_DEFAULTS.platformGstin}</strong> ({activeSub?.platformGst?.platformLegalName || PLATFORM_SUPPLIER_DEFAULTS.platformLegalName})</span>
                     {(activeSub?.restaurantGstNumber || (activeRestaurant as any)?.gstNumber || (activeRestaurant as any)?.gstin) ? (
                       <>
-                        <span>�</span>
+                        <span>•</span>
                         <span>Billed Store GSTIN: <strong className="font-mono text-emerald-600 dark:text-emerald-400">{activeSub?.restaurantGstNumber || (activeRestaurant as any)?.gstNumber || (activeRestaurant as any)?.gstin}</strong></span>
                       </>
                     ) : null}
@@ -615,7 +720,7 @@ export default function SubscriptionBillingPage() {
                       : `${currentCycleDaysLeft} days remaining in current cycle`}
                   </span>
                   <span className="text-[11px] font-semibold text-[#667085] dark:text-[#94A3B8]">
-                    {startFormatted} ? {expiryFormatted}
+                    {startFormatted} → {expiryFormatted}
                   </span>
                 </div>
                 <div className="h-2.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
@@ -668,32 +773,53 @@ export default function SubscriptionBillingPage() {
                   <div className="flex items-center justify-between text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
                     <div className="flex items-center gap-2">
                       <CreditCard className="h-4 w-4 text-[#087A50]" />
-                      <span>Amount Paid</span>
+                      <span>
+                        {payments.filter((p) => Boolean(p.invoiceNumber) && Number(p.amount || 0) > 0 && ['SUCCESS', 'PAID'].includes((p.paymentStatus || '').toUpperCase())).length > 1
+                          ? 'Total Paid (All Cycles)'
+                          : 'Amount Paid'}
+                      </span>
                     </div>
                     {Boolean(activeSub?.invoiceNumber) && Number(activeSub?.amountPaid || 0) > 0 && (
                       <button
                         type="button"
                         onClick={handleOpenActiveSubInvoice}
                         className="inline-flex items-center gap-1 rounded-md bg-[#EDF9F0] dark:bg-emerald-950/30 hover:bg-emerald-500/20 text-[#087A50] dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-900/40 px-2 py-0.5 text-[10px] font-bold transition-all cursor-pointer shadow-xs"
-                        title="Download / View GST Tax Invoice"
+                        title="Download / View Latest GST Tax Invoice"
                       >
                         <FileText className="h-3 w-3 text-[#087A50]" />
-                        <span>Tax Invoice</span>
+                        <span>
+                          {payments.filter((p) => Boolean(p.invoiceNumber) && Number(p.amount || 0) > 0 && ['SUCCESS', 'PAID'].includes((p.paymentStatus || '').toUpperCase())).length > 1
+                            ? 'Latest Invoice'
+                            : 'Tax Invoice'}
+                        </span>
                         <Download className="h-2.5 w-2.5 opacity-80" />
                       </button>
                     )}
                   </div>
                   <p className="mt-1.5 text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
-                    ?{Number(activeSub?.amountPaid ?? matchedPlan?.finalPrice ?? matchedPlan?.price ?? 0).toLocaleString('en-IN')}
+                    ₹{Number(activeSub?.amountPaid ?? matchedPlan?.finalPrice ?? matchedPlan?.price ?? 0).toLocaleString('en-IN')}
                   </p>
                 </div>
                 <div className="pt-1 flex items-center justify-between text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                   <span>Billing Cycle: {matchedPlan?.billingCycle || `${planDurationDays} Days`}</span>
-                  {activeSub?.invoiceNumber && (
-                    <span className="font-mono text-[10px] text-[#087A50] font-semibold">
-                      {activeSub.invoiceNumber}
-                    </span>
-                  )}
+                  {(() => {
+                    const paidInvCount = payments.filter((p) => Boolean(p.invoiceNumber) && Number(p.amount || 0) > 0 && ['SUCCESS', 'PAID'].includes((p.paymentStatus || '').toUpperCase())).length;
+                    if (paidInvCount > 1) {
+                      return (
+                        <a
+                          href="#subscription-tax-invoices"
+                          className="font-semibold text-[10px] text-[#087A50] hover:underline"
+                        >
+                          {paidInvCount} separate invoices ↓
+                        </a>
+                      );
+                    }
+                    return activeSub?.invoiceNumber ? (
+                      <span className="font-mono text-[10px] text-[#087A50] font-semibold">
+                        {activeSub.invoiceNumber}
+                      </span>
+                    ) : null;
+                  })()}
                 </div>
               </div>
 
@@ -706,7 +832,7 @@ export default function SubscriptionBillingPage() {
                   {activeSub?.paymentReferenceNo || 'Direct / Admin Assigned'}
                 </p>
                 <span className="text-[11px] text-[#667085]">
-                  Subscription ID: #{activeSub?.subscriptionId || activeSub?.subscriptionConfigurationId || '�'}
+                  Subscription ID: #{activeSub?.subscriptionId || activeSub?.subscriptionConfigurationId || '—'}
                 </span>
               </div>
 
@@ -722,14 +848,14 @@ export default function SubscriptionBillingPage() {
                   className="text-[11px] text-[#667085] truncate block"
                   title={
                     matchedPlan?.maxCommissionCapPerOrder
-                      ? `Max cap: ?${matchedPlan.maxCommissionCapPerOrder}/order � ${commissionType}`
+                      ? `Max cap: ₹${matchedPlan.maxCommissionCapPerOrder}/order • ${commissionType}`
                       : activeSurcharges.length > 0
-                      ? `Base: ${baseCommissionPct}% + ?${baseFlatFee}/order � Active Surcharges: +${totalFeaturePct}% + ?${totalFeatureFlat}`
+                      ? `Base: ${baseCommissionPct}% + ₹${baseFlatFee}/order • Active Surcharges: +${totalFeaturePct}% + ₹${totalFeatureFlat}`
                       : matchedPlan?.commissionType || 'Standard SaaS License'
                   }
                 >
                   {matchedPlan?.maxCommissionCapPerOrder
-                    ? `Max cap: ?${matchedPlan.maxCommissionCapPerOrder}/order � ${commissionType}`
+                    ? `Max cap: ₹${matchedPlan.maxCommissionCapPerOrder}/order • ${commissionType}`
                     : activeSurcharges.length > 0
                     ? `Includes ${activeSurcharges.length} active feature surcharge${activeSurcharges.length > 1 ? 's' : ''}`
                     : matchedPlan?.commissionType || 'Standard SaaS License'}
@@ -742,7 +868,7 @@ export default function SubscriptionBillingPage() {
                   <span>Included Wallet Credit</span>
                 </div>
                 <p className="mt-1.5 text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
-                  ?{Number(matchedPlan?.includedWalletCredit || 0).toLocaleString('en-IN')}
+                  ₹{Number(matchedPlan?.includedWalletCredit || 0).toLocaleString('en-IN')}
                 </p>
                 <span className="text-[11px] text-[#64748B]">
                   Credited on plan activation/renewal
@@ -944,7 +1070,7 @@ export default function SubscriptionBillingPage() {
                       </div>
 
                       <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] -mt-2 mb-3">
-                        Includes GST • Menza Supplier GSTIN: <span className="font-mono font-semibold text-[#E87916]">{activeSub?.platformGst?.platformGstin || '27AABCM8821F1ZX'}</span>
+                        Includes GST • Supplier GSTIN: <span className="font-mono font-semibold text-[#E87916]">{activeSub?.platformGst?.platformGstin || PLATFORM_SUPPLIER_DEFAULTS.platformGstin}</span>
                       </p>
 
                       {/* Commercial & Benefit Badges */}
@@ -1201,6 +1327,123 @@ export default function SubscriptionBillingPage() {
             )}
           </div>
 
+          {/* Subscription Tax Invoices (Per-Payment + Legacy History Fallback) */}
+          {(() => {
+            const settledPayments = payments.filter(
+              (p) =>
+                Boolean(p.invoiceNumber) &&
+                Number(p.amount || 0) > 0 &&
+                ['SUCCESS', 'PAID'].includes((p.paymentStatus || '').toUpperCase())
+            );
+            const paymentInvoiceNos = new Set(settledPayments.map((p) => (p.invoiceNumber || '').trim().toUpperCase()));
+            const legacyHistoryInvoices = history.filter((h) => {
+              const evt = (h.eventType || '').toUpperCase();
+              const newStat = (h.newStatus || '').toUpperCase();
+              return (
+                Boolean(h.invoiceNumber) &&
+                Number(h.amountPaid || 0) > 0 &&
+                ['ACTIVATED', 'RENEWED', 'PURCHASED'].includes(evt) &&
+                !['PENDING', 'FAILED', 'CANCELLED', 'EXPIRED', 'UPGRADED'].includes(newStat) &&
+                !paymentInvoiceNos.has((h.invoiceNumber || '').trim().toUpperCase())
+              );
+            });
+
+            if (settledPayments.length === 0 && legacyHistoryInvoices.length === 0) return null;
+
+            return (
+              <div id="subscription-tax-invoices" className="rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-card space-y-4 scroll-mt-20">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EDF9F0] dark:bg-emerald-950/30 text-[#087A50]">
+                      <FileText className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
+                        Payment Tax Invoices (Qubenexus)
+                      </h2>
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                        Individual GST invoices issued per subscription payment & renewal (SAC {activeSub?.platformGst?.subscriptionSacCode || PLATFORM_SUPPLIER_DEFAULTS.subscriptionSacCode})
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-[#EDF9F0] dark:bg-emerald-950/30 border border-[#CBEAD4] dark:border-emerald-900/40 px-3 py-1 text-xs font-bold text-[#087A50]">
+                    {settledPayments.length + legacyHistoryInvoices.length} Invoices
+                  </span>
+                </div>
+                <div className="space-y-2.5">
+                  {settledPayments.map((p) => (
+                    <div
+                      key={`pay-inv-${p.id}`}
+                      className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 text-xs">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-bold text-[#087A50] dark:text-emerald-400">{p.invoiceNumber}</span>
+                          <span className="rounded-md bg-[#EDF9F0] dark:bg-emerald-950/40 px-2 py-0.5 text-[10px] font-bold text-[#087A50]">
+                            {p.paymentMode || 'Online'}
+                          </span>
+                          <span className="text-[11px] text-[#64748B]">{formatDate(p.paymentDate, true)}</span>
+                        </div>
+                        <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                          Taxable: ₹{Number(p.baseAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })} + GST ({p.taxPercentage || 18}%): ₹{Number(p.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          {p.transactionId ? ` • Ref: ${p.transactionId}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-sm font-black text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                          ₹{Number(p.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenPaymentInvoice(p)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#EDF9F0] dark:bg-emerald-950/30 hover:bg-emerald-500/20 text-[#087A50] dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-900/40 px-3 py-1.5 text-[11px] font-bold transition-all cursor-pointer"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          <span>Invoice</span>
+                          <Download className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {legacyHistoryInvoices.map((h) => (
+                    <div
+                      key={`hist-inv-${h.id}`}
+                      className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 text-xs">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-bold text-[#087A50] dark:text-emerald-400">{h.invoiceNumber}</span>
+                          <span className="rounded-md bg-[#FFEBD6] dark:bg-[#E87916]/15 px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
+                            {h.eventType || 'PLAN'}
+                          </span>
+                          <span className="text-[11px] text-[#64748B]">{formatDate(h.createdDateUtc, true)}</span>
+                        </div>
+                        <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                          {h.subscriptionName || h.subscriptionCode || 'Subscription Plan'}
+                          {h.paymentReferenceNo ? ` • Ref: ${h.paymentReferenceNo}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-sm font-black text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                          ₹{Number(h.amountPaid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenHistoryInvoice(h)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#EDF9F0] dark:bg-emerald-950/30 hover:bg-emerald-500/20 text-[#087A50] dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-900/40 px-3 py-1.5 text-[11px] font-bold transition-all cursor-pointer"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          <span>Invoice</span>
+                          <Download className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Subscription & Billing History Ledger */}
           <div className="rounded-3xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-6 shadow-card space-y-4">
             <div className="flex items-center justify-between">
@@ -1257,16 +1500,16 @@ export default function SubscriptionBillingPage() {
                             {item.subscriptionName || item.subscriptionCode || activeSub?.planName || 'Subscription Plan'}
                           </h4>
                           <span className="text-[11px] text-[#667085]">
-                            � {formatDate(item.createdDateUtc, true)}
+                            • {formatDate(item.createdDateUtc, true)}
                           </span>
                         </div>
                         <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
-                          Coverage: <strong>{formatDate(item.startDate)}</strong> ? <strong>{formatDate(item.endDate)}</strong>
-                          {item.paymentReferenceNo ? ` � Payment Ref: ${item.paymentReferenceNo}` : ''}
+                          Coverage: <strong>{formatDate(item.startDate)}</strong> → <strong>{formatDate(item.endDate)}</strong>
+                          {item.paymentReferenceNo ? ` • Payment Ref: ${item.paymentReferenceNo}` : ''}
                         </p>
                         {item.baseAmount && item.taxAmount ? (
                           <p className="text-[10px] text-[#667085] dark:text-[#94A3B8]">
-                            Taxable Value: ?{Number(item.baseAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })} + GST ({item.taxPercentage || 18}%): ?{Number(item.taxAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            Taxable Value: ₹{Number(item.baseAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })} + GST ({item.taxPercentage || 18}%): ₹{Number(item.taxAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </p>
                         ) : null}
                         {item.remarks && (
@@ -1279,24 +1522,43 @@ export default function SubscriptionBillingPage() {
                           Amount Paid
                         </span>
                         <span className="text-base font-black text-[#172033] dark:text-[#F8FAFC] block tabular-nums">
-                          ?{Number(item.amountPaid || 0).toLocaleString('en-IN')}
+                          ₹{Number(item.amountPaid || 0).toLocaleString('en-IN')}
                         </span>
                         <div className="flex items-center gap-2 sm:justify-end">
                           <span className="text-[10px] text-[#087A50] font-bold uppercase">
                             {item.newStatus || 'ACTIVE'}
                           </span>
-                          {Boolean(item.invoiceNumber) && Number(item.amountPaid || 0) > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenHistoryInvoice(item)}
-                              className="inline-flex items-center gap-1 rounded-md bg-[#EDF9F0] dark:bg-emerald-950/30 hover:bg-emerald-500/20 text-[#087A50] dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-900/40 px-2 py-0.5 text-[10px] font-mono font-bold transition-all cursor-pointer shadow-xs"
-                              title="Download / View GST Tax Invoice"
-                            >
-                              <FileText className="h-3 w-3 text-[#087A50]" />
-                              <span>{item.invoiceNumber}</span>
-                              <Download className="h-2.5 w-2.5 opacity-80" />
-                            </button>
-                          )}
+                          {(() => {
+                            const newStat = (item.newStatus || '').toUpperCase();
+                            const isBillableEvent =
+                              ['ACTIVATED', 'RENEWED', 'PURCHASED'].includes(evt) &&
+                              !['PENDING', 'FAILED', 'CANCELLED', 'EXPIRED', 'UPGRADED'].includes(newStat);
+                            if (!isBillableEvent || !item.invoiceNumber || Number(item.amountPaid || 0) <= 0) {
+                              return null;
+                            }
+                            const matchedPayment = payments.find(
+                              (p) =>
+                                Boolean(p.invoiceNumber) &&
+                                p.invoiceNumber!.trim().toUpperCase() === item.invoiceNumber!.trim().toUpperCase() &&
+                                ['SUCCESS', 'PAID'].includes((p.paymentStatus || '').toUpperCase())
+                            );
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  matchedPayment
+                                    ? handleOpenPaymentInvoice(matchedPayment)
+                                    : handleOpenHistoryInvoice(item)
+                                }
+                                className="inline-flex items-center gap-1 rounded-md bg-[#EDF9F0] dark:bg-emerald-950/30 hover:bg-emerald-500/20 text-[#087A50] dark:text-emerald-400 border border-[#CBEAD4] dark:border-emerald-900/40 px-2 py-0.5 text-[10px] font-mono font-bold transition-all cursor-pointer shadow-xs"
+                                title="Download / View GST Tax Invoice"
+                              >
+                                <FileText className="h-3 w-3 text-[#087A50]" />
+                                <span>{item.invoiceNumber}</span>
+                                <Download className="h-2.5 w-2.5 opacity-80" />
+                              </button>
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>

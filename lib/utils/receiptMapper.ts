@@ -2,6 +2,11 @@ import { ReceiptData, ReceiptItem } from '@shared/core/printer/EscPosBuilder';
 import { OrderMaster } from '@shared/domain/models/Order';
 import { RestaurantConfig } from '@shared/domain/models/RestaurantConfig';
 import {
+  PLATFORM_BILLING_INFO,
+  isPlatformBilledOrderType,
+  isUpiQrSuppressedOrderType,
+} from '@shared/core/constants/appConstants';
+import {
   formatDeliveryAddress,
   resolveOrderTypeLabel,
   resolveKotTableName,
@@ -51,17 +56,38 @@ export function buildOrderReceiptData(
   const totalTax = cgstAmount + sgstAmount;
 
   const inferredCgstPct =
-    taxableBase > 0 && cgstAmount > 0
+    order.foodCgstPercentage != null && Number(order.foodCgstPercentage) > 0
+      ? Number(order.foodCgstPercentage)
+      : taxableBase > 0 && cgstAmount > 0
       ? Number(((cgstAmount / taxableBase) * 100).toFixed(2))
       : Number(restaurantConfig?.cgstPercentage ?? 0);
   const inferredSgstPct =
-    taxableBase > 0 && sgstAmount > 0
+    order.foodSgstPercentage != null && Number(order.foodSgstPercentage) > 0
+      ? Number(order.foodSgstPercentage)
+      : taxableBase > 0 && sgstAmount > 0
       ? Number(((sgstAmount / taxableBase) * 100).toFixed(2))
       : Number(restaurantConfig?.sgstPercentage ?? 0);
 
-  const effectiveCgstPct = cgstAmount > 0 ? inferredCgstPct : 0;
-  const effectiveSgstPct = sgstAmount > 0 ? inferredSgstPct : 0;
+  const effectiveCgstPct = cgstAmount > 0 || (order.foodCgstPercentage ?? 0) > 0 ? inferredCgstPct : 0;
+  const effectiveSgstPct = sgstAmount > 0 || (order.foodSgstPercentage ?? 0) > 0 ? inferredSgstPct : 0;
   const orderGstPct = Number((effectiveCgstPct + effectiveSgstPct).toFixed(2));
+
+  const resolvedOrderType = resolveOrderTypeLabel(order);
+  const deliveryExtras = buildDeliveryReceiptExtras(order);
+  const isPlatformBilled = isPlatformBilledOrderType({
+    orderType: resolvedOrderType,
+    orderTypeId: order.orderTypeId,
+    isDeliveryOrder: order.isDeliveryOrder,
+    isEcoSection95: order.isEcoSection95,
+    billedByPlatform: order.isBilledByPlatform,
+  });
+  const isQrSuppressed = isUpiQrSuppressedOrderType({
+    orderType: resolvedOrderType,
+    orderTypeId: order.orderTypeId,
+    isDeliveryOrder: order.isDeliveryOrder,
+    isEcoSection95: order.isEcoSection95,
+    billedByPlatform: order.isBilledByPlatform,
+  });
 
   const enrichedItems: ReceiptItem[] = itemsList.map((it) => {
     const qty = Number(it.quantity || 1);
@@ -99,6 +125,7 @@ export function buildOrderReceiptData(
       cookingInstruction: it.cookingInstruction,
       stationName: it.stationName,
       stationCode: it.stationCode,
+      hsnCode: it.hsnCode || ((orderGstPct > 0 || isPlatformBilled) ? PLATFORM_BILLING_INFO.foodSacCode : undefined),
       gstRate: itemGstRate > 0 ? itemGstRate : undefined,
       gstAmount: itemGstAmount > 0 ? itemGstAmount : undefined,
       cgstRate: itemCgstRate > 0 ? itemCgstRate : undefined,
@@ -108,10 +135,8 @@ export function buildOrderReceiptData(
     };
   });
 
-  const formattedCustomerAddress =
-    formatDeliveryAddress(order) || (order.address ? String(order.address).trim() : '');
-  const resolvedOrderType = resolveOrderTypeLabel(order);
-  const deliveryExtras = buildDeliveryReceiptExtras(order);
+  // Never fall back to order.address because OrderDTO.address stores the restaurant address.
+  const formattedCustomerAddress = formatDeliveryAddress(order) || '';
 
   const gstNumber =
     restaurantConfig?.gstNumber ||
@@ -120,12 +145,32 @@ export function buildOrderReceiptData(
     order.gstNumber ||
     undefined;
 
+  const fssaiNumber =
+    restaurantConfig?.fssaiNumber ||
+    (activeRestaurant as any)?.fssaiNumber ||
+    order.fssaiNumber ||
+    undefined;
+
+  const storeSlug =
+    restaurantConfig?.storeSlug ||
+    (activeRestaurant as any)?.storeSlug ||
+    order.storeSlug ||
+    undefined;
+
+  const restaurantDisplayName =
+    restaurantConfig?.restaurantName ||
+    activeRestaurant?.restaurantName ||
+    order.restaurantName ||
+    defaultTitleFallback;
+
+  const platformLegalName = order.platformLegalName || PLATFORM_BILLING_INFO.legalName;
+  const platformGstin = order.platformGstin || order.ecoGstNumber || PLATFORM_BILLING_INFO.gstin;
+  const platformAddress = order.platformAddress || PLATFORM_BILLING_INFO.address;
+  const platformStateCode = order.platformStateCode || order.placeOfSupplyStateCode || PLATFORM_BILLING_INFO.stateCode;
+  const platformStateName = order.platformStateName || PLATFORM_BILLING_INFO.stateName;
+
   return {
-    restaurantName:
-      restaurantConfig?.restaurantName ||
-      activeRestaurant?.restaurantName ||
-      order.restaurantName ||
-      defaultTitleFallback,
+    restaurantName: restaurantDisplayName,
     logoUrl: restaurantConfig?.logoUrl || activeRestaurant?.logoUrl || order.logoUrl || undefined,
     address: restaurantConfig?.address || activeRestaurant?.address,
     city: restaurantConfig?.city || activeRestaurant?.city,
@@ -138,6 +183,8 @@ export function buildOrderReceiptData(
       order.contactPhone ||
       '',
     gstNumber,
+    fssaiNumber,
+    storeSlug,
     orderId: order.id,
     orderNumber: order.orderNumber,
     pickupToken:
@@ -145,7 +192,19 @@ export function buildOrderReceiptData(
       (order.tokenNumber ? String(order.tokenNumber) : order.orderNumber || String(order.id)),
     tableName: resolveKotTableName(order),
     orderType: resolvedOrderType,
+    orderTypeId: order.orderTypeId,
     source: order.source,
+    billedByPlatform: isPlatformBilled,
+    billedBy: isPlatformBilled ? platformLegalName : restaurantDisplayName,
+    platformLegalName,
+    platformGstin,
+    platformAddress,
+    platformStateCode,
+    platformStateName,
+    foodInvoiceNumber: order.foodInvoiceNumber || order.invoiceNumber,
+    platformInvoiceNumber: order.platformInvoiceNumber,
+    platformFeeGstAmount: order.platformFeeGstAmount,
+    isEcoSection95: isPlatformBilled,
     date: order.createdAt
       ? new Date(order.createdAt).toLocaleDateString('en-IN')
       : new Date().toLocaleDateString('en-IN'),
@@ -183,7 +242,9 @@ export function buildOrderReceiptData(
       restaurantConfig?.restaurantName ||
       activeRestaurant?.restaurantName ||
       defaultTitleFallback,
+    // Never print UPI QR on Home Delivery, Self Pickup, or ECO orders
     showUpiQr:
+      !isQrSuppressed &&
       restaurantConfig?.printUpiQrOnReceipts !== false &&
       (activeRestaurant as any)?.printUpiQrOnReceipts !== false,
   };

@@ -57,6 +57,30 @@ export interface VerifyBankAccountResponse {
   isRazorpay?: boolean;
 }
 
+export interface RazorpayOAuthStatus {
+  restaurantId: number;
+  isConnected: boolean;
+  isOAuthConfigured: boolean;
+  status: 'NOT_CONNECTED' | 'CONNECTED' | 'REVOKED' | 'EXPIRED' | 'DISCONNECTED' | string;
+  razorpayAccountId?: string | null;
+  publicTokenMasked?: string | null;
+  environment?: string | null;
+  merchantBusinessName?: string | null;
+  merchantEmail?: string | null;
+  scope?: string | null;
+  connectedAtUtc?: string | null;
+  tokenExpiresAtUtc?: string | null;
+  lastRefreshedAtUtc?: string | null;
+  revokedAtUtc?: string | null;
+}
+
+export interface RazorpayOAuthAuthorizeResponse {
+  authorizeUrl: string;
+  state: string;
+  redirectUri: string;
+  isOAuthConfigured: boolean;
+}
+
 export class RestaurantBankRemoteDataSource {
   /**
    * Resolves active payment gateway configuration directly from environment settings.
@@ -205,5 +229,43 @@ export class RestaurantBankRemoteDataSource {
       CNRB: 'Canara Bank',
     };
     return bankMap[prefix] || `${prefix} Bank`;
+  }
+
+  async getRazorpayOAuthStatus(restaurantId: number): Promise<RazorpayOAuthStatus | null> {
+    if (!restaurantId) return null;
+    try {
+      const response = await apiClient.get<RazorpayOAuthStatus>(
+        `/razorpay/restaurants/${restaurantId}/razorpay-oauth/status`
+      );
+      return response.data;
+    } catch (error: any) {
+      if (error?.response?.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async getRazorpayOAuthAuthorizeUrl(
+    restaurantId: number,
+    returnUrl?: string
+  ): Promise<RazorpayOAuthAuthorizeResponse> {
+    const response = await apiClient.get<RazorpayOAuthAuthorizeResponse>(
+      `/razorpay/restaurants/${restaurantId}/razorpay-oauth/authorize`,
+      { params: returnUrl ? { returnUrl } : undefined }
+    );
+    return response.data;
+  }
+
+  async refreshRazorpayOAuth(restaurantId: number): Promise<RazorpayOAuthStatus> {
+    const response = await apiClient.post<RazorpayOAuthStatus>(
+      `/razorpay/restaurants/${restaurantId}/razorpay-oauth/refresh`
+    );
+    return response.data;
+  }
+
+  async disconnectRazorpayOAuth(restaurantId: number): Promise<RazorpayOAuthStatus> {
+    const response = await apiClient.post<RazorpayOAuthStatus>(
+      `/razorpay/restaurants/${restaurantId}/razorpay-oauth/disconnect`
+    );
+    return response.data;
   }
 }

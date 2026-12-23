@@ -16,6 +16,9 @@ import {
   Sparkles,
   QrCode,
   RefreshCw,
+  ExternalLink,
+  Unlink,
+  Zap,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
@@ -27,6 +30,7 @@ import {
   RestaurantBankRemoteDataSource,
   RestaurantBankAccountResponse,
   VerifyBankAccountResponse,
+  RazorpayOAuthStatus,
 } from '@shared/data/datasources/RestaurantBankRemoteDataSource';
 
 const bankDataSource = new RestaurantBankRemoteDataSource();
@@ -45,6 +49,8 @@ export default function BankAccountPage() {
   const { toast, showToast, dismissToast } = useToast(4500);
   const [existingAccount, setExistingAccount] = useState<RestaurantBankAccountResponse | null>(null);
   const [verificationResult, setVerificationResult] = useState<VerifyBankAccountResponse | null>(null);
+  const [oauthStatus, setOauthStatus] = useState<RazorpayOAuthStatus | null>(null);
+  const [oauthLoading, setOauthLoading] = useState(false);
 
   // Form Fields
   const [accountNumber, setAccountNumber] = useState('');
@@ -58,6 +64,7 @@ export default function BankAccountPage() {
   // Clean slate upon restaurant switch
   useEffect(() => {
     setExistingAccount(null);
+    setOauthStatus(null);
     setAccountHolder('');
     setAccountNumber('');
     setConfirmAccountNumber('');
@@ -75,7 +82,13 @@ export default function BankAccountPage() {
     try {
       setLoading(true);
       setErrorMsg(null);
-      const acc = await bankDataSource.getBankAccount(currentRestId);
+      const [acc, rzpOauth] = await Promise.all([
+        bankDataSource.getBankAccount(currentRestId),
+        bankDataSource.getRazorpayOAuthStatus(currentRestId).catch(() => null),
+      ]);
+      if (rzpOauth) {
+        setOauthStatus(rzpOauth);
+      }
       if (acc) {
         setExistingAccount(acc);
         setAccountHolder(acc.accountHolder || '');
@@ -97,6 +110,88 @@ export default function BankAccountPage() {
   useEffect(() => {
     loadBank();
   }, [loadBank]);
+
+  // Handle Razorpay OAuth redirect callback query params
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const oauthResult = params.get('razorpay_oauth');
+    if (!oauthResult) return;
+
+    const msg = params.get('message');
+    const accId = params.get('accountId');
+
+    if (oauthResult === 'connected') {
+      const okMsg = `Razorpay account ${accId ? `(${accId}) ` : ''}connected! Customer online payments will deposit directly into your Razorpay account.`;
+      setSuccessMsg(okMsg);
+      showToast(okMsg, 'success', 'Razorpay Connected');
+      loadBank();
+    } else if (oauthResult === 'error') {
+      const errText = msg || 'Razorpay authorization was cancelled or failed.';
+      setErrorMsg(errText);
+      showToast(errText, 'danger', 'Razorpay Connection Failed');
+    }
+
+    params.delete('razorpay_oauth');
+    params.delete('accountId');
+    params.delete('message');
+    const cleanQuery = params.toString();
+    const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}`;
+    window.history.replaceState({}, '', cleanUrl);
+  }, [loadBank, showToast]);
+
+  const handleConnectRazorpayOAuth = async () => {
+    if (!currentRestId) return;
+    try {
+      setOauthLoading(true);
+      setErrorMsg(null);
+      const returnUrl = `${window.location.origin}/settings/bank`;
+      const res = await bankDataSource.getRazorpayOAuthAuthorizeUrl(currentRestId, returnUrl);
+      if (!res?.authorizeUrl) {
+        throw new Error('Unable to generate Razorpay OAuth authorization URL.');
+      }
+      window.location.href = res.authorizeUrl;
+    } catch (err: any) {
+      const errMessage = err?.response?.data?.message || err?.message || 'Failed to start Razorpay OAuth connection.';
+      setErrorMsg(errMessage);
+      showToast(errMessage, 'danger', 'Razorpay Connect Error');
+      setOauthLoading(false);
+    }
+  };
+
+  const handleRefreshRazorpayOAuth = async () => {
+    if (!currentRestId) return;
+    try {
+      setOauthLoading(true);
+      setErrorMsg(null);
+      const updated = await bankDataSource.refreshRazorpayOAuth(currentRestId);
+      setOauthStatus(updated);
+      showToast('Razorpay OAuth token refreshed successfully.', 'success', 'Token Refreshed');
+    } catch (err: any) {
+      const errMessage = err?.response?.data?.message || err?.message || 'Failed to refresh Razorpay OAuth token.';
+      setErrorMsg(errMessage);
+      showToast(errMessage, 'danger', 'Refresh Failed');
+    } finally {
+      setOauthLoading(false);
+    }
+  };
+
+  const handleDisconnectRazorpayOAuth = async () => {
+    if (!currentRestId) return;
+    try {
+      setOauthLoading(true);
+      setErrorMsg(null);
+      const updated = await bankDataSource.disconnectRazorpayOAuth(currentRestId);
+      setOauthStatus(updated);
+      showToast('Razorpay account disconnected. Online checkout for this store is now paused until reconnected.', 'success', 'Disconnected');
+    } catch (err: any) {
+      const errMessage = err?.response?.data?.message || err?.message || 'Failed to disconnect Razorpay account.';
+      setErrorMsg(errMessage);
+      showToast(errMessage, 'danger', 'Disconnect Failed');
+    } finally {
+      setOauthLoading(false);
+    }
+  };
 
   const handleVerifyAccount = async () => {
     setErrorMsg(null);
@@ -297,6 +392,98 @@ export default function BankAccountPage() {
             <BankConfigSkeleton />
           ) : (
             <>
+              {/* RAZORPAY OAUTH DIRECT MERCHANT SETTLEMENT CARD */}
+              <div className="rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] p-5 shadow-card space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Zap className="h-4 w-4 text-[#2563EB]" />
+                      <h2 className="text-sm font-extrabold text-[#172033] dark:text-[#F8FAFC]">
+                        Razorpay Direct Account Settlement (OAuth)
+                      </h2>
+                      <span
+                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                          oauthStatus?.isConnected
+                            ? 'bg-[#087A50]/15 text-[#087A50] dark:text-emerald-300'
+                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {oauthStatus?.isConnected ? 'CONNECTED' : oauthStatus?.status || 'NOT CONNECTED'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                      Authorize your own Razorpay merchant account so customer online payments (UPI, Cards, Wallets) deposit directly into your Razorpay account.
+                    </p>
+                  </div>
+
+                  {!oauthStatus?.isConnected ? (
+                    <button
+                      type="button"
+                      onClick={handleConnectRazorpayOAuth}
+                      disabled={oauthLoading || oauthStatus?.isOAuthConfigured === false}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 px-4 py-2.5 text-xs font-extrabold text-white transition-colors cursor-pointer"
+                    >
+                      {oauthLoading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      )}
+                      <span>Connect with Razorpay</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleRefreshRazorpayOAuth}
+                        disabled={oauthLoading}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] px-3 py-2 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#2563EB] transition-colors cursor-pointer"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${oauthLoading ? 'animate-spin' : ''}`} />
+                        <span>Refresh</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDisconnectRazorpayOAuth}
+                        disabled={oauthLoading}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] dark:bg-red-950/20 px-3 py-2 text-xs font-bold text-[#DC2626] hover:bg-red-100 transition-colors cursor-pointer"
+                      >
+                        <Unlink className="h-3.5 w-3.5" />
+                        <span>Disconnect</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {oauthStatus?.isConnected && (
+                  <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#11151B] border border-[#E2E8F0] dark:border-[#26323E] p-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                    <div>
+                      <span className="text-[#64748B] block">Razorpay Account ID</span>
+                      <strong className="text-[#172033] dark:text-[#F8FAFC] font-mono">
+                        {oauthStatus.razorpayAccountId || 'Linked'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block">Public Checkout Token</span>
+                      <strong className="text-[#172033] dark:text-[#F8FAFC] font-mono">
+                        {oauthStatus.publicTokenMasked || 'Active'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block">Mode / Environment</span>
+                      <strong className="text-[#087A50] dark:text-emerald-400">
+                        {oauthStatus.environment || 'Live'} (Direct Settlement)
+                      </strong>
+                    </div>
+                  </div>
+                )}
+
+                {oauthStatus?.isOAuthConfigured === false && !oauthStatus?.isConnected && (
+                  <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                    Configure Razorpay OAuth Client ID and Client Secret on the API server to enable one-click merchant onboarding.
+                  </p>
+                )}
+              </div>
+
               {/* ACTIVE LINKED ACCOUNT BANNER */}
           {existingAccount && (
             <div className="rounded-2xl border border-[#CBEAD4] dark:border-emerald-800/60 bg-[#EDF9F0] dark:bg-emerald-950/25 p-4 space-y-1.5 text-xs shadow-card">

@@ -27,6 +27,8 @@ import { usePrinterStore } from '@shared/presentation/state/usePrinterStore';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePosCatalogStore } from '@/stores/usePosCatalogStore';
 import { ReceiptData } from '@shared/core/printer/EscPosBuilder';
+import { buildOrderReceiptData } from '@/lib/utils/receiptMapper';
+import { isPlatformBilledOrderType, isUpiQrSuppressedOrderType } from '@shared/core/constants/appConstants';
 
 interface OrderSettleModalProps {
   isOpen: boolean;
@@ -178,27 +180,28 @@ export function OrderSettleModal({
 
   const buildReceiptData = (): ReceiptData => {
     const restCfg = usePosCatalogStore.getState().restaurantConfig;
+    const baseReceipt = buildOrderReceiptData(order, {
+      restaurantConfig: restCfg,
+      activeRestaurant,
+      customFooter,
+    });
+    const isPlatformBilled = isPlatformBilledOrderType({
+      orderType: baseReceipt.orderType,
+      orderTypeId: order.orderTypeId,
+      isDeliveryOrder: order.isDeliveryOrder,
+      isEcoSection95: order.isEcoSection95,
+      billedByPlatform: baseReceipt.billedByPlatform,
+    });
+    const isQrSuppressed = isUpiQrSuppressedOrderType({
+      orderType: baseReceipt.orderType,
+      orderTypeId: order.orderTypeId,
+      isDeliveryOrder: order.isDeliveryOrder,
+      isEcoSection95: order.isEcoSection95,
+      billedByPlatform: baseReceipt.billedByPlatform,
+    });
     return {
-      restaurantName: restCfg?.restaurantName || activeRestaurant?.restaurantName || order.restaurantName || 'Menza Restaurant',
-      logoUrl: restCfg?.logoUrl || activeRestaurant?.logoUrl || undefined,
-      address: restCfg?.address || activeRestaurant?.address || order.address,
-      city: restCfg?.city || activeRestaurant?.city,
-      state: restCfg?.state || activeRestaurant?.state,
-      contactPhone: restCfg?.contactNumber || activeRestaurant?.ownerMobile || order.contactNumber,
-      gstNumber: restCfg?.gstNumber || (activeRestaurant as any)?.gstNumber || (order as any)?.gstNumber,
-      orderId: order.id,
-      orderType: order.orderTypeName || (order.tableId ? 'Dine-In' : 'Counter'),
-      tableName: order.tableName,
-      customerName: companyName.trim() || order.customerName,
-      customerPhone: order.mobileNumber,
-      items: (order.items || []).map((it) => ({
-        itemName: it.itemName,
-        quantity: it.quantity,
-        unitPrice: it.unitPrice,
-        totalPrice: (it.quantity || 1) * (it.unitPrice || 0),
-      })),
-      subtotal: Number(order.subtotal || payableAmount),
-      taxAmount: Number((order.cgst || 0) + (order.sgst || 0)),
+      ...baseReceipt,
+      customerName: companyName.trim() || baseReceipt.customerName,
       discountAmount,
       grandTotal: payableAmount,
       paymentMode:
@@ -208,22 +211,10 @@ export function OrderSettleModal({
       tenderedAmount: paymentMode === 'CASH' ? numericTendered : undefined,
       changeAmount: paymentMode === 'CASH' ? changeToReturn : undefined,
       date: new Date().toLocaleString('en-IN'),
-      upiId: (
-        usePosCatalogStore.getState().restaurantConfig?.bankerUpiId ||
-        (usePosCatalogStore.getState().restaurantConfig as any)?.upiId ||
-        (activeRestaurant as any)?.bankerUpiId ||
-        (activeRestaurant as any)?.upiId ||
-        ''
-      ).trim(),
-      upiPayeeName:
-        usePosCatalogStore.getState().restaurantConfig?.bankerAccountHolderName ||
-        usePosCatalogStore.getState().restaurantConfig?.restaurantName ||
-        activeRestaurant?.restaurantName ||
-        'Menza Restaurant',
       showUpiQr:
-        usePosCatalogStore.getState().restaurantConfig?.printUpiQrOnReceipts !== false &&
+        !isQrSuppressed &&
+        restCfg?.printUpiQrOnReceipts !== false &&
         (activeRestaurant as any)?.printUpiQrOnReceipts !== false,
-      footerMessage: customFooter || 'Thank you! Please visit again.',
     };
   };
 

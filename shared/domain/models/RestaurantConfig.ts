@@ -9,6 +9,9 @@ export interface RestaurantConfig {
   contactNumber?: string;
   email?: string;
   gstNumber?: string;
+  storeSlug?: string;
+  fssaiNumber?: string;
+  fssaiExpiryDate?: string | null;
   sgstPercentage?: number;
   cgstPercentage?: number;
   totalGstPercentage?: number;

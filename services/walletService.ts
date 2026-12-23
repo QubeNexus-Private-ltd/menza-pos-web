@@ -20,7 +20,11 @@ export interface WalletTransactionDTO {
   invoiceNumber?: string;
   baseAmount?: number;
   taxAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
   taxPercentage?: number;
+  cgstPercentage?: number;
+  sgstPercentage?: number;
   createdAt: string;
 }
 
@@ -111,21 +115,46 @@ export class WebWalletService {
       ? Number(t.TaxAmount)
       : undefined;
 
+    let cgstAmount = t.cgstAmount !== undefined && t.cgstAmount !== null
+      ? Number(t.cgstAmount)
+      : t.CgstAmount !== undefined && t.CgstAmount !== null
+      ? Number(t.CgstAmount)
+      : undefined;
+
+    let sgstAmount = t.sgstAmount !== undefined && t.sgstAmount !== null
+      ? Number(t.sgstAmount)
+      : t.SgstAmount !== undefined && t.SgstAmount !== null
+      ? Number(t.SgstAmount)
+      : undefined;
+
     let taxPercentage = t.taxPercentage !== undefined && t.taxPercentage !== null
       ? Number(t.taxPercentage)
       : t.TaxPercentage !== undefined && t.TaxPercentage !== null
       ? Number(t.TaxPercentage)
       : undefined;
 
-    if (isCredit && amount > 0) {
+    let cgstPercentage = t.cgstPercentage !== undefined && t.cgstPercentage !== null
+      ? Number(t.cgstPercentage)
+      : t.CgstPercentage !== undefined && t.CgstPercentage !== null
+      ? Number(t.CgstPercentage)
+      : undefined;
+
+    let sgstPercentage = t.sgstPercentage !== undefined && t.sgstPercentage !== null
+      ? Number(t.sgstPercentage)
+      : t.SgstPercentage !== undefined && t.SgstPercentage !== null
+      ? Number(t.SgstPercentage)
+      : undefined;
+
+    // Only apply GST fallback to actual paid RECHARGE credits (not refunds, bonuses, or adjustments)
+    if (isCredit && amount > 0 && upperType.includes('RECHARGE')) {
+      if (taxPercentage === undefined) {
+        taxPercentage = 18;
+      }
       if (baseAmount === undefined) {
-        baseAmount = Math.round((amount / 1.18) * 100) / 100;
+        baseAmount = Math.round((amount / (1 + taxPercentage / 100)) * 100) / 100;
       }
       if (taxAmount === undefined) {
         taxAmount = Math.round((amount - baseAmount) * 100) / 100;
-      }
-      if (taxPercentage === undefined) {
-        taxPercentage = 18;
       }
     }
 
@@ -142,7 +171,11 @@ export class WebWalletService {
       invoiceNumber,
       baseAmount,
       taxAmount,
+      cgstAmount,
+      sgstAmount,
       taxPercentage,
+      cgstPercentage,
+      sgstPercentage,
       createdAt: t.createdAt || t.CreatedAt || t.transactionDate || t.TransactionDate || new Date().toISOString(),
     };
   }

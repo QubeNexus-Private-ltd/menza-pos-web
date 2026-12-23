@@ -1,5 +1,5 @@
 import { apiClient } from '@/lib/api/client';
-import { SubscriptionPlan, UserSubscriptionStatus, RestaurantSubscriptionHistory } from '@/types/subscription';
+import { SubscriptionPlan, UserSubscriptionStatus, RestaurantSubscriptionHistory, SubscriptionPaymentRecord } from '@/types/subscription';
 import {
   hasRestaurantClaimedPlan as hasSharedRestaurantClaimedPlan,
   isOneTimeTrialPlan,
@@ -199,21 +199,41 @@ export class SubscriptionService {
           : activeItem.TaxAmount !== undefined && activeItem.TaxAmount !== null
           ? Number(activeItem.TaxAmount)
           : undefined;
+        const cgstAmount = activeItem.cgstAmount !== undefined && activeItem.cgstAmount !== null
+          ? Number(activeItem.cgstAmount)
+          : activeItem.CgstAmount !== undefined && activeItem.CgstAmount !== null
+          ? Number(activeItem.CgstAmount)
+          : undefined;
+        const sgstAmount = activeItem.sgstAmount !== undefined && activeItem.sgstAmount !== null
+          ? Number(activeItem.sgstAmount)
+          : activeItem.SgstAmount !== undefined && activeItem.SgstAmount !== null
+          ? Number(activeItem.SgstAmount)
+          : undefined;
         let taxPercentage = activeItem.taxPercentage !== undefined && activeItem.taxPercentage !== null
           ? Number(activeItem.taxPercentage)
           : activeItem.TaxPercentage !== undefined && activeItem.TaxPercentage !== null
           ? Number(activeItem.TaxPercentage)
           : undefined;
+        const cgstPercentage = activeItem.cgstPercentage !== undefined && activeItem.cgstPercentage !== null
+          ? Number(activeItem.cgstPercentage)
+          : activeItem.CgstPercentage !== undefined && activeItem.CgstPercentage !== null
+          ? Number(activeItem.CgstPercentage)
+          : undefined;
+        const sgstPercentage = activeItem.sgstPercentage !== undefined && activeItem.sgstPercentage !== null
+          ? Number(activeItem.sgstPercentage)
+          : activeItem.SgstPercentage !== undefined && activeItem.SgstPercentage !== null
+          ? Number(activeItem.SgstPercentage)
+          : undefined;
 
         if (amountPaid > 0) {
+          if (taxPercentage === undefined) {
+            taxPercentage = 18;
+          }
           if (baseAmount === undefined) {
-            baseAmount = Math.round((amountPaid / 1.18) * 100) / 100;
+            baseAmount = Math.round((amountPaid / (1 + taxPercentage / 100)) * 100) / 100;
           }
           if (taxAmount === undefined) {
             taxAmount = Math.round((amountPaid - baseAmount) * 100) / 100;
-          }
-          if (taxPercentage === undefined) {
-            taxPercentage = 18;
           }
         }
 
@@ -234,7 +254,11 @@ export class SubscriptionService {
           amountPaid,
           baseAmount,
           taxAmount,
+          cgstAmount,
+          sgstAmount,
           taxPercentage,
+          cgstPercentage,
+          sgstPercentage,
           invoiceNumber,
           paymentReferenceNo: activeItem.paymentReferenceNo || activeItem.PaymentReferenceNo,
           effectiveCommissionPercentage:
@@ -494,21 +518,41 @@ export class SubscriptionService {
           : item.TaxAmount !== undefined && item.TaxAmount !== null
           ? Number(item.TaxAmount)
           : undefined;
+        const cgstAmount = item.cgstAmount !== undefined && item.cgstAmount !== null
+          ? Number(item.cgstAmount)
+          : item.CgstAmount !== undefined && item.CgstAmount !== null
+          ? Number(item.CgstAmount)
+          : undefined;
+        const sgstAmount = item.sgstAmount !== undefined && item.sgstAmount !== null
+          ? Number(item.sgstAmount)
+          : item.SgstAmount !== undefined && item.SgstAmount !== null
+          ? Number(item.SgstAmount)
+          : undefined;
         let taxPercentage = item.taxPercentage !== undefined && item.taxPercentage !== null
           ? Number(item.taxPercentage)
           : item.TaxPercentage !== undefined && item.TaxPercentage !== null
           ? Number(item.TaxPercentage)
           : undefined;
+        const cgstPercentage = item.cgstPercentage !== undefined && item.cgstPercentage !== null
+          ? Number(item.cgstPercentage)
+          : item.CgstPercentage !== undefined && item.CgstPercentage !== null
+          ? Number(item.CgstPercentage)
+          : undefined;
+        const sgstPercentage = item.sgstPercentage !== undefined && item.sgstPercentage !== null
+          ? Number(item.sgstPercentage)
+          : item.SgstPercentage !== undefined && item.SgstPercentage !== null
+          ? Number(item.SgstPercentage)
+          : undefined;
 
         if (amountPaid > 0) {
+          if (taxPercentage === undefined) {
+            taxPercentage = 18;
+          }
           if (baseAmount === undefined) {
-            baseAmount = Math.round((amountPaid / 1.18) * 100) / 100;
+            baseAmount = Math.round((amountPaid / (1 + taxPercentage / 100)) * 100) / 100;
           }
           if (taxAmount === undefined) {
             taxAmount = Math.round((amountPaid - baseAmount) * 100) / 100;
-          }
-          if (taxPercentage === undefined) {
-            taxPercentage = 18;
           }
         }
 
@@ -528,7 +572,11 @@ export class SubscriptionService {
           amountPaid,
           baseAmount,
           taxAmount,
+          cgstAmount,
+          sgstAmount,
           taxPercentage,
+          cgstPercentage,
+          sgstPercentage,
           invoiceNumber: item.invoiceNumber || item.InvoiceNumber || undefined,
           paymentReferenceNo: item.paymentReferenceNo || item.PaymentReferenceNo,
           effectiveCommissionPercentage: Number(item.effectiveCommissionPercentage ?? item.EffectiveCommissionPercentage ?? 0),
@@ -551,6 +599,69 @@ export class SubscriptionService {
     }
   }
 
+  private static mapPaymentRecord(p: any, fallbackSubscriptionId: number = 0): SubscriptionPaymentRecord {
+    const amount = Number(p.amount ?? p.Amount ?? 0);
+    const taxPercentage = Number(p.taxPercentage ?? p.TaxPercentage ?? 18);
+    const baseAmount =
+      p.baseAmount !== undefined && p.baseAmount !== null
+        ? Number(p.baseAmount)
+        : p.BaseAmount !== undefined && p.BaseAmount !== null
+        ? Number(p.BaseAmount)
+        : amount > 0
+        ? Math.round((amount / (1 + taxPercentage / 100)) * 100) / 100
+        : 0;
+    const taxAmount =
+      p.taxAmount !== undefined && p.taxAmount !== null
+        ? Number(p.taxAmount)
+        : p.TaxAmount !== undefined && p.TaxAmount !== null
+        ? Number(p.TaxAmount)
+        : Math.round((amount - baseAmount) * 100) / 100;
+
+    return {
+      id: Number(p.id ?? p.Id ?? 0),
+      restaurantSubscriptionId: Number(p.restaurantSubscriptionId ?? p.RestaurantSubscriptionId ?? fallbackSubscriptionId),
+      transactionId: String(p.transactionId ?? p.TransactionId ?? ''),
+      amount,
+      baseAmount,
+      taxAmount,
+      cgstAmount: p.cgstAmount !== undefined && p.cgstAmount !== null ? Number(p.cgstAmount) : p.CgstAmount !== undefined && p.CgstAmount !== null ? Number(p.CgstAmount) : undefined,
+      sgstAmount: p.sgstAmount !== undefined && p.sgstAmount !== null ? Number(p.sgstAmount) : p.SgstAmount !== undefined && p.SgstAmount !== null ? Number(p.SgstAmount) : undefined,
+      taxPercentage,
+      cgstPercentage: p.cgstPercentage !== undefined && p.cgstPercentage !== null ? Number(p.cgstPercentage) : p.CgstPercentage !== undefined && p.CgstPercentage !== null ? Number(p.CgstPercentage) : undefined,
+      sgstPercentage: p.sgstPercentage !== undefined && p.sgstPercentage !== null ? Number(p.sgstPercentage) : p.SgstPercentage !== undefined && p.SgstPercentage !== null ? Number(p.SgstPercentage) : undefined,
+      invoiceNumber: p.invoiceNumber || p.InvoiceNumber || undefined,
+      paymentMode: String(p.paymentMode ?? p.PaymentMode ?? 'Online'),
+      paymentStatus: String(p.paymentStatus ?? p.PaymentStatus ?? ''),
+      paymentDate: p.paymentDate || p.PaymentDate || new Date().toISOString(),
+    };
+  }
+
+  static async getSubscriptionPayments(restaurantSubscriptionId: number): Promise<SubscriptionPaymentRecord[]> {
+    if (!restaurantSubscriptionId || restaurantSubscriptionId <= 0) return [];
+    try {
+      const response = await apiClient.get(`/Subscription/Payment/Subscription/${restaurantSubscriptionId}`);
+      const data = response.data;
+      const list = Array.isArray(data) ? data : (data?.items || data?.data || []);
+      return list.map((p: any) => this.mapPaymentRecord(p, restaurantSubscriptionId));
+    } catch {
+      return [];
+    }
+  }
+
+  static async getPaymentsByRestaurant(restaurantId: number): Promise<SubscriptionPaymentRecord[]> {
+    if (!restaurantId || restaurantId <= 0) return [];
+    try {
+      const response = await apiClient.get(`/Subscription/Payment/Restaurant/${restaurantId}`, {
+        headers: { 'X-Restaurant-Id': restaurantId.toString() },
+      });
+      const data = response.data;
+      const list = Array.isArray(data) ? data : (data?.items || data?.data || []);
+      return list.map((p: any) => this.mapPaymentRecord(p));
+    } catch {
+      return [];
+    }
+  }
+
   static async initiateCashFreePayment(
     restaurantId: number,
     subscriptionConfigurationId: number,
@@ -567,6 +678,52 @@ export class SubscriptionService {
     currency?: string;
     message?: string;
   }> {
+    const returnUrl = typeof window !== 'undefined' ? `${window.location.origin}/settings/billing` : 'https://menza-web.vercel.app/settings/billing';
+    const paymentPurpose = `Subscription Plan #${subscriptionConfigurationId} for Restaurant #${restaurantId}`;
+
+    // 1. Prefer dedicated Purchase/Initiate endpoint so backend links SubscriptionId and creates SubscriptionPayment row cleanly
+    try {
+      const initResponse = await apiClient.post(
+        `/Subscription/Restaurant/${restaurantId}/Purchase/Initiate`,
+        {
+          subscriptionConfigurationId,
+          customerPhone: mobileNumber || '9999999999',
+          paymentPurpose,
+          returnUrl,
+        },
+        {
+          headers: { 'X-Restaurant-Id': restaurantId.toString() },
+        }
+      );
+
+      const d = initResponse.data || {};
+      const orderId = d.orderId || d.OrderId || '';
+      if (orderId) {
+        const keyId = d.keyId || d.KeyId;
+        const gateway = d.gateway || d.Gateway || (keyId ? 'Razorpay' : 'Cashfree');
+        return {
+          success: true,
+          orderId,
+          paymentSessionId: d.paymentSessionId || d.PaymentSessionId || '',
+          paymentLink: d.paymentLink || d.PaymentLink || '',
+          gateway,
+          keyId,
+          amount: Number(d.totalAmount ?? d.TotalAmount ?? amount),
+          currency: d.currency || d.Currency || 'INR',
+          message: `Payment order created via ${gateway}`,
+        };
+      }
+    } catch (initError: any) {
+      const status = initError?.response?.status;
+      // Only fall back to legacy create-order if endpoint is missing on an older API deployment
+      if (status !== 404 && status !== 405) {
+        const serverMsg = initError.response?.data?.message || initError.response?.data;
+        const message = typeof serverMsg === 'string' ? serverMsg : (initError.message || 'Failed to initiate payment.');
+        return { success: false, message };
+      }
+    }
+
+    // 2. Fallback for older deployments
     try {
       const payload = {
         type: 1, // PaymentType.Subscription = 1
@@ -579,9 +736,9 @@ export class SubscriptionService {
         Amount: amount,
         ownerPhone: mobileNumber || '9999999999',
         OwnerPhone: mobileNumber || '9999999999',
-        paymentPurpose: `Subscription Plan #${subscriptionConfigurationId} for Restaurant #${restaurantId}`,
+        paymentPurpose,
         orderMeta: {
-          returnUrl: typeof window !== 'undefined' ? `${window.location.origin}/settings/billing` : 'https://menza-web.vercel.app/settings/billing',
+          returnUrl,
           notifyUrl: 'https://api.menza.com/api/CashFreepayment/webhook/cashfree',
         },
       };
@@ -606,7 +763,7 @@ export class SubscriptionService {
         paymentLink,
         gateway,
         keyId,
-        amount,
+        amount: Number(data.amount ?? data.Amount ?? amount),
         currency: data.currency || 'INR',
         message: data.message || `Payment order created via ${gateway}`,
       };

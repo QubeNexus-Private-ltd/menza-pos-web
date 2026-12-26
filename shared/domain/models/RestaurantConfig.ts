@@ -12,6 +12,10 @@ export interface RestaurantConfig {
   storeSlug?: string;
   fssaiNumber?: string;
   fssaiExpiryDate?: string | null;
+  fssaiDocumentBlobName?: string | null;
+  fssaiDocumentFileName?: string | null;
+  fssaiDocumentContentType?: string | null;
+  hasFssaiDocument?: boolean;
   sgstPercentage?: number;
   cgstPercentage?: number;
   totalGstPercentage?: number;

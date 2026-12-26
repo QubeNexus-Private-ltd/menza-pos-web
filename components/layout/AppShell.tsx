@@ -43,12 +43,13 @@ import {
   ShieldAlert,
   PanelLeftClose,
   PanelLeftOpen,
+  Star,
   ChevronRight,
   RefreshCw,
   Bluetooth,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { WebPrinterService } from '@/services/webPrinterService';
+import { WebPrinterService, type PrintNoticeEvent } from '@/services/webPrinterService';
 
 const StoreShiftModal = dynamic(
   () => import('../common/StoreShiftModal').then((mod) => mod.StoreShiftModal),
@@ -88,6 +89,7 @@ import {
 } from '@/lib/signalr/signalrService';
 import { RestaurantDetail } from '@shared/domain/models/Restaurant';
 import { extractUserRoles } from '@shared/core/auth/rolePermissions';
+import { resolveOrderTypeLabel, resolveKotTableName } from '@shared/domain/utils/deliveryHelpers';
 import { playOrderNotificationSound } from '@shared/core/utils/notificationSound';
 import { RestaurantConfigRemoteDataSource } from '@shared/data/datasources/RestaurantConfigRemoteDataSource';
 import { StoreOperatingStatus } from '@shared/domain/models/RestaurantConfig';
@@ -151,6 +153,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     deviceName: null as string | null,
     reconnecting: false,
   });
+  const [printNotice, setPrintNotice] = useState<PrintNoticeEvent | null>(null);
 
   const getBreadcrumbLabel = () => {
     if (pathname === '/dashboard') return isSuperAdmin ? 'Platform Overview' : 'Overview';
@@ -277,6 +280,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   useEffect(() => {
     syncAppPrinterStatus();
     const unsubBle = WebPrinterService.onBluetoothStatusChange(() => syncAppPrinterStatus());
+    let printNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+    const unsubPrintNotice = WebPrinterService.onPrintNotice((notice) => {
+      setPrintNotice(notice);
+      if (printNoticeTimer) clearTimeout(printNoticeTimer);
+      const durationMs =
+        notice.type === 'printing'
+          ? 8000
+          : notice.type === 'success'
+          ? 3500
+          : notice.type === 'duplicate_skipped'
+          ? 2500
+          : 6000;
+      printNoticeTimer = setTimeout(() => setPrintNotice(null), durationMs);
+    });
     const handleClickOutside = (e: MouseEvent) => {
       if (outletMenuRef.current && !outletMenuRef.current.contains(e.target as Node)) {
         setOutletMenuOpen(false);
@@ -317,6 +334,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
     return () => {
       unsubBle();
+      unsubPrintNotice();
+      if (printNoticeTimer) clearTimeout(printNoticeTimer);
       document.removeEventListener('mousedown', handleClickOutside);
       vv?.removeEventListener('resize', updateKeyboardVisibility);
       window.removeEventListener('resize', updateKeyboardVisibility);
@@ -553,6 +572,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
         { href: '/pos', label: 'POS Terminal', icon: ShoppingBag, highlight: true },
         { href: '/orders', label: 'Orders & History', icon: Receipt },
+        { href: '/reviews', label: 'Reviews & Feedback', icon: Star },
         { href: '/kitchen', label: 'Kitchen & KDS', icon: ChefHat },
         ...(isReservationsMenuVisible && isAdvanceBookingAllowed ? [{ href: '/reservations', label: 'Reservations', icon: CalendarDays }] : []),
         { href: '/tables', label: 'Floor Tables', icon: Table },
@@ -1186,9 +1206,24 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                         const isSettled = n.eventType === 'SETTLED' || statusUpper === 'SETTLED' || statusUpper === 'COMPLETED' || statusUpper === 'PAID';
                         const isReady = statusUpper === 'READY';
                         const isPreparing = statusUpper === 'PREPARING' || statusUpper === 'COOKING';
-                        const isServed = statusUpper === 'SERVED' || statusUpper === 'DELIVERED';
+                        const isOutForDelivery = statusUpper === 'OUTFORDELIVERY' || statusUpper === 'OUT_FOR_DELIVERY' || statusUpper === 'DISPATCHED';
+                        const isDeliveryFailed = statusUpper === 'DELIVERYFAILED' || statusUpper === 'DELIVERY_FAILED';
+                        const isDelivered = statusUpper === 'DELIVERED';
+                        const isServed = statusUpper === 'SERVED' || isDelivered;
                         const isAddOn = Boolean(n.isAddOn);
                         const isNewOrder = n.eventType === 'NEW_ORDER' && !isAddOn;
+                        const notifOrderMeta = {
+                          tableId: n.tableId,
+                          tableName: n.tableName,
+                          orderTypeId: n.orderTypeId,
+                          orderTypeName: n.orderTypeName || n.deliveryType,
+                          isDeliveryOrder: n.isDeliveryOrder,
+                          isHomeDelivery: n.isHomeDelivery,
+                        };
+                        const displayLocation =
+                          isBill || isWater || isWaiter
+                            ? n.tableName
+                            : resolveKotTableName(notifOrderMeta) || resolveOrderTypeLabel(notifOrderMeta);
 
                         const badgeLabel = isBill
                           ? 'Pre-Bill'
@@ -1196,10 +1231,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                           ? 'Water'
                           : isWaiter
                           ? 'Waiter Call'
-                          : isCancelled
-                          ? 'Cancelled'
+                          : isCancelled || isDeliveryFailed
+                          ? isDeliveryFailed ? 'Delivery Failed' : 'Cancelled'
                           : isSettled
                           ? 'Settled'
+                          : isOutForDelivery
+                          ? 'Out for Delivery'
+                          : isDelivered
+                          ? 'Delivered'
                           : isReady
                           ? 'Ready'
                           : isPreparing
@@ -1240,7 +1279,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                           >
                             <div className="flex items-center justify-between mb-1">
                               <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                                {n.orderId > 0 ? `#${n.orderId} • ` : ''}{n.tableName}
+                                {n.orderId > 0 ? `#${n.orderId} • ` : ''}{displayLocation}
                               </span>
                               <span
                                 className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
@@ -1542,9 +1581,23 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             statusUpper === 'COMPLETED';
           const isReady = statusUpper === 'READY';
           const isPreparing = statusUpper === 'PREPARING' || statusUpper === 'COOKING';
-          const isServed = statusUpper === 'SERVED' || statusUpper === 'DELIVERED';
+          const isOutForDelivery = statusUpper === 'OUTFORDELIVERY' || statusUpper === 'OUT_FOR_DELIVERY' || statusUpper === 'DISPATCHED';
+          const isDeliveryFailed = statusUpper === 'DELIVERYFAILED' || statusUpper === 'DELIVERY_FAILED';
+          const isDelivered = statusUpper === 'DELIVERED';
+          const isServed = statusUpper === 'SERVED' || isDelivered;
           const isAddOn = Boolean(latestIncomingOrder.isAddOn);
           const isStatusChanged = latestIncomingOrder.eventType === 'STATUS_CHANGED' && !isAddOn;
+          const toastOrderMeta = {
+            tableId: latestIncomingOrder.tableId,
+            tableName: latestIncomingOrder.tableName,
+            orderTypeId: latestIncomingOrder.orderTypeId,
+            orderTypeName: latestIncomingOrder.orderTypeName || latestIncomingOrder.deliveryType,
+            isDeliveryOrder: latestIncomingOrder.isDeliveryOrder,
+            isHomeDelivery: latestIncomingOrder.isHomeDelivery,
+          };
+          const toastLocation = isServiceCall
+            ? (latestIncomingOrder.tableName || 'Table')
+            : resolveKotTableName(toastOrderMeta) || resolveOrderTypeLabel(toastOrderMeta);
 
           const toastTitle = isBillRequest
             ? 'Pre-Bill Requested!'
@@ -1554,8 +1607,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             ? 'Guest Calling Waiter!'
             : isCancelled
             ? 'Order Cancelled!'
+            : isDeliveryFailed
+            ? 'Delivery Failed!'
             : isSettled
             ? 'Order Settled & Paid!'
+            : isOutForDelivery
+            ? 'Order Out for Delivery!'
+            : isDelivered
+            ? 'Order Delivered!'
             : isReady
             ? 'Order Ready to Serve!'
             : isPreparing
@@ -1626,7 +1685,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   </button>
                 </div>
                 <p className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6]">
-                  {latestIncomingOrder.tableName || 'Counter'} {latestIncomingOrder.orderId > 0 ? `• Order #${latestIncomingOrder.orderId}` : ''}
+                  {toastLocation} {latestIncomingOrder.orderId > 0 ? `• Order #${latestIncomingOrder.orderId}` : ''}
                 </p>
                 <p className="text-xs text-[#667085] dark:text-[#94A3B8] line-clamp-1">
                   {latestIncomingOrder.itemsSummary}
@@ -1769,6 +1828,85 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             })}
           </nav>
         )}
+
+        {/* Live Printing Status Toaster */}
+        {printNotice && (() => {
+          const isPrinting = printNotice.type === 'printing';
+          const isSuccess = printNotice.type === 'success';
+          const isError = printNotice.type === 'error';
+          const isSkipped = printNotice.type === 'skipped_no_direct_printer';
+          const borderClass = isSuccess
+            ? 'border-emerald-300 dark:border-emerald-800'
+            : isError
+            ? 'border-rose-300 dark:border-rose-800'
+            : isPrinting
+            ? 'border-blue-300 dark:border-blue-800'
+            : 'border-amber-300 dark:border-amber-800';
+          const iconBgClass = isSuccess
+            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+            : isError
+            ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+            : isPrinting
+            ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
+            : 'bg-amber-500/10 text-[#DE8626]';
+          return (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`fixed bottom-20 lg:bottom-5 right-4 z-[60] max-w-sm rounded-2xl border ${borderClass} bg-white dark:bg-[#1B2127] shadow-xl px-4 py-3 flex items-start gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-200`}
+            >
+              <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${iconBgClass}`}>
+                {isPrinting ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : isSuccess ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : isError ? (
+                  <AlertCircle className="h-3.5 w-3.5" />
+                ) : (
+                  <Printer className="h-3.5 w-3.5" />
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#667085] dark:text-[#94A3B8]">
+                  {isPrinting
+                    ? 'Printing...'
+                    : isSuccess
+                    ? printNotice.channel
+                      ? `Printed • ${printNotice.channel}`
+                      : 'Printed'
+                    : isError
+                    ? 'Print Failed'
+                    : isSkipped
+                    ? 'Auto-Print Skipped'
+                    : 'Print Notice'}
+                </p>
+                <p className="text-xs font-semibold text-[#1E2930] dark:text-[#F3F4F6] leading-snug mt-0.5">
+                  {printNotice.message}
+                </p>
+                {(isSkipped || isError) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintNotice(null);
+                      router.push('/settings/printer');
+                    }}
+                    className="mt-1 text-[11px] font-bold text-[#DE8626] hover:underline"
+                  >
+                    Open Printer Settings →
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrintNotice(null)}
+                className="rounded-lg p-0.5 text-[#667085] hover:bg-black/5 dark:hover:bg-white/5"
+                aria-label="Dismiss print notice"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Store Shift / Operating Timings Modal */}
         {shiftModalOpen && (

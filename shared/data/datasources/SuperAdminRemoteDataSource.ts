@@ -61,6 +61,11 @@ export class SuperAdminRemoteDataSource {
       contactNumber: request.contactNumber || '',
       email: request.email || '',
       gstNumber: request.gstNumber || '',
+      fssaiNumber: (request.fssaiNumber || '').replace(/\s+/g, '').trim(),
+      fssaiExpiryDate: request.fssaiExpiryDate,
+      fssaiDocumentBlobName: request.fssaiDocumentBlobName,
+      fssaiDocumentFileName: request.fssaiDocumentFileName || '',
+      fssaiDocumentContentType: request.fssaiDocumentContentType || '',
       ...(typeof request.latitude === 'number' && Number.isFinite(request.latitude) ? { latitude: request.latitude } : {}),
       ...(typeof request.longitude === 'number' && Number.isFinite(request.longitude) ? { longitude: request.longitude } : {}),
       ...(request.dietaryType ? { dietaryType: request.dietaryType } : {}),
@@ -217,6 +222,9 @@ export class SuperAdminRemoteDataSource {
       isActive: r.isActive ?? r.IsActive ?? true,
       ownerName: r.ownerName ?? r.OwnerName ?? r.userName ?? r.UserName ?? loggedUser?.name ?? 'Assigned Owner',
       ownerMobile: r.ownerMobile ?? r.OwnerMobile ?? r.mobile ?? r.Mobile ?? loggedUser?.mobile ?? '',
+      isRazorpayOAuthConnected: Boolean(r.isRazorpayOAuthConnected ?? r.IsRazorpayOAuthConnected ?? false),
+      razorpayOAuthStatus: String(r.razorpayOAuthStatus ?? r.RazorpayOAuthStatus ?? 'NOT_CONNECTED'),
+      razorpayAccountId: r.razorpayAccountId ?? r.RazorpayAccountId ?? null,
     }));
 
     return {

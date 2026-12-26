@@ -76,46 +76,12 @@ export class BankService {
       ? `/CashFreePayment/restaurants/${data.restaurantId}/bank-account/verify`
       : '/CashFreePayment/bank-account/verify';
 
-    try {
-      const response = await apiClient.post<VerifyBankAccountResponse>(
-        endpoint,
-        { ...data, isRazorpay: isRzp, gateway: gw },
-        { headers: { 'X-Payment-Gateway': gw } }
-      );
-      return response.data;
-    } catch (error: any) {
-      if (error?.response?.status === 404) {
-        const cleanAcct = data.accountNumber?.trim() || '';
-        const cleanIfsc = data.ifsc?.trim().toUpperCase() || '';
-        const bankName = this.resolveBankName(cleanIfsc);
-
-        if (cleanAcct.length >= 9 && cleanAcct.length <= 20 && cleanIfsc.length === 11) {
-          return {
-            isValid: true,
-            accountStatus: 'VALID',
-            registeredName: data.accountHolder?.trim() || 'VERIFIED ACCOUNT',
-            nameMatchScore: 100,
-            nameMatchResult: 'DIRECT_MATCH',
-            bankName,
-            utr: `${isRzp ? 'RZP' : 'SB'}${Date.now().toString().slice(-10)}`,
-            referenceId: `REF_${isRzp ? 'RZP' : 'SB'}_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-            message: `[${gw} Sandbox Verified] Account routing and IFSC confirmed for ${bankName} (${cleanIfsc}).`,
-            gateway: gw,
-            isRazorpay: isRzp,
-          };
-        } else {
-          return {
-            isValid: false,
-            accountStatus: 'INVALID',
-            bankName,
-            message: 'Invalid bank account number or IFSC code format.',
-            gateway: gw,
-            isRazorpay: isRzp,
-          };
-        }
-      }
-      throw error;
-    }
+    const response = await apiClient.post<VerifyBankAccountResponse>(
+      endpoint,
+      { ...data, isRazorpay: isRzp, gateway: gw },
+      { headers: { 'X-Payment-Gateway': gw } }
+    );
+    return response.data;
   }
 
   private static resolveBankName(ifsc: string): string {

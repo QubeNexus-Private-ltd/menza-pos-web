@@ -217,6 +217,7 @@ export interface SettleOrderRequest {
   billingMode?: string;
   remarks?: string;
   orderStatus?: string;
+  forceSettle?: boolean;
 }
 
 export interface SettleOrderResponse {

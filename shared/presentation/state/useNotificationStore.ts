@@ -1,5 +1,10 @@
 import { create } from 'zustand';
 import { OrderMaster } from '../../domain/models/Order';
+import {
+  resolveOrderTypeLabel,
+  resolveKotTableName,
+  isDeliveryOrder as checkIsDeliveryOrder,
+} from '../../domain/utils/deliveryHelpers';
 import { playOrderNotificationSound } from '../../core/utils/notificationSound';
 import { logger } from '../../core/logging';
 
@@ -20,6 +25,9 @@ export interface OrderNotificationItem {
   roundNumber?: number;
   orderTypeId?: number;
   orderTypeName?: string;
+  deliveryType?: string;
+  isDeliveryOrder?: boolean;
+  isHomeDelivery?: boolean;
   pickupToken?: string;
   tokenNumber?: string | number;
   stations?: string;
@@ -237,10 +245,6 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     const items = Array.isArray(event.items) ? event.items : [];
     const itemCount = items.reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0);
 
-    const tableName =
-      event.tableName ||
-      (event.tableId ? `Table #${event.tableId}` : event.orderTypeName || 'Counter / Takeaway');
-
     const rawTableId = Number(
       event.tableId ??
       event.TableId ??
@@ -248,6 +252,44 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       event.orderDetails?.TableId ??
       0
     );
+
+    const rawOrderTypeId = Number(
+      event.orderTypeId ??
+      event.OrderTypeId ??
+      event.orderDetails?.orderTypeId ??
+      event.orderDetails?.OrderTypeId ??
+      0
+    );
+    const rawOrderTypeName =
+      event.orderTypeName ||
+      event.OrderTypeName ||
+      event.deliveryType ||
+      event.DeliveryType ||
+      event.orderDetails?.orderTypeName ||
+      event.orderDetails?.deliveryType ||
+      undefined;
+    const rawIsHomeDelivery = Boolean(
+      event.isHomeDelivery ||
+      event.IsHomeDelivery ||
+      event.isDeliveryOrder ||
+      event.orderDetails?.isHomeDelivery ||
+      event.orderDetails?.isDeliveryOrder
+    );
+    const orderMeta = {
+      tableId: rawTableId > 0 ? rawTableId : undefined,
+      tableName: event.tableName || undefined,
+      orderTypeId: rawOrderTypeId > 0 ? rawOrderTypeId : undefined,
+      orderTypeName: rawOrderTypeName,
+      isDeliveryOrder: rawIsHomeDelivery,
+      isHomeDelivery: rawIsHomeDelivery,
+      source: event.source || event.orderDetails?.source || undefined,
+    };
+    const resolvedOrderType = resolveOrderTypeLabel(orderMeta);
+    const resolvedIsDelivery = checkIsDeliveryOrder(orderMeta);
+    const tableName =
+      resolvedOrderType === 'Dine-In'
+        ? (resolveKotTableName(orderMeta) || (rawTableId > 0 ? `Table #${rawTableId}` : 'Dine-In'))
+        : resolvedOrderType;
 
     const customerName = event.customerName || event.mobileNumber || 'Customer';
 
@@ -319,8 +361,11 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       eventType,
       isAddOn,
       roundNumber,
-      orderTypeId: event.orderTypeId || event.orderDetails?.orderTypeId,
-      orderTypeName: event.orderTypeName || event.deliveryType || event.orderDetails?.orderTypeName,
+      orderTypeId: rawOrderTypeId > 0 ? rawOrderTypeId : undefined,
+      orderTypeName: rawOrderTypeName || resolvedOrderType,
+      deliveryType: event.deliveryType || event.DeliveryType || resolvedOrderType,
+      isDeliveryOrder: resolvedIsDelivery,
+      isHomeDelivery: resolvedIsDelivery,
       pickupToken: pickupToken ? String(pickupToken) : undefined,
       tokenNumber: tokenNumber !== undefined ? tokenNumber : undefined,
       stations: stations || undefined,
@@ -567,9 +612,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
               .join(', ') + (items.length > 3 ? ` +${items.length - 3} more` : '')
           : (isStatusChanged ? `Status changed to ${currentStatus}` : 'Items ordered');
 
+      const resolvedOrderType = resolveOrderTypeLabel(order);
+      const resolvedIsDelivery = checkIsDeliveryOrder(order);
       const tableName =
-        order.tableName ||
-        (order.tableId ? `Table #${order.tableId}` : order.orderTypeName || 'Dine-In');
+        resolvedOrderType === 'Dine-In'
+          ? (resolveKotTableName(order) || (order.tableId ? `Table #${order.tableId}` : 'Dine-In'))
+          : resolvedOrderType;
 
       const customerName =
         order.customerName ||
@@ -610,7 +658,10 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
           ? 'NEW_ORDER'
           : 'STATUS_CHANGED',
         orderTypeId: order.orderTypeId,
-        orderTypeName: order.orderTypeName,
+        orderTypeName: order.orderTypeName || resolvedOrderType,
+        deliveryType: resolvedOrderType,
+        isDeliveryOrder: resolvedIsDelivery,
+        isHomeDelivery: resolvedIsDelivery,
         pickupToken: pickupToken ? String(pickupToken) : undefined,
         tokenNumber: tokenNumber !== undefined ? tokenNumber : undefined,
         stations: stations || undefined,

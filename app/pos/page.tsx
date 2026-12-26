@@ -204,6 +204,7 @@ export default function PosPage() {
   const customFooter = usePrinterStore((s) => s.customFooter);
   const autoPrintReceipt = usePrinterStore((s) => s.autoPrintReceipt);
   const autoPrintKot = usePrinterStore((s) => s.autoPrintKot);
+  const allowBrowserPopupOnAutoPrint = usePrinterStore((s) => s.allowBrowserPopupOnAutoPrint);
   const canTakeOrders = useSubscriptionStore((s) => s.canTakeOrders);
   const isZeroCommission = useSubscriptionStore((s) => s.isZeroCommission());
   const hasEntitlement = useSubscriptionStore((s) => s.hasEntitlement);
@@ -473,10 +474,14 @@ export default function PosPage() {
     });
     const stopWorker = startWebOfflineSyncWorker(() => currentRestId);
 
-    // Auto-reconnect saved Bluetooth thermal printer in background across reloads
+    // Auto-reconnect saved Bluetooth & USB Serial thermal printers and warm logo cache in background
     if (WebPrinterService.hasSavedBluetoothDevice() && !WebPrinterService.isBluetoothConnected()) {
       WebPrinterService.autoReconnectBluetooth(true).catch(() => {});
     }
+    if (WebPrinterService.isWebSerialSupported() && !WebPrinterService.isSerialConnected()) {
+      WebPrinterService.autoReconnectSerial().catch(() => {});
+    }
+    WebPrinterService.warmupPrinterAssets(paperWidth).catch(() => {});
 
     const loadAll = async () => {
       const s = usePosCatalogStore.getState();
@@ -1356,19 +1361,22 @@ export default function PosPage() {
     // 5. Update Web Network Store pending count
     await useWebNetworkStore.getState().refreshPendingCount(currentRestId);
 
-    // 6. Automatic Thermal Printing
+    // 6. Automatic Thermal Printing (respects user auto-print & silent-only preferences)
+    const autoPrintOpts = {
+      isAuto: true,
+      allowBrowserFallback: allowBrowserPopupOnAutoPrint,
+      dedupKey: `pos-offline:${offlineReferenceId}`,
+    };
     if (!isPostPaid) {
       if (autoPrintReceipt && autoPrintKot) {
-        WebPrinterService.printBifurcatedOrder(receiptData, paperWidth, true, true).catch(() => {});
+        WebPrinterService.printBifurcatedOrder(receiptData, paperWidth, true, true, autoPrintOpts).catch(() => {});
       } else if (autoPrintReceipt) {
-        WebPrinterService.printReceipt(receiptData, paperWidth).catch(() => {});
+        WebPrinterService.printReceipt(receiptData, paperWidth, autoPrintOpts).catch(() => {});
       } else if (autoPrintKot) {
-        WebPrinterService.printStationKots(receiptData, paperWidth).catch(() => {});
+        WebPrinterService.printStationKots(receiptData, paperWidth, autoPrintOpts).catch(() => {});
       }
-    } else {
-      if (autoPrintKot || isPostPaid) {
-        WebPrinterService.printStationKots(receiptData, paperWidth).catch(() => {});
-      }
+    } else if (autoPrintKot) {
+      WebPrinterService.printStationKots(receiptData, paperWidth, autoPrintOpts).catch(() => {});
     }
 
     // 7. Update UI State & Cart
@@ -1567,7 +1575,11 @@ export default function PosPage() {
         };
 
         if (autoPrintReceipt) {
-          WebPrinterService.printReceipt(receiptData, paperWidth).catch(() => {});
+          WebPrinterService.printReceipt(receiptData, paperWidth, {
+            isAuto: true,
+            allowBrowserFallback: allowBrowserPopupOnAutoPrint,
+            dedupKey: `pos-table-settle:${activeTableOrder.id}`,
+          }).catch(() => {});
         }
 
         setOrderSuccessData({
@@ -1760,19 +1772,22 @@ export default function PosPage() {
           footerMessage: customFooter || 'Thank you! Please visit again.',
         };
 
-        // Automatic Thermal Printing
+        // Automatic Thermal Printing (respects user auto-print & silent-only preferences)
+        const autoPrintOpts = {
+          isAuto: true,
+          allowBrowserFallback: allowBrowserPopupOnAutoPrint,
+          dedupKey: `pos-order:${orderId}:${isPostPaid ? 'kot' : 'paid'}`,
+        };
         if (!isPostPaid) {
           if (autoPrintReceipt && autoPrintKot) {
-            WebPrinterService.printBifurcatedOrder(receiptData, paperWidth, true, true).catch(() => {});
+            WebPrinterService.printBifurcatedOrder(receiptData, paperWidth, true, true, autoPrintOpts).catch(() => {});
           } else if (autoPrintReceipt) {
-            WebPrinterService.printReceipt(receiptData, paperWidth).catch(() => {});
+            WebPrinterService.printReceipt(receiptData, paperWidth, autoPrintOpts).catch(() => {});
           } else if (autoPrintKot) {
-            WebPrinterService.printStationKots(receiptData, paperWidth).catch(() => {});
+            WebPrinterService.printStationKots(receiptData, paperWidth, autoPrintOpts).catch(() => {});
           }
-        } else {
-          if (autoPrintKot || isPostPaid) {
-            WebPrinterService.printStationKots(receiptData, paperWidth).catch(() => {});
-          }
+        } else if (autoPrintKot) {
+          WebPrinterService.printStationKots(receiptData, paperWidth, autoPrintOpts).catch(() => {});
         }
 
         if (isPostPaid) {

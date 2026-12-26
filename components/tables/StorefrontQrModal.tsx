@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Printer,
   X,
@@ -14,10 +14,10 @@ import {
   UtensilsCrossed,
   Smartphone,
   Sliders,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
-import QRCode from 'qrcode';
 import { WebTableQrService, RestaurantQrResponseDTO } from '@/services/tableQrService';
-import { APP_CONSTANTS } from '@shared/core/constants/appConstants';
 
 // Standard Acrylic Standee Size Specifications (Calibrated at 300 DPI)
 export type StandeeSizeKey = 'a5' | '4x6' | 'a4';
@@ -169,165 +169,53 @@ export function StorefrontQrModal({
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [isGeneratingDownload, setIsGeneratingDownload] = useState(false);
-  const [brandedQrDataUrl, setBrandedQrDataUrl] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedStandeeSize, setSelectedStandeeSize] = useState<StandeeSizeKey>('a5');
 
-  // Preserve restaurant identity
-  const effectiveRestaurantName = restaurantName || 'Menza prod test';
+  // Fetch storefront QR details (including backend-generated QR PNG and slug URL)
+  const loadStorefrontQr = useCallback(async () => {
+    if (!restaurantId) return;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const data = await WebTableQrService.getStorefrontQr(restaurantId);
+      if (!data || !data.qrCodeBase64 || !data.qrUrl) {
+        setQrData(null);
+        setLoadError('Unable to load the store QR code from the server. Please try again.');
+        return;
+      }
+      setQrData(data);
+    } catch {
+      setQrData(null);
+      setLoadError('Unable to load the store QR code from the server. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, [restaurantId]);
 
-  // Fetch storefront QR details from server
   useEffect(() => {
     if (!isOpen || !restaurantId) return;
+    void loadStorefrontQr();
+  }, [isOpen, restaurantId, loadStorefrontQr]);
 
-    let mounted = true;
-    setLoading(true);
-    WebTableQrService.getStorefrontQr(restaurantId)
-      .then((data) => {
-        if (mounted) setQrData(data);
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
+  // Preserve restaurant identity
+  const effectiveRestaurantName = restaurantName || qrData?.restaurantName || 'Menza Restaurant';
 
-    return () => {
-      mounted = false;
-    };
-  }, [isOpen, restaurantId]);
-
-  // Fallback ordering URL host
-  const configuredHost =
-    process.env.NEXT_PUBLIC_CUSTOMER_ORDERING_BASE_URL ||
-    APP_CONSTANTS?.CUSTOMER_ORDERING_BASE_URL ||
-    'https://menza-order-web.vercel.app';
-
-  // Strict preservation of original QR destination URL
-  const customerUrl = React.useMemo(() => {
-    const rawUrl = qrData?.qrUrl;
-    const cleanHost = configuredHost.replace(/\/+$/, '');
-    if (!rawUrl) {
-      return `${cleanHost}?restId=${restaurantId}`;
-    }
-    try {
-      const parsed = new URL(rawUrl);
-      const confUrl = new URL(cleanHost);
-      if (parsed.origin !== confUrl.origin) {
-        return `${cleanHost}${parsed.pathname}${parsed.search}${parsed.hash}`;
-      }
-      return rawUrl;
-    } catch {
-      return `${cleanHost}?restId=${restaurantId}`;
-    }
-  }, [qrData?.qrUrl, configuredHost, restaurantId]);
-
-  // Generate high-contrast, optical-grade QR code (Level 'H' error correction + perfectly fitted small panda emblem)
-  useEffect(() => {
-    if (!isOpen || !customerUrl) return;
-
-    let isCancelled = false;
-
-    const generateBrandedQr = async () => {
-      try {
-        // Pure #000000 on #FFFFFF ensures maximum optical thresholding under all restaurant lighting conditions
-        const rawQrDataUrl = await QRCode.toDataURL(customerUrl, {
-          errorCorrectionLevel: 'H',
-          margin: 2,
-          width: 800,
-          color: {
-            dark: '#000000',
-            light: '#FFFFFF',
-          },
-        });
-
-        if (isCancelled) return;
-
-        // Composite the well-proportioned center panda badge with pure white isolation buffer
-        const canvas = document.createElement('canvas');
-        canvas.width = 800;
-        canvas.height = 800;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          setBrandedQrDataUrl(rawQrDataUrl);
-          return;
-        }
-
-        const qrImg = new Image();
-        qrImg.crossOrigin = 'anonymous';
-        qrImg.onload = () => {
-          if (isCancelled) return;
-          ctx.drawImage(qrImg, 0, 0, 800, 800);
-
-          const logoImg = new Image();
-          logoImg.crossOrigin = 'anonymous';
-          logoImg.onload = () => {
-            if (isCancelled) return;
-            const center = 400;
-            const radius = 70; // 140px diameter (17.5% ratio - maintains 100% scannability and finder pattern clearance)
-
-            // Protective pure-white halo ring to prevent module-edge bleed
-            ctx.save();
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.18)';
-            ctx.shadowBlur = 12;
-            ctx.shadowOffsetY = 2;
-            ctx.fillStyle = '#FFFFFF';
-            ctx.beginPath();
-            ctx.arc(center, center, radius, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-
-            // Refined amber accent ring
-            ctx.strokeStyle = '#DE8626';
-            ctx.lineWidth = 3.5;
-            ctx.beginPath();
-            ctx.arc(center, center, radius, 0, Math.PI * 2);
-            ctx.stroke();
-
-            // Perfectly fitted panda mascot
-            const iconSize = 90;
-            ctx.drawImage(
-              logoImg,
-              center - iconSize / 2,
-              center - iconSize / 2,
-              iconSize,
-              iconSize
-            );
-
-            setBrandedQrDataUrl(canvas.toDataURL('image/png'));
-          };
-          logoImg.onerror = () => {
-            if (!isCancelled) setBrandedQrDataUrl(rawQrDataUrl);
-          };
-          logoImg.src = '/brand/panda_chef_clean.png';
-        };
-        qrImg.onerror = () => {
-          if (!isCancelled) setBrandedQrDataUrl(rawQrDataUrl);
-        };
-        qrImg.src = rawQrDataUrl;
-      } catch (err) {
-        console.warn('Could not generate client-side QR:', err);
-      }
-    };
-
-    generateBrandedQr();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [isOpen, customerUrl]);
+  // Use the backend-generated storefront URL verbatim (slug URL when available; legacy /?r= links remain supported server-side)
+  const customerUrl = qrData?.qrUrl || '';
 
   if (!isOpen) return null;
 
-  // Primary QR display image source
-  const baseQrSrc =
-    qrData?.qrCodeBase64
-      ? qrData.qrCodeBase64.startsWith('data:')
-        ? qrData.qrCodeBase64
-        : `data:image/png;base64,${qrData.qrCodeBase64}`
-      : `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(customerUrl)}&color=000000&bgcolor=FFFFFF`;
-
-  const displayQrSrc = brandedQrDataUrl || baseQrSrc;
+  // Render strictly the backend-generated QR PNG (no client-side regeneration or third-party fallback)
+  const displayQrSrc = qrData?.qrCodeBase64
+    ? qrData.qrCodeBase64.startsWith('data:')
+      ? qrData.qrCodeBase64
+      : `data:image/png;base64,${qrData.qrCodeBase64}`
+    : '';
 
   // Copy Link Handler
   const handleCopyLink = async () => {
+    if (!customerUrl) return;
     try {
       await navigator.clipboard.writeText(customerUrl);
       setCopied(true);
@@ -350,6 +238,7 @@ export function StorefrontQrModal({
 
   // High-Resolution 300 DPI Canvas Standee Generator (Exact Physical Sizing + Embedded 300 DPI Metadata)
   const handleDownloadStandee = async () => {
+    if (!displayQrSrc) return;
     try {
       setIsGeneratingDownload(true);
 
@@ -634,10 +523,11 @@ export function StorefrontQrModal({
     }
   };
 
-  // Download QR Code Only
+  // Download QR Code Only (exact backend-generated PNG)
   const handleDownloadQrOnly = () => {
+    if (!displayQrSrc) return;
     const a = document.createElement('a');
-    a.href = brandedQrDataUrl || displayQrSrc;
+    a.href = displayQrSrc;
     a.download = `${effectiveRestaurantName.replace(/\s+/g, '_')}_Storefront_QR.png`;
     document.body.appendChild(a);
     a.click();
@@ -646,6 +536,7 @@ export function StorefrontQrModal({
 
   // Dedicated Print Standee Function (Calibrated for Selected Physical Standee Dimensions)
   const handlePrint = () => {
+    if (!displayQrSrc) return;
     const spec = STANDEE_SIZES[selectedStandeeSize] || STANDEE_SIZES.a5;
 
     const printWindow = window.open('', '_blank');
@@ -985,23 +876,47 @@ export function StorefrontQrModal({
               backgroundSize: '16px 16px',
             }}
           >
-            <div className="relative flex items-center justify-center">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={displayQrSrc}
-                alt={`${effectiveRestaurantName} Storefront QR`}
-                className={`h-44 w-44 object-contain ${loading ? 'opacity-40 animate-pulse' : ''}`}
-              />
+            <div className="relative flex items-center justify-center h-44 w-44">
+              {loading ? (
+                <div className="h-44 w-44 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse flex flex-col items-center justify-center gap-1.5 text-[#64748B]">
+                  <QrCode className="h-7 w-7 opacity-50" />
+                  <span className="text-[10px] font-semibold">Generating QR…</span>
+                </div>
+              ) : loadError || !displayQrSrc ? (
+                <div className="h-44 w-44 rounded-xl bg-red-50/70 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 flex flex-col items-center justify-center gap-2 p-3 text-center">
+                  <AlertCircle className="h-6 w-6 text-red-500" />
+                  <p className="text-[10px] font-semibold text-red-700 dark:text-red-300 leading-snug">
+                    {loadError || 'QR image unavailable.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void loadStorefrontQr()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-[#161B22] border border-red-200 dark:border-red-800 px-2.5 py-1 text-[10px] font-bold text-red-600 dark:text-red-300 hover:bg-red-50 transition-colors"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>Retry</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={displayQrSrc}
+                    alt={`${effectiveRestaurantName} Storefront QR`}
+                    className="h-44 w-44 object-contain"
+                  />
 
-              {/* Small, perfectly fitted circular Panda emblem with white halo ring (18% ratio) */}
-              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-white border-2 border-[#DE8626] shadow-sm p-1 pointer-events-none ring-4 ring-white">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/brand/panda_chef_clean.png"
-                  alt="Panda"
-                  className="h-full w-full object-contain"
-                />
-              </div>
+                  {/* Small, perfectly fitted circular Panda emblem with white halo ring (18% ratio) */}
+                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-white border-2 border-[#DE8626] shadow-sm p-1 pointer-events-none ring-4 ring-white">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/brand/panda_chef_clean.png"
+                      alt="Panda"
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -1064,13 +979,15 @@ export function StorefrontQrModal({
           <input
             type="text"
             readOnly
-            value={customerUrl}
+            value={customerUrl || (loading ? 'Loading store link…' : '')}
+            placeholder="Storefront URL unavailable"
             className="flex-1 bg-transparent text-[10.5px] font-mono font-medium text-[#172033] dark:text-[#CBD5E1] outline-none truncate px-1"
           />
           <button
             type="button"
             onClick={handleCopyLink}
-            className="flex items-center gap-1 rounded-lg bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] px-2.5 py-1 text-[10.5px] font-bold text-[#E87916] hover:bg-black/5 dark:hover:bg-white/5 shrink-0 transition-colors"
+            disabled={loading || !customerUrl}
+            className="flex items-center gap-1 rounded-lg bg-white dark:bg-[#161B22] border border-[#E8E5DF] dark:border-[#26323E] px-2.5 py-1 text-[10.5px] font-bold text-[#E87916] hover:bg-black/5 dark:hover:bg-white/5 shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {copied ? <Check className="h-3 w-3 text-[#16A34A]" /> : <Copy className="h-3 w-3" />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -1083,8 +1000,8 @@ export function StorefrontQrModal({
           <button
             type="button"
             onClick={handleDownloadStandee}
-            disabled={isGeneratingDownload}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E87916]/35 bg-[#FFEBD6] dark:bg-[#2A1E11] py-2.5 text-xs font-bold text-[#B45309] dark:text-[#F59E0B] hover:bg-[#E87916] hover:text-white transition-all shadow-xs"
+            disabled={isGeneratingDownload || loading || !displayQrSrc}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E87916]/35 bg-[#FFEBD6] dark:bg-[#2A1E11] py-2.5 text-xs font-bold text-[#B45309] dark:text-[#F59E0B] hover:bg-[#E87916] hover:text-white transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
             title={`Download ${activeSpec.name} (${activeSpec.dimensionsMm}) at 300 DPI`}
           >
             <Download className={`h-4 w-4 ${isGeneratingDownload ? 'animate-bounce' : ''}`} />
@@ -1095,8 +1012,9 @@ export function StorefrontQrModal({
           <button
             type="button"
             onClick={handleDownloadQrOnly}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] py-2.5 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F8F7F4] dark:hover:bg-[#11151B] transition-colors"
-            title="Download Branded QR Code PNG"
+            disabled={loading || !displayQrSrc}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] py-2.5 text-xs font-bold text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F8F7F4] dark:hover:bg-[#11151B] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Download Server-Generated QR Code PNG"
           >
             <QrCode className="h-4 w-4 text-[#E87916]" />
             <span>QR Code Only</span>
@@ -1106,7 +1024,8 @@ export function StorefrontQrModal({
           <button
             type="button"
             onClick={handlePrint}
-            className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] py-2.5 text-xs font-bold text-white shadow-md active:scale-[0.98] transition-all"
+            disabled={loading || !displayQrSrc}
+            className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:from-[#F27408] hover:to-[#D66300] py-2.5 text-xs font-bold text-white shadow-md active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Printer className="h-4 w-4" />
             <span>Print Standee Card ({activeSpec.dimensionsMm})</span>

@@ -6,6 +6,11 @@ export interface OnboardRestaurantRequest {
   contactNumber: string;
   email?: string;
   gstNumber?: string;
+  fssaiNumber: string;
+  fssaiExpiryDate: string;
+  fssaiDocumentBlobName: string;
+  fssaiDocumentFileName?: string;
+  fssaiDocumentContentType?: string;
   imageUrl?: string;
   logoUrl?: string;
   ownerName: string;

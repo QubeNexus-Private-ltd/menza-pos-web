@@ -12,4 +12,7 @@ export interface RestaurantDetail {
   isActive?: boolean;
   ownerName?: string;
   ownerMobile?: string;
+  isRazorpayOAuthConnected?: boolean;
+  razorpayOAuthStatus?: string;
+  razorpayAccountId?: string | null;
 }

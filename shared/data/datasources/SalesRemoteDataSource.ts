@@ -322,7 +322,15 @@ export class SalesRemoteDataSource implements ISalesRemoteDataSource {
       };
       stateCode = stateMap[stateCode.toLowerCase()] || stateCode.slice(0, 10);
     }
-    const payload = { ...request, state: stateCode };
+    const payload = {
+      ...request,
+      state: stateCode,
+      fssaiNumber: (request.fssaiNumber || '').replace(/\s+/g, '').trim(),
+      fssaiExpiryDate: request.fssaiExpiryDate,
+      fssaiDocumentBlobName: request.fssaiDocumentBlobName,
+      fssaiDocumentFileName: request.fssaiDocumentFileName || '',
+      fssaiDocumentContentType: request.fssaiDocumentContentType || '',
+    };
 
     try {
       const res = await this.httpClient.post('/Sales/onboard-restaurant', payload);
@@ -330,7 +338,12 @@ export class SalesRemoteDataSource implements ISalesRemoteDataSource {
       if (restId) {
         return { restaurantId: Number(restId), success: true };
       }
-    } catch {}
+    } catch (err: any) {
+      const status = err?.response?.status;
+      if (status === 400 || status === 401 || status === 403 || status === 409) {
+        throw err;
+      }
+    }
 
     const { SuperAdminService } = await import('@/services/superAdminService');
     return await SuperAdminService.onboardRestaurant(request);
@@ -442,6 +455,13 @@ export class SalesRemoteDataSource implements ISalesRemoteDataSource {
           r.TotalCommission ??
           0
       ),
+      isRazorpayOAuthConnected: Boolean(
+        r.isRazorpayOAuthConnected ?? r.IsRazorpayOAuthConnected ?? false
+      ),
+      razorpayOAuthStatus: String(
+        r.razorpayOAuthStatus ?? r.RazorpayOAuthStatus ?? 'NOT_CONNECTED'
+      ),
+      razorpayAccountId: r.razorpayAccountId ?? r.RazorpayAccountId ?? null,
     };
   }
 }

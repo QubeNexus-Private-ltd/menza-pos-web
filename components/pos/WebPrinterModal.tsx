@@ -37,6 +37,8 @@ export const WebPrinterModal: React.FC<WebPrinterModalProps> = ({
     setAutoPrintReceipt,
     autoPrintKot,
     setAutoPrintKot,
+    allowBrowserPopupOnAutoPrint,
+    setAllowBrowserPopupOnAutoPrint,
     customFooter,
     setCustomFooter,
     printChannel,
@@ -49,6 +51,8 @@ export const WebPrinterModal: React.FC<WebPrinterModalProps> = ({
   const [hasSavedBle, setHasSavedBle] = useState(false);
   const [bleDeviceName, setBleDeviceName] = useState<string | null>(null);
   const [isBleSupported, setIsBleSupported] = useState(false);
+  const [isSerialSupported, setIsSerialSupported] = useState(false);
+  const [isSerialConnected, setIsSerialConnected] = useState(false);
   const [isAndroid, setIsAndroid] = useState(false);
   const [isConnectingBle, setIsConnectingBle] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
@@ -56,6 +60,8 @@ export const WebPrinterModal: React.FC<WebPrinterModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setIsBleSupported(WebPrinterService.isWebBluetoothSupported());
+      setIsSerialSupported(WebPrinterService.isWebSerialSupported());
+      setIsSerialConnected(WebPrinterService.isSerialConnected());
       setIsAndroid(WebPrinterService.isAndroid());
 
       const unsubscribe = WebPrinterService.onBluetoothStatusChange((status) => {
@@ -281,6 +287,34 @@ export const WebPrinterModal: React.FC<WebPrinterModalProps> = ({
                 </button>
               )}
 
+              {isSerialSupported && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setPrintChannel('web_serial');
+                    if (!WebPrinterService.isSerialConnected()) {
+                      const res = await WebPrinterService.requestSerialPort();
+                      setIsSerialConnected(WebPrinterService.isSerialConnected());
+                      setStatusFeedback(res.message);
+                      setTimeout(() => setStatusFeedback(null), 4000);
+                    }
+                  }}
+                  className={`flex flex-col items-start p-2.5 rounded-xl border text-left transition-all ${
+                    printChannel === 'web_serial'
+                      ? 'border-[#DE8626] bg-amber-500/10 text-[#DE8626] ring-1 ring-[#DE8626]'
+                      : 'border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] text-[#1E2930] dark:text-[#F3F4F6]'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold text-xs">
+                    <Laptop className="h-3.5 w-3.5" />
+                    <span>USB / Serial {isSerialConnected ? '●' : ''}</span>
+                  </div>
+                  <span className="text-[10px] opacity-75 mt-0.5">
+                    {isSerialConnected ? 'Connected (Silent COM)' : 'Desktop USB silent print'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setPrintChannel('browser_spooler')}
@@ -446,6 +480,21 @@ export const WebPrinterModal: React.FC<WebPrinterModalProps> = ({
                 type="checkbox"
                 checked={autoPrintKot}
                 onChange={(e) => setAutoPrintKot(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#DE8626] cursor-pointer"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-[#E7E1DA]/60 dark:border-[#2B3540]/60">
+              <div className="pr-3">
+                <span className="font-bold text-[#1E2930] dark:text-[#F3F4F6] block">Allow Browser Popup on Auto-Print</span>
+                <span className="text-[10px] text-[#667085] dark:text-[#94A3B8]">
+                  Keep OFF for silent printing only (Bluetooth / USB / RawBT). Turn ON only if using Chrome --kiosk-printing.
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={allowBrowserPopupOnAutoPrint}
+                onChange={(e) => setAllowBrowserPopupOnAutoPrint(e.target.checked)}
                 className="h-4 w-4 rounded accent-[#DE8626] cursor-pointer"
               />
             </div>

@@ -38,6 +38,8 @@ import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePosCatalogStore } from '@/stores/usePosCatalogStore';
 import { ReceiptData } from '@shared/core/printer/EscPosBuilder';
 import {
+  isDeliveryOrder,
+  isSelfPickupOrder,
   resolveOrderTypeLabel,
   resolveKotTableName,
   buildDeliveryReceiptExtras,
@@ -77,21 +79,13 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
     order.orderTypeName,
     order.tableId,
     order.orderTypeId,
-    order.isDeliveryOrder
+    order.isDeliveryOrder,
+    order.paymentStatus
   );
 
-  const typeUpper = String(order.orderTypeName || '').toUpperCase();
-  const isDelivery =
-    order.isDeliveryOrder === true ||
-    Number(order.orderTypeId) === 3 ||
-    typeUpper.includes('DELIVER');
-  const isSelfPickup =
-    !isDelivery &&
-    (Number(order.orderTypeId) === 2 || typeUpper.includes('PICKUP') || typeUpper.includes('TAKEAWAY'));
-  const isDineIn =
-    !isDelivery &&
-    !isSelfPickup &&
-    (Boolean(order.tableId) || ['DINE-IN', 'DINE_IN', 'TABLE'].includes(typeUpper));
+  const isDelivery = isDeliveryOrder(order);
+  const isSelfPickup = isSelfPickupOrder(order);
+  const isDineIn = resolveOrderTypeLabel(order) === 'Dine-In';
 
   const isSettled = isOrderSettled(order);
   const isCancelled = currentStatusNorm === OrderStatuses.Cancelled;
@@ -141,6 +135,7 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
       OrderStatuses.Preparing,
       OrderStatuses.Ready,
       OrderStatuses.OutForDelivery,
+      OrderStatuses.DeliveryFailed,
       OrderStatuses.Served,
       OrderStatuses.Delivered,
       OrderStatuses.PickedUp,
@@ -346,7 +341,7 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
               <div className="flex items-center gap-1.5 mt-1">
                 <TableIcon className="h-3.5 w-3.5 text-blue-500" />
                 <span className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
-                  {order.tableName ? `Table ${order.tableName}` : order.orderTypeName || 'Counter'}
+                  {resolveKotTableName(order) || resolveOrderTypeLabel(order)}
                 </span>
               </div>
               <div className="text-[11px] text-[#64748B] mt-0.5">
@@ -447,6 +442,23 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
             >
               <Sparkles className="h-4 w-4" />
               <span>{isUpdatingStatus ? 'Updating Status...' : nextProgression.actionLabel}</span>
+            </button>
+          )}
+          {!isSettled && !isCancelled && isDelivery && currentStatusNorm === OrderStatuses.OutForDelivery && (
+            <button
+              onClick={async () => {
+                try {
+                  setIsUpdatingStatus(true);
+                  await onStatusUpdate(order.id, OrderStatuses.DeliveryFailed);
+                } finally {
+                  setIsUpdatingStatus(false);
+                }
+              }}
+              disabled={isUpdatingStatus}
+              className="w-full flex items-center justify-center gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] py-2 text-xs font-bold text-[#DC2626] transition-colors disabled:opacity-50"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <span>Mark Delivery Failed</span>
             </button>
           )}
 

@@ -38,6 +38,8 @@ import { WebPrinterService } from '@/services/webPrinterService';
 import { OrderRemoteDataSource } from '@shared/data/datasources/OrderRemoteDataSource';
 import { OrderMaster } from '@shared/domain/models/Order';
 import {
+  isDeliveryOrder,
+  isSelfPickupOrder,
   resolveOrderTypeLabel,
   resolveKotTableName,
   buildDeliveryReceiptExtras,
@@ -337,20 +339,23 @@ export default function KitchenKdsPage() {
   }, [currentRestId]);
 
   const buildOrderAnnouncementPayload = useCallback(
-    (sourceOrder: OrderMaster): KdsOrderAnnouncementPayload => ({
-      orderId: sourceOrder.id,
-      pickupToken: sourceOrder.pickupToken,
-      tokenNumber: sourceOrder.tokenNumber,
-      orderNumber: sourceOrder.orderNumber,
-      tableName: sourceOrder.tableName || sourceOrder.orderTypeName,
-      orderTypeName: sourceOrder.orderTypeName,
-      items: Array.isArray(sourceOrder.items)
-        ? sourceOrder.items.map((item) => ({
-            itemName: item.itemName,
-            quantity: item.quantity,
-          }))
-        : [],
-    }),
+    (sourceOrder: OrderMaster): KdsOrderAnnouncementPayload => {
+      const typeLabel = resolveOrderTypeLabel(sourceOrder);
+      return {
+        orderId: sourceOrder.id,
+        pickupToken: sourceOrder.pickupToken,
+        tokenNumber: sourceOrder.tokenNumber,
+        orderNumber: sourceOrder.orderNumber,
+        tableName: resolveKotTableName(sourceOrder) || typeLabel,
+        orderTypeName: typeLabel,
+        items: Array.isArray(sourceOrder.items)
+          ? sourceOrder.items.map((item) => ({
+              itemName: item.itemName,
+              quantity: item.quantity,
+            }))
+          : [],
+      };
+    },
     []
   );
 
@@ -419,8 +424,14 @@ export default function KitchenKdsPage() {
       }
       if (ordList.status === 'fulfilled' && ordList.value?.items) {
         const openOrders = ordList.value.items.filter((o) => {
-          const st = (o.status || '').toUpperCase();
-          return !isOrderCanonicalSettled(o) && st !== 'CANCELLED' && st !== 'COMPLETED';
+          const st = (o.status || '').toUpperCase().replace(/[^A-Z]/g, '');
+          return (
+            !isOrderCanonicalSettled(o) &&
+            st !== 'CANCELLED' &&
+            st !== 'COMPLETED' &&
+            st !== 'PLACED' &&
+            st !== 'PENDINGPAYMENT'
+          );
         });
         setAllOpenOrders(openOrders);
       }
@@ -438,14 +449,29 @@ export default function KitchenKdsPage() {
       startPosSignalRConnection(currentRestId).catch(() => {});
       const unsub1 = onPosOrderCreated((orderEvent: any) => {
         const eventOrderId = Number(orderEvent?.orderId || orderEvent?.id || 0);
-        if (eventOrderId > 0) {
+        const createdStatusUpper = String(orderEvent?.orderStatus || orderEvent?.status || '')
+          .toUpperCase()
+          .replace(/[^A-Z]/g, '');
+        const isHeldForConfirmation =
+          createdStatusUpper === 'PLACED' || createdStatusUpper === 'PENDINGPAYMENT';
+        if (eventOrderId > 0 && !isHeldForConfirmation) {
+          const eventMeta = {
+            tableId: orderEvent?.tableId,
+            tableName: orderEvent?.tableName,
+            orderTypeId: orderEvent?.orderTypeId,
+            orderTypeName: orderEvent?.orderTypeName || orderEvent?.deliveryType,
+            isDeliveryOrder: Boolean(orderEvent?.isDeliveryOrder || orderEvent?.isHomeDelivery),
+            isHomeDelivery: Boolean(orderEvent?.isHomeDelivery),
+            source: orderEvent?.source,
+          };
+          const eventTypeLabel = resolveOrderTypeLabel(eventMeta);
           const payload: KdsOrderAnnouncementPayload = {
             orderId: eventOrderId,
             pickupToken: orderEvent?.pickupToken,
             tokenNumber: orderEvent?.tokenNumber,
             orderNumber: orderEvent?.orderNumber,
-            tableName: orderEvent?.tableName || orderEvent?.orderTypeName,
-            orderTypeName: orderEvent?.orderTypeName || orderEvent?.deliveryType,
+            tableName: resolveKotTableName(eventMeta) || eventTypeLabel,
+            orderTypeName: eventTypeLabel,
             roundNumber: orderEvent?.roundNumber || orderEvent?.ticketVersion,
             isAddOn: Boolean(orderEvent?.isAddOn),
             items: Array.isArray(orderEvent?.items) ? orderEvent.items : [],
@@ -459,20 +485,36 @@ export default function KitchenKdsPage() {
         const nextSt = String(
           statusEvent?.newStatus || statusEvent?.kitchenStatus || statusEvent?.status || ''
         ).toUpperCase();
+        const prevSt = String(statusEvent?.oldStatus || '')
+          .toUpperCase()
+          .replace(/[^A-Z]/g, '');
         const eventOrderId = Number(statusEvent?.orderId || 0);
-        if (nextSt === 'READY' && eventOrderId > 0) {
+        const isNewlyConfirmedFromPlaced =
+          nextSt === 'CONFIRMED' && (prevSt === 'PLACED' || prevSt === 'PENDINGPAYMENT');
+        if ((nextSt === 'READY' || isNewlyConfirmedFromPlaced) && eventOrderId > 0) {
+          const statusMeta = {
+            tableId: statusEvent?.tableId || statusEvent?.orderDetails?.tableId,
+            tableName: statusEvent?.tableName || statusEvent?.orderDetails?.tableName,
+            orderTypeId: statusEvent?.orderTypeId || statusEvent?.orderDetails?.orderTypeId,
+            orderTypeName: statusEvent?.orderTypeName || statusEvent?.deliveryType || statusEvent?.orderDetails?.orderTypeName,
+            isDeliveryOrder: Boolean(statusEvent?.isDeliveryOrder || statusEvent?.isHomeDelivery || statusEvent?.orderDetails?.isHomeDelivery),
+            isHomeDelivery: Boolean(statusEvent?.isHomeDelivery || statusEvent?.orderDetails?.isHomeDelivery),
+            source: statusEvent?.source || statusEvent?.orderDetails?.source,
+          };
+          const statusTypeLabel = resolveOrderTypeLabel(statusMeta);
           const payload: KdsOrderAnnouncementPayload = {
             orderId: eventOrderId,
             pickupToken: statusEvent?.pickupToken || statusEvent?.orderDetails?.pickupToken,
             tokenNumber: statusEvent?.tokenNumber || statusEvent?.orderDetails?.tokenNumber,
             orderNumber: statusEvent?.orderNumber || statusEvent?.orderDetails?.orderNumber,
-            tableName: statusEvent?.tableName || statusEvent?.orderDetails?.tableName,
-            orderTypeName: statusEvent?.orderTypeName || statusEvent?.orderDetails?.orderTypeName,
+            tableName: resolveKotTableName(statusMeta) || statusTypeLabel,
+            orderTypeName: statusTypeLabel,
             ticketVersion: statusEvent?.ticketVersion || statusEvent?.orderDetails?.ticketVersion,
             items: Array.isArray(statusEvent?.items) ? statusEvent.items : [],
           };
-          setLatestAnnouncedTarget({ kind: 'order_ready', payload });
-          announceKitchenEvent('order_ready', payload, voiceSettingsRef.current);
+          const announceKind = isNewlyConfirmedFromPlaced ? 'new_order' : 'order_ready';
+          setLatestAnnouncedTarget({ kind: announceKind, payload });
+          announceKitchenEvent(announceKind, payload, voiceSettingsRef.current);
         }
         loadData();
       });
@@ -480,13 +522,23 @@ export default function KitchenKdsPage() {
         const nextKitchenStatus = String(statusEvent?.kitchenStatus || statusEvent?.status || '').toUpperCase();
         const eventOrderId = Number(statusEvent?.orderId || 0);
         if (nextKitchenStatus === 'READY' && eventOrderId > 0) {
+          const kitchenMeta = {
+            tableId: statusEvent?.tableId,
+            tableName: statusEvent?.tableName,
+            orderTypeId: statusEvent?.orderTypeId,
+            orderTypeName: statusEvent?.orderTypeName || statusEvent?.deliveryType,
+            isDeliveryOrder: Boolean(statusEvent?.isDeliveryOrder || statusEvent?.isHomeDelivery),
+            isHomeDelivery: Boolean(statusEvent?.isHomeDelivery),
+            source: statusEvent?.source,
+          };
+          const kitchenTypeLabel = resolveOrderTypeLabel(kitchenMeta);
           const payload: KdsOrderAnnouncementPayload = {
             orderId: eventOrderId,
             pickupToken: statusEvent?.pickupToken,
             tokenNumber: statusEvent?.tokenNumber,
             orderNumber: statusEvent?.orderNumber,
-            tableName: statusEvent?.tableName,
-            orderTypeName: statusEvent?.orderTypeName,
+            tableName: resolveKotTableName(kitchenMeta) || kitchenTypeLabel,
+            orderTypeName: kitchenTypeLabel,
             ticketVersion: statusEvent?.ticketVersion,
             items: Array.isArray(statusEvent?.items) ? statusEvent.items : [],
           };
@@ -737,21 +789,37 @@ export default function KitchenKdsPage() {
     });
   }, [allOpenOrders, stageFilter, selectedStationCode, searchQuery, getOrderStage, getItemStationCode, formatTokenNumber]);
 
-  const getNextStatus = (order: OrderMaster) => {
+  const getNextStatus = (order: OrderMaster): string | null => {
+    const isDelivery = isDeliveryOrder(order);
+    const isPickup = isSelfPickupOrder(order);
+    const currentStage = getOrderStage(order.status);
+
+    // KDS owns cooking only (Confirmed -> Preparing -> Ready).
+    // Once a Home Delivery or Self-Pickup order is Ready (packed), handover/dispatch
+    // is handled exclusively from Overview and Orders -> Live.
+    if (currentStage === 'READY' && (isDelivery || isPickup)) {
+      return null;
+    }
+
     const recommended = getNextRecommendedStatus(
       order.status,
       order.orderTypeName,
       order.tableId,
       order.orderTypeId,
-      order.isDeliveryOrder
+      order.isDeliveryOrder,
+      order.paymentStatus
     );
     if (recommended) {
       if (recommended.nextStatus === OrderStatuses.Settled) {
-        const isDineIn =
-          Boolean(order.tableId) ||
-          (order.orderTypeName &&
-            ['DINE-IN', 'DINE_IN', 'TABLE'].includes(order.orderTypeName.toUpperCase()));
-        return isDineIn ? OrderStatuses.Served : OrderStatuses.Delivered;
+        if (isDelivery || isPickup) return null;
+        return OrderStatuses.Served;
+      }
+      if (
+        (isDelivery || isPickup) &&
+        (recommended.nextStatus === OrderStatuses.OutForDelivery ||
+          recommended.nextStatus === OrderStatuses.PickedUp)
+      ) {
+        return null;
       }
       return recommended.nextStatus;
     }
@@ -761,6 +829,7 @@ export default function KitchenKdsPage() {
   const handleBumpOrder = useCallback(
     async (order: OrderMaster) => {
       const nextStatus = getNextStatus(order);
+      if (!nextStatus) return;
       await handleUpdateStatus(order.id, nextStatus, order);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1551,19 +1620,12 @@ export default function KitchenKdsPage() {
                   // Distinct Token formatting
                   const tokenDisplay = formatTokenNumber(order);
 
-                  // Fulfillment Mode Detection
-                  const isDineIn =
-                    Boolean(order.tableId) ||
-                    (order.orderTypeName &&
-                      ['DINE-IN', 'DINE_IN', 'TABLE'].includes(order.orderTypeName.toUpperCase()));
-                  const isTakeaway =
-                    order.orderTypeName &&
-                    ['TAKEAWAY', 'SELF_PICKUP', 'PICKUP', 'COUNTER'].includes(
-                      order.orderTypeName.toUpperCase()
-                    );
-                  const isDelivery =
-                    order.orderTypeName &&
-                    ['DELIVERY', 'ONLINE'].includes(order.orderTypeName.toUpperCase());
+                  // Canonical Fulfillment Mode Detection
+                  const orderTypeLabel = resolveOrderTypeLabel(order);
+                  const isDelivery = isDeliveryOrder(order);
+                  const isTakeaway = isSelfPickupOrder(order);
+                  const isDineIn = orderTypeLabel === 'Dine-In';
+                  const ticketDestinationLabel = resolveKotTableName(order) || orderTypeLabel;
 
                   // Station Breakdown for this ticket (Zero overlap with token!)
                   const orderStations = (() => {
@@ -1628,7 +1690,7 @@ export default function KitchenKdsPage() {
                             >
                               <UtensilsCrossed className="h-3 w-3 shrink-0" />
                               <span className="truncate max-w-[140px]">
-                                {order.tableName || order.orderTypeName || 'Counter'}
+                                {ticketDestinationLabel}
                               </span>
                             </span>
                           </div>
@@ -1885,32 +1947,50 @@ export default function KitchenKdsPage() {
                           </div>
                         </div>
 
-                        {/* Large Full-Width Bump Button */}
-                        {!isServed && (
-                          <button
-                            type="button"
-                            onClick={() => handleBumpOrder(order)}
-                            disabled={updatingOrderId === order.id}
-                            className={`w-full flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-bold text-white shadow-xs transition-all disabled:opacity-50 active:scale-[0.98] ${
-                              isReady
-                                ? 'bg-gradient-to-r from-[#087A50] to-[#063D30] hover:brightness-110'
-                                : isPreparing
-                                ? 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:brightness-105'
-                                : 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:brightness-105'
-                            }`}
-                          >
-                            <Zap className="h-3.5 w-3.5 fill-current" />
-                            <span>
-                              {updatingOrderId === order.id
-                                ? 'Updating...'
-                                : isReady
-                                ? `MARK ${nextStatus.toUpperCase()}`
-                                : isPreparing
-                                ? 'MARK READY ON PASS'
-                                : `START COOKING (${nextStatus.toUpperCase()})`}
-                            </span>
-                          </button>
-                        )}
+                        {/* Large Full-Width Bump Button (or Read-Only Handoff Badge once Ready for Delivery/Pickup) */}
+                        {!isServed &&
+                          (nextStatus === null ? (
+                            <div
+                              className={`w-full flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-[11px] font-bold border ${
+                                isDelivery
+                                  ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30'
+                                  : 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/30'
+                              }`}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                {isDelivery
+                                  ? 'Packed • Awaiting Dispatch (Orders → Live)'
+                                  : 'Packed • Ready for Pickup (Orders → Live)'}
+                              </span>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleBumpOrder(order)}
+                              disabled={updatingOrderId === order.id}
+                              className={`w-full flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-bold text-white shadow-xs transition-all disabled:opacity-50 active:scale-[0.98] ${
+                                isReady
+                                  ? 'bg-gradient-to-r from-[#087A50] to-[#063D30] hover:brightness-110'
+                                  : 'bg-gradient-to-r from-[#FF7E0F] to-[#E86D00] hover:brightness-105'
+                              }`}
+                            >
+                              <Zap className="h-3.5 w-3.5 fill-current" />
+                              <span>
+                                {updatingOrderId === order.id
+                                  ? 'Updating...'
+                                  : isReady
+                                  ? `MARK ${nextStatus.toUpperCase()}`
+                                  : isPreparing
+                                  ? isDelivery
+                                    ? 'MARK READY (PACKED)'
+                                    : isTakeaway
+                                    ? 'MARK READY FOR PICKUP'
+                                    : 'MARK READY ON PASS'
+                                  : `START COOKING (${nextStatus.toUpperCase()})`}
+                              </span>
+                            </button>
+                          ))}
                       </div>
                     </div>
                   );

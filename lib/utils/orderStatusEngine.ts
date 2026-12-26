@@ -11,6 +11,7 @@ export const OrderStatuses = {
   Preparing: 'Preparing',
   Ready: 'Ready',
   OutForDelivery: 'OutForDelivery',
+  DeliveryFailed: 'DeliveryFailed',
   Served: 'Served',
   Delivered: 'Delivered',
   PickedUp: 'PickedUp',
@@ -28,6 +29,7 @@ export const ActiveOrderStatuses: readonly string[] = [
   OrderStatuses.Preparing,
   OrderStatuses.Ready,
   OrderStatuses.OutForDelivery,
+  OrderStatuses.DeliveryFailed,
   OrderStatuses.Served,
   OrderStatuses.Delivered,
   OrderStatuses.PickedUp,
@@ -65,6 +67,10 @@ export function normalizeOrderStatus(rawStatus?: string | null): OrderStatusKey 
     case 'OUT_FOR_DELIVERY':
     case 'DISPATCHED':
       return OrderStatuses.OutForDelivery;
+    case 'DELIVERYFAILED':
+    case 'DELIVERY_FAILED':
+    case 'FAILED_DELIVERY':
+      return OrderStatuses.DeliveryFailed;
     case 'SERVED':
       return OrderStatuses.Served;
     case 'DELIVERED':
@@ -140,7 +146,8 @@ export function isOrderSettled(order?: Partial<any> | null): boolean {
     norm === OrderStatuses.Confirmed ||
     norm === OrderStatuses.Preparing ||
     norm === OrderStatuses.Ready ||
-    norm === OrderStatuses.OutForDelivery
+    norm === OrderStatuses.OutForDelivery ||
+    norm === OrderStatuses.DeliveryFailed
   ) {
     return false;
   }
@@ -232,11 +239,26 @@ export function canTransitionOrderStatus(current?: string | null, target?: strin
     case OrderStatuses.OutForDelivery:
       return (
         tgt === OrderStatuses.Delivered ||
+        tgt === OrderStatuses.DeliveryFailed ||
+        tgt === OrderStatuses.Completed ||
+        tgt === OrderStatuses.Settled
+      );
+
+    case OrderStatuses.DeliveryFailed:
+      return (
+        tgt === OrderStatuses.OutForDelivery ||
         tgt === OrderStatuses.Completed ||
         tgt === OrderStatuses.Settled
       );
 
     case OrderStatuses.Served:
+      return (
+        tgt === OrderStatuses.OutForDelivery ||
+        tgt === OrderStatuses.Delivered ||
+        tgt === OrderStatuses.Completed ||
+        tgt === OrderStatuses.Settled
+      );
+
     case OrderStatuses.Delivered:
     case OrderStatuses.PickedUp:
       return tgt === OrderStatuses.Completed || tgt === OrderStatuses.Settled;
@@ -254,7 +276,8 @@ export function getNextRecommendedStatus(
   orderTypeName?: string | null,
   tableId?: number | null,
   orderTypeId?: number | null,
-  isDeliveryOrder?: boolean | null
+  isDeliveryOrder?: boolean | null,
+  paymentStatus?: string | null
 ): { nextStatus: OrderStatusKey; actionLabel: string; buttonColor: string } | null {
   const cur = normalizeOrderStatus(currentStatus);
   const typeUpper = (orderTypeName || '').toUpperCase();
@@ -336,14 +359,34 @@ export function getNextRecommendedStatus(
         buttonColor: 'bg-blue-600 hover:bg-blue-700 text-white',
       };
 
+    case OrderStatuses.DeliveryFailed:
+      return {
+        nextStatus: OrderStatuses.OutForDelivery,
+        actionLabel: 'Re-attempt Delivery',
+        buttonColor: 'bg-amber-600 hover:bg-amber-700 text-white',
+      };
+
     case OrderStatuses.Served:
     case OrderStatuses.Delivered:
-    case OrderStatuses.PickedUp:
+    case OrderStatuses.PickedUp: {
+      if (cur === OrderStatuses.Served && isDelivery) {
+        return {
+          nextStatus: OrderStatuses.OutForDelivery,
+          actionLabel: 'Dispatch for Delivery',
+          buttonColor: 'bg-sky-600 hover:bg-sky-700 text-white',
+        };
+      }
+      const payUpper = String(paymentStatus || '').trim().toUpperCase();
+      const isAlreadyPaid = payUpper === 'PAID' || payUpper === 'SUCCESS' || payUpper === 'CAPTURED';
+      if (isAlreadyPaid && (cur === OrderStatuses.Delivered || cur === OrderStatuses.PickedUp)) {
+        return null;
+      }
       return {
         nextStatus: OrderStatuses.Settled,
         actionLabel: 'Collect & Settle Bill',
         buttonColor: 'bg-emerald-600 hover:bg-emerald-700 text-white',
       };
+    }
 
     default:
       return null;
@@ -416,6 +459,15 @@ export function getOrderStatusBadge(status?: string | null): StatusBadgeConfig {
         textClass: 'text-sky-700 dark:text-sky-400',
         borderClass: 'border-sky-500/30',
         dotClass: 'bg-sky-500 animate-pulse',
+      };
+    case OrderStatuses.DeliveryFailed:
+      return {
+        key: norm,
+        label: 'Delivery Failed',
+        bgClass: 'bg-red-500/10 dark:bg-red-500/20',
+        textClass: 'text-red-700 dark:text-red-400',
+        borderClass: 'border-red-500/30',
+        dotClass: 'bg-red-500',
       };
     case OrderStatuses.Served:
       return {

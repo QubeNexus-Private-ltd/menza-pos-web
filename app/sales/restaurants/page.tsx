@@ -26,6 +26,9 @@ import { TableSkeleton } from '@/components/common/Skeleton';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { SalesService } from '@/services/salesService';
 import { SalesRestaurantListItem } from '@/types/sales';
+import { RestaurantBankRemoteDataSource } from '@shared/data/datasources/RestaurantBankRemoteDataSource';
+
+const bankDataSource = new RestaurantBankRemoteDataSource();
 
 export default function SalesRestaurantsPage() {
   const router = useRouter();
@@ -35,6 +38,22 @@ export default function SalesRestaurantsPage() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilterTab, setActiveFilterTab] = useState<'all' | 'active' | 'low_wallet'>('all');
+  const [copyingStoreId, setCopyingStoreId] = useState<number | null>(null);
+
+  const handleCopyConnectLink = async (store: SalesRestaurantListItem) => {
+    try {
+      setCopyingStoreId(store.restaurantId);
+      const returnUrl = `${window.location.origin}/settings/bank`;
+      const res = await bankDataSource.createRazorpayOAuthInviteLink(store.restaurantId, returnUrl, 48);
+      if (!res?.inviteUrl) throw new Error('Could not generate connect link.');
+      await navigator.clipboard.writeText(res.inviteUrl);
+      alert(`Copied 48-hour Razorpay connect link for ${store.restaurantName}!\n\nShare this link with the owner to finish setup.`);
+    } catch (err: any) {
+      alert(err?.response?.data?.message || err?.message || 'Failed to generate Razorpay connect link.');
+    } finally {
+      setCopyingStoreId(null);
+    }
+  };
 
   useEffect(() => {
     const salesPersonId = (user as any)?.salesPersonId || (user as any)?.id || (user as any)?.userId || 0;
@@ -214,6 +233,7 @@ export default function SalesRestaurantsPage() {
                       <th className="py-3.5 px-4">Lifetime Top-ups</th>
                       <th className="py-3.5 px-4">Orders Processed</th>
                       <th className="py-3.5 px-4">Commission Earned</th>
+                      <th className="py-3.5 px-4">Payments</th>
                       <th className="py-3.5 px-4">Status</th>
                       <th className="py-3.5 px-4 text-right">Menu Action</th>
                     </tr>
@@ -290,6 +310,38 @@ export default function SalesRestaurantsPage() {
                           <span className="font-extrabold text-[#087A50] dark:text-emerald-400">
                             +₹{store.commissionGeneratedTotal.toLocaleString('en-IN')}
                           </span>
+                        </td>
+
+                        {/* Payments */}
+                        <td className="py-4 px-4">
+                          {(() => {
+                            const status = (store.razorpayOAuthStatus || (store.isRazorpayOAuthConnected ? 'CONNECTED' : 'NOT_CONNECTED')).toUpperCase();
+                            const isLive = store.isRazorpayOAuthConnected || status === 'CONNECTED';
+                            const cls = isLive
+                              ? 'bg-[#EDF9F0] text-[#087A50] border-[#CBEAD4]'
+                              : status === 'REVOKED' || status === 'EXPIRED' || status === 'REJECTED'
+                              ? 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]'
+                              : status === 'UNDER_REVIEW' || status === 'NEEDS_CLARIFICATION'
+                              ? 'bg-amber-50 text-amber-700 border-amber-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200';
+                            return (
+                              <div className="flex flex-col items-start gap-1">
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase border ${cls}`}>
+                                  {isLive ? 'RZP Live' : status.replace(/_/g, ' ')}
+                                </span>
+                                {!isLive && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyConnectLink(store)}
+                                    disabled={copyingStoreId === store.restaurantId}
+                                    className="text-[10px] font-bold text-[#2563EB] hover:underline disabled:opacity-50"
+                                  >
+                                    {copyingStoreId === store.restaurantId ? 'Copying...' : 'Copy Connect Link'}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
 
                         {/* Status */}

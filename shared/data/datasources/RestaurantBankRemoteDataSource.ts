@@ -61,17 +61,35 @@ export interface RazorpayOAuthStatus {
   restaurantId: number;
   isConnected: boolean;
   isOAuthConfigured: boolean;
-  status: 'NOT_CONNECTED' | 'CONNECTED' | 'REVOKED' | 'EXPIRED' | 'DISCONNECTED' | string;
+  status:
+    | 'NOT_CONNECTED'
+    | 'CONNECTED'
+    | 'UNDER_REVIEW'
+    | 'NEEDS_CLARIFICATION'
+    | 'REJECTED'
+    | 'SUSPENDED'
+    | 'REVOKED'
+    | 'EXPIRED'
+    | 'DISCONNECTED'
+    | string;
   razorpayAccountId?: string | null;
   publicTokenMasked?: string | null;
   environment?: string | null;
   merchantBusinessName?: string | null;
   merchantEmail?: string | null;
   scope?: string | null;
+  coBrandedOnboardingUrl?: string | null;
   connectedAtUtc?: string | null;
   tokenExpiresAtUtc?: string | null;
   lastRefreshedAtUtc?: string | null;
   revokedAtUtc?: string | null;
+}
+
+export interface RazorpayOAuthInviteLinkResponse {
+  restaurantId: number;
+  inviteUrl: string;
+  expiresAtUtc: string;
+  expiresInHours: number;
 }
 
 export interface RazorpayOAuthAuthorizeResponse {
@@ -169,46 +187,12 @@ export class RestaurantBankRemoteDataSource {
       ? `/CashFreePayment/restaurants/${data.restaurantId}/bank-account/verify`
       : '/CashFreePayment/bank-account/verify';
 
-    try {
-      const response = await apiClient.post<VerifyBankAccountResponse>(
-        endpoint,
-        { ...data, isRazorpay: isRzp, gateway: gw },
-        { headers: { 'X-Payment-Gateway': gw } }
-      );
-      return response.data;
-    } catch (error: any) {
-      if (error?.response?.status === 404) {
-        const cleanAcct = data.accountNumber?.trim() || '';
-        const cleanIfsc = data.ifsc?.trim().toUpperCase() || '';
-        const bankName = this.resolveBankName(cleanIfsc);
-
-        if (cleanAcct.length >= 9 && cleanAcct.length <= 20 && cleanIfsc.length === 11) {
-          return {
-            isValid: true,
-            accountStatus: 'VALID',
-            registeredName: data.accountHolder?.trim() || 'TEST RESTAURANT ACCOUNT',
-            nameMatchScore: 100,
-            nameMatchResult: 'DIRECT_MATCH',
-            bankName,
-            utr: `${isRzp ? 'RZP' : 'SB'}${Date.now().toString().slice(-10)}`,
-            referenceId: `REF_${isRzp ? 'RZP' : 'SB'}_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-            message: `[${gw} Sandbox Verified] Account routing and IFSC confirmed for ${bankName} (${cleanIfsc}). Ready for 100% direct payouts.`,
-            gateway: gw,
-            isRazorpay: isRzp,
-          };
-        } else {
-          return {
-            isValid: false,
-            accountStatus: 'INVALID',
-            bankName,
-            message: 'Invalid bank account number or IFSC code format.',
-            gateway: gw,
-            isRazorpay: isRzp,
-          };
-        }
-      }
-      throw error;
-    }
+    const response = await apiClient.post<VerifyBankAccountResponse>(
+      endpoint,
+      { ...data, isRazorpay: isRzp, gateway: gw },
+      { headers: { 'X-Payment-Gateway': gw } }
+    );
+    return response.data;
   }
 
   private resolveBankName(ifsc: string): string {
@@ -268,4 +252,132 @@ export class RestaurantBankRemoteDataSource {
     );
     return response.data;
   }
+
+  async createRazorpayOAuthInviteLink(
+    restaurantId: number,
+    returnUrl?: string,
+    expiryHours: number = 48
+  ): Promise<RazorpayOAuthInviteLinkResponse> {
+    const response = await apiClient.post<RazorpayOAuthInviteLinkResponse>(
+      `/razorpay/restaurants/${restaurantId}/razorpay-oauth/invite-link`,
+      { returnUrl, expiryHours }
+    );
+    return response.data;
+  }
+
+  async getRazorpayPartnerOnboardingStatus(
+    restaurantId: number,
+    refresh: boolean = false
+  ): Promise<RazorpayPartnerOnboardingStatus | null> {
+    if (!restaurantId) return null;
+    try {
+      const response = await apiClient.get<RazorpayPartnerOnboardingStatus>(
+        `/razorpay/onboarding/status`,
+        { params: { restaurantId, ...(refresh ? { refresh: true } : {}) } }
+      );
+      return response.data;
+    } catch (error: any) {
+      if (error?.response?.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async createRazorpaySubMerchantAccount(
+    payload: CreateSubMerchantAccountPayload
+  ): Promise<RazorpayPartnerOnboardingStatus> {
+    const response = await apiClient.post<RazorpayPartnerOnboardingStatus>(
+      `/razorpay/onboarding/account`,
+      payload
+    );
+    return response.data;
+  }
+
+  async upsertRazorpayStakeholder(
+    payload: UpsertStakeholderPayload
+  ): Promise<RazorpayPartnerOnboardingStatus> {
+    const response = await apiClient.post<RazorpayPartnerOnboardingStatus>(
+      `/razorpay/onboarding/stakeholder`,
+      payload
+    );
+    return response.data;
+  }
+
+  async requestRazorpayPaymentGatewayProduct(
+    payload: RequestPaymentGatewayProductPayload
+  ): Promise<RazorpayPartnerOnboardingStatus> {
+    const response = await apiClient.post<RazorpayPartnerOnboardingStatus>(
+      `/razorpay/onboarding/product/payment-gateway`,
+      payload
+    );
+    return response.data;
+  }
+}
+
+export interface RazorpayPartnerOnboardingStatus {
+  restaurantId: number;
+  isPartnerOnboardingConfigured: boolean;
+  apiVersion: string;
+  onboardingMode: string;
+  status: string;
+  statusReason?: string | null;
+  razorpayAccountId?: string | null;
+  razorpayStakeholderId?: string | null;
+  razorpayProductConfigId?: string | null;
+  legalBusinessName?: string | null;
+  businessType?: string | null;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
+  gstNumber?: string | null;
+  bankAccountMasked?: string | null;
+  ifscCode?: string | null;
+  accountHolderName?: string | null;
+  pendingRequirementsJson?: string | null;
+  termsAccepted: boolean;
+  termsAcceptedAtUtc?: string | null;
+  submittedAtUtc?: string | null;
+  activatedAtUtc?: string | null;
+  isLivePaymentsEnabled: boolean;
+}
+
+export interface CreateSubMerchantAccountPayload {
+  restaurantId: number;
+  legalBusinessName: string;
+  businessType: string;
+  email: string;
+  phone: string;
+  businessPan?: string;
+  gstNumber?: string;
+  category?: string;
+  subcategory?: string;
+  street1?: string;
+  street2?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+}
+
+export interface UpsertStakeholderPayload {
+  restaurantId: number;
+  name: string;
+  email: string;
+  phone?: string;
+  pan?: string;
+  isAuthorizedSignatory?: boolean;
+  isDirector?: boolean;
+  isExecutive?: boolean;
+  percentageOwnership?: number;
+  street?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+}
+
+export interface RequestPaymentGatewayProductPayload {
+  restaurantId: number;
+  accountHolderName: string;
+  bankAccountNumber: string;
+  ifscCode: string;
+  acceptTermsOfService: boolean;
 }

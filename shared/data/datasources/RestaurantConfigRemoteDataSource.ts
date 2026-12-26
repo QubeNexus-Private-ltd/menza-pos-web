@@ -1,6 +1,9 @@
 import { apiClient } from '../../core/network/apiClient';
 import { RestaurantConfig } from '../../domain/models/RestaurantConfig';
 import { useAuthStore } from '../../presentation/state/useAuthStore';
+import { FssaiComplianceRemoteDataSource } from './FssaiComplianceRemoteDataSource';
+
+const fssaiComplianceDataSource = new FssaiComplianceRemoteDataSource();
 
 export class RestaurantConfigRemoteDataSource {
   async getConfig(restaurantId?: number): Promise<RestaurantConfig> {
@@ -56,6 +59,10 @@ export class RestaurantConfigRemoteDataSource {
         storeSlug: item.storeSlug || item.StoreSlug || undefined,
         fssaiNumber: item.fssaiNumber || item.FssaiNumber || undefined,
         fssaiExpiryDate: item.fssaiExpiryDate ?? item.FssaiExpiryDate ?? null,
+        fssaiDocumentBlobName: item.fssaiDocumentBlobName ?? item.FssaiDocumentBlobName ?? null,
+        fssaiDocumentFileName: item.fssaiDocumentFileName ?? item.FssaiDocumentFileName ?? null,
+        fssaiDocumentContentType: item.fssaiDocumentContentType ?? item.FssaiDocumentContentType ?? null,
+        hasFssaiDocument: Boolean(item.hasFssaiDocument ?? item.HasFssaiDocument ?? item.fssaiDocumentBlobName ?? item.FssaiDocumentBlobName),
         sgstPercentage: sgst,
         cgstPercentage: cgst,
         totalGstPercentage: totalGst,
@@ -96,6 +103,10 @@ export class RestaurantConfigRemoteDataSource {
         storeSlug: undefined,
         fssaiNumber: undefined,
         fssaiExpiryDate: null,
+        fssaiDocumentBlobName: null,
+        fssaiDocumentFileName: null,
+        fssaiDocumentContentType: null,
+        hasFssaiDocument: false,
         sgstPercentage: 2.5,
         cgstPercentage: 2.5,
         totalGstPercentage: 5.0,
@@ -140,6 +151,9 @@ export class RestaurantConfigRemoteDataSource {
         ...(config.storeSlug !== undefined ? { storeSlug: config.storeSlug.trim() } : {}),
         ...(config.fssaiNumber !== undefined ? { fssaiNumber: config.fssaiNumber.trim() } : {}),
         ...(config.fssaiExpiryDate ? { fssaiExpiryDate: config.fssaiExpiryDate } : {}),
+        ...(config.fssaiDocumentBlobName ? { fssaiDocumentBlobName: config.fssaiDocumentBlobName } : {}),
+        ...(config.fssaiDocumentFileName ? { fssaiDocumentFileName: config.fssaiDocumentFileName } : {}),
+        ...(config.fssaiDocumentContentType ? { fssaiDocumentContentType: config.fssaiDocumentContentType } : {}),
         sgstPercentage: typeof config.sgstPercentage === 'number' ? config.sgstPercentage : 2.5,
         cgstPercentage: typeof config.cgstPercentage === 'number' ? config.cgstPercentage : 2.5,
         kitchenMode: config.kitchenMode || 'SINGLE_KITCHEN',
@@ -159,6 +173,19 @@ export class RestaurantConfigRemoteDataSource {
       console.warn('Update restaurant profile error:', err?.message);
       return false;
     }
+  }
+
+  async uploadFssaiDocument(file: File): Promise<{
+    blobName: string;
+    fileName: string;
+    contentType: string;
+    size: number;
+  }> {
+    return fssaiComplianceDataSource.uploadDocument(file);
+  }
+
+  async openFssaiDocument(restaurantId: number): Promise<void> {
+    return fssaiComplianceDataSource.openDocumentInNewTab(restaurantId);
   }
 
   async uploadImage(fileUri: string): Promise<string> {

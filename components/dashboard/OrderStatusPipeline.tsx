@@ -72,10 +72,18 @@ export const OrderStatusPipeline: React.FC<OrderStatusPipelineProps> = ({
       } else if (norm === OrderStatuses.Preparing) {
         metrics.COOKING.count += 1;
         metrics.COOKING.amount += amt;
-      } else if (norm === OrderStatuses.Ready) {
+      } else if (
+        norm === OrderStatuses.Ready ||
+        norm === OrderStatuses.OutForDelivery ||
+        norm === OrderStatuses.DeliveryFailed
+      ) {
         metrics.READY.count += 1;
         metrics.READY.amount += amt;
-      } else if (norm === OrderStatuses.Served || norm === OrderStatuses.Delivered) {
+      } else if (
+        norm === OrderStatuses.Served ||
+        norm === OrderStatuses.Delivered ||
+        norm === OrderStatuses.PickedUp
+      ) {
         metrics.SERVED.count += 1;
         metrics.SERVED.amount += amt;
       }

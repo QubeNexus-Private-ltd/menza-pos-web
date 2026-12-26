@@ -223,7 +223,13 @@ export function buildOrderReceiptData(
     taxAmount: totalTax,
     taxPercentage: orderGstPct,
     grandTotal: Number(order.totalAmount || 0),
-    paymentMode: order.paymentMode || 'CASH',
+    paymentMode:
+      order.paymentMode ||
+      ((order as any).razorpayPaymentId || (order as any).razorpayOrderId
+        ? 'RAZORPAY'
+        : (order as any).cashfreeOrderId
+        ? 'CASHFREE'
+        : 'CASH'),
     paymentStatus: order.paymentStatus,
     tenderedAmount: order.tenderedAmount !== undefined ? Number(order.tenderedAmount) : undefined,
     changeAmount: order.changeAmount !== undefined ? Number(order.changeAmount) : undefined,

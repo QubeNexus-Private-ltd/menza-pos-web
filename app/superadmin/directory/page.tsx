@@ -36,6 +36,7 @@ import { SuperAdminRepositoryImpl } from '@shared/data/repositories/SuperAdminRe
 import { RoleRemoteDataSource } from '@shared/data/datasources/RoleRemoteDataSource';
 import { RoleRepositoryImpl } from '@shared/data/repositories/RoleRepositoryImpl';
 import { RestaurantConfigRemoteDataSource } from '@shared/data/datasources/RestaurantConfigRemoteDataSource';
+import { RestaurantBankRemoteDataSource } from '@shared/data/datasources/RestaurantBankRemoteDataSource';
 import { MasterDataRemoteDataSource } from '@shared/data/datasources/MasterDataRemoteDataSource';
 import { MasterDataRepositoryImpl } from '@shared/data/repositories/MasterDataRepositoryImpl';
 import { StateMaster } from '@shared/domain/models/MasterData';
@@ -46,6 +47,7 @@ import { WebImageUploadService } from '@/services/imageUploadService';
 const superAdminRepo = new SuperAdminRepositoryImpl(new SuperAdminRemoteDataSource());
 const roleRepo = new RoleRepositoryImpl(new RoleRemoteDataSource());
 const configDataSource = new RestaurantConfigRemoteDataSource();
+const bankDataSource = new RestaurantBankRemoteDataSource();
 const masterDataRepository = new MasterDataRepositoryImpl(new MasterDataRemoteDataSource());
 
 const FULL_STATE_MASTER_LIST: StateMaster[] = [
@@ -99,6 +101,42 @@ export default function SuperAdminDirectoryPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilterTab, setActiveFilterTab] = useState<'all' | 'active' | 'inactive'>('all');
   const [togglingStoreId, setTogglingStoreId] = useState<number | null>(null);
+  const [copyingLinkStoreId, setCopyingLinkStoreId] = useState<number | null>(null);
+
+  const handleCopyRazorpayConnectLink = async (store: RestaurantDetail) => {
+    try {
+      setCopyingLinkStoreId(store.restaurantId);
+      const returnUrl = `${window.location.origin}/settings/bank`;
+      const res = await bankDataSource.createRazorpayOAuthInviteLink(store.restaurantId, returnUrl, 48);
+      if (!res?.inviteUrl) throw new Error('Unable to generate connect link.');
+      await navigator.clipboard.writeText(res.inviteUrl);
+      alert(`Copied 48-hour Razorpay connect link for ${store.restaurantName}!\n\nSend this to the owner via WhatsApp/SMS so they can connect directly on their phone.`);
+    } catch (err: any) {
+      alert(err?.response?.data?.message || err?.message || 'Failed to generate Razorpay connect link.');
+    } finally {
+      setCopyingLinkStoreId(null);
+    }
+  };
+
+  const renderRazorpayBadge = (store: RestaurantDetail) => {
+    const status = (store.razorpayOAuthStatus || (store.isRazorpayOAuthConnected ? 'CONNECTED' : 'NOT_CONNECTED')).toUpperCase();
+    const isLive = store.isRazorpayOAuthConnected || status === 'CONNECTED';
+    const isWarn = status === 'UNDER_REVIEW' || status === 'NEEDS_CLARIFICATION';
+    const isBad = status === 'REVOKED' || status === 'EXPIRED' || status === 'REJECTED' || status === 'SUSPENDED';
+    const cls = isLive
+      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+      : isWarn
+      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+      : isBad
+      ? 'bg-red-500/15 text-red-600 dark:text-red-400'
+      : 'bg-slate-500/10 text-slate-600 dark:text-slate-300';
+    const label = isLive ? 'RZP Live' : status.replace(/_/g, ' ');
+    return (
+      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${cls}`}>
+        {label}
+      </span>
+    );
+  };
 
   // Assign Owner Modal State
   const [assignModalOpen, setAssignModalOpen] = useState(false);
@@ -832,6 +870,7 @@ export default function SuperAdminDirectoryPage() {
                       <th className="py-3.5 px-4 font-bold">Restaurant Outlet</th>
                       <th className="py-3.5 px-4 font-bold">Location & Address</th>
                       <th className="py-3.5 px-4 font-bold">Assigned Owner</th>
+                      <th className="py-3.5 px-4 font-bold">Payments</th>
                       <th className="py-3.5 px-4 font-bold">Status</th>
                       <th className="py-3.5 px-4 font-bold text-right">Master Actions</th>
                     </tr>
@@ -893,6 +932,22 @@ export default function SuperAdminDirectoryPage() {
                                 <span>+ Assign Owner</span>
                               </button>
                             )}
+                          </td>
+
+                          <td className="py-4 px-4">
+                            <div className="flex flex-col items-start gap-1">
+                              {renderRazorpayBadge(store)}
+                              {!store.isRazorpayOAuthConnected && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyRazorpayConnectLink(store)}
+                                  disabled={copyingLinkStoreId === store.restaurantId}
+                                  className="text-[10px] font-bold text-[#2563EB] hover:underline disabled:opacity-50"
+                                >
+                                  {copyingLinkStoreId === store.restaurantId ? 'Copying...' : 'Copy Connect Link'}
+                                </button>
+                              )}
+                            </div>
                           </td>
 
                           <td className="py-4 px-4">

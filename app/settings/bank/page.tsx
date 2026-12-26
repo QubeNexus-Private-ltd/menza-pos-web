@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
+import { RazorpayOnboardingPrepPanel } from '@/components/settings/RazorpayOnboardingPrepPanel';
+import { RazorpayPartnerOnboardingWizardModal } from '@/components/settings/RazorpayPartnerOnboardingWizardModal';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePosCatalogStore } from '@/stores/usePosCatalogStore';
 import { BankConfigSkeleton } from '@/components/common/Skeleton';
@@ -31,6 +33,7 @@ import {
   RestaurantBankAccountResponse,
   VerifyBankAccountResponse,
   RazorpayOAuthStatus,
+  RazorpayPartnerOnboardingStatus,
 } from '@shared/data/datasources/RestaurantBankRemoteDataSource';
 
 const bankDataSource = new RestaurantBankRemoteDataSource();
@@ -50,7 +53,10 @@ export default function BankAccountPage() {
   const [existingAccount, setExistingAccount] = useState<RestaurantBankAccountResponse | null>(null);
   const [verificationResult, setVerificationResult] = useState<VerifyBankAccountResponse | null>(null);
   const [oauthStatus, setOauthStatus] = useState<RazorpayOAuthStatus | null>(null);
+  const [partnerOnboardingStatus, setPartnerOnboardingStatus] = useState<RazorpayPartnerOnboardingStatus | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
+  const [inviteCopying, setInviteCopying] = useState(false);
 
   // Form Fields
   const [accountNumber, setAccountNumber] = useState('');
@@ -65,6 +71,8 @@ export default function BankAccountPage() {
   useEffect(() => {
     setExistingAccount(null);
     setOauthStatus(null);
+    setPartnerOnboardingStatus(null);
+    setWizardOpen(false);
     setAccountHolder('');
     setAccountNumber('');
     setConfirmAccountNumber('');
@@ -82,12 +90,16 @@ export default function BankAccountPage() {
     try {
       setLoading(true);
       setErrorMsg(null);
-      const [acc, rzpOauth] = await Promise.all([
+      const [acc, rzpOauth, rzpPartner] = await Promise.all([
         bankDataSource.getBankAccount(currentRestId),
         bankDataSource.getRazorpayOAuthStatus(currentRestId).catch(() => null),
+        bankDataSource.getRazorpayPartnerOnboardingStatus(currentRestId).catch(() => null),
       ]);
       if (rzpOauth) {
         setOauthStatus(rzpOauth);
+      }
+      if (rzpPartner) {
+        setPartnerOnboardingStatus(rzpPartner);
       }
       if (acc) {
         setExistingAccount(acc);
@@ -173,6 +185,24 @@ export default function BankAccountPage() {
       showToast(errMessage, 'danger', 'Refresh Failed');
     } finally {
       setOauthLoading(false);
+    }
+  };
+
+  const handleCopyOwnerConnectLink = async () => {
+    if (!currentRestId) return;
+    try {
+      setInviteCopying(true);
+      const returnUrl = `${window.location.origin}/settings/bank`;
+      const res = await bankDataSource.createRazorpayOAuthInviteLink(currentRestId, returnUrl, 48);
+      if (!res?.inviteUrl) throw new Error('Could not generate connect link.');
+      await navigator.clipboard.writeText(res.inviteUrl);
+      showToast('48-hour Razorpay connect link copied! Share it with the store owner.', 'success', 'Link Copied');
+    } catch (err: any) {
+      const errMessage = err?.response?.data?.message || err?.message || 'Failed to generate connect link.';
+      setErrorMsg(errMessage);
+      showToast(errMessage, 'danger', 'Invite Link Failed');
+    } finally {
+      setInviteCopying(false);
     }
   };
 
@@ -380,11 +410,11 @@ export default function BankAccountPage() {
                 Bank Account & QR Settlements
               </h1>
               <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#FFEBD6] dark:bg-[#E87916]/20 text-[#E87916] border border-[#E87916]/20">
-                {gwConfig.gateway} ROUTE
+                {gwConfig.isRazorpay ? 'DIRECT OAUTH' : `${gwConfig.gateway} DIRECT`}
               </span>
             </div>
             <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
-              Link your restaurant bank checking account for 100% direct customer UPI payouts and dynamic receipt QR printing.
+              Connect your own Razorpay account for direct online checkout settlements, and optionally configure offline UPI QR details for printed bills.
             </p>
           </div>
 
@@ -416,21 +446,7 @@ export default function BankAccountPage() {
                     </p>
                   </div>
 
-                  {!oauthStatus?.isConnected ? (
-                    <button
-                      type="button"
-                      onClick={handleConnectRazorpayOAuth}
-                      disabled={oauthLoading || oauthStatus?.isOAuthConfigured === false}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 px-4 py-2.5 text-xs font-extrabold text-white transition-colors cursor-pointer"
-                    >
-                      {oauthLoading ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      )}
-                      <span>Connect with Razorpay</span>
-                    </button>
-                  ) : (
+                  {oauthStatus?.isConnected && (
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -454,7 +470,29 @@ export default function BankAccountPage() {
                   )}
                 </div>
 
-                {oauthStatus?.isConnected && (
+                {!oauthStatus?.isConnected && (
+                  <RazorpayOnboardingPrepPanel
+                    oauthStatus={oauthStatus}
+                    partnerStatus={partnerOnboardingStatus}
+                    oauthLoading={oauthLoading}
+                    inviteCopying={inviteCopying}
+                    onConnectOAuth={handleConnectRazorpayOAuth}
+                    onCopyOwnerLink={handleCopyOwnerConnectLink}
+                    onOpenEmbeddedWizard={() => setWizardOpen(true)}
+                  />
+                )}
+
+                <RazorpayPartnerOnboardingWizardModal
+                  isOpen={wizardOpen}
+                  onClose={() => setWizardOpen(false)}
+                  restaurantId={currentRestId}
+                  restaurantName={activeRestaurant?.restaurantName}
+                  initialStatus={partnerOnboardingStatus}
+                  bankDataSource={bankDataSource}
+                  onStatusUpdated={(updated) => setPartnerOnboardingStatus(updated)}
+                />
+
+                {oauthStatus?.isConnected ? (
                   <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#11151B] border border-[#E2E8F0] dark:border-[#26323E] p-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
                     <div>
                       <span className="text-[#64748B] block">Razorpay Account ID</span>
@@ -475,7 +513,26 @@ export default function BankAccountPage() {
                       </strong>
                     </div>
                   </div>
-                )}
+                ) : oauthStatus?.status === 'REVOKED' ||
+                  oauthStatus?.status === 'EXPIRED' ||
+                  oauthStatus?.status === 'REJECTED' ||
+                  oauthStatus?.status === 'SUSPENDED' ? (
+                  <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] dark:border-red-900/40 dark:bg-red-950/20 p-3 text-[11px] font-semibold text-[#DC2626] dark:text-red-300 flex items-start gap-2">
+                    <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>
+                      Your Razorpay status is <strong>{oauthStatus.status}</strong>. Customer online payments (Delivery &amp; Self-Pickup) are paused until resolved or reconnected.
+                    </span>
+                  </div>
+                ) : oauthStatus?.status === 'UNDER_REVIEW' || oauthStatus?.status === 'NEEDS_CLARIFICATION' ? (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 dark:border-amber-800/40 dark:bg-amber-950/20 p-3 text-[11px] font-semibold text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>
+                      {oauthStatus.status === 'NEEDS_CLARIFICATION'
+                        ? 'Razorpay KYC requires clarification. Please log in to your Razorpay Dashboard to complete verification.'
+                        : 'Your Razorpay merchant account is currently under KYC review. Online checkout will unlock automatically once activated.'}
+                    </span>
+                  </div>
+                ) : null}
 
                 {oauthStatus?.isOAuthConfigured === false && !oauthStatus?.isConnected && (
                   <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
@@ -535,7 +592,7 @@ export default function BankAccountPage() {
               <div className="flex items-center gap-2">
                 <Building2 className="h-4 w-4 text-[#E87916]" />
                 <h3 className="text-sm font-bold text-[#172033] dark:text-[#F8FAFC]">
-                  {existingAccount ? 'Update Settlement Bank & UPI' : 'Register New Bank Account'}
+                  {existingAccount ? 'Offline Receipt UPI QR & Bank Info' : 'Register Offline Bank & UPI QR Info'}
                 </h3>
               </div>
               <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] font-medium">

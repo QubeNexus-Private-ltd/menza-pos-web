@@ -879,6 +879,7 @@ export class OrderRemoteDataSource {
       billingMode: data?.billingMode || undefined,
       remarks: data?.remarks || '',
       orderStatus: data?.orderStatus || 'Settled',
+      forceSettle: Boolean(data?.forceSettle),
     };
 
     const response = await apiClient.post(`/Order/${numericId}/Settle`, payload);

@@ -75,6 +75,7 @@ import {
   shouldPromptHandoverOtp,
 } from '@/lib/utils/orderStatusEngine';
 import { extractUserRoles } from '@shared/core/auth/rolePermissions';
+import { resolveOrderTypeLabel, resolveKotTableName } from '@shared/domain/utils/deliveryHelpers';
 import { isSalesPersonUser } from '@/lib/auth/permissions';
 import { SubscriptionRemoteDataSource } from '@shared/data/datasources/SubscriptionRemoteDataSource';
 import { RestaurantDetail } from '@shared/domain/models/Restaurant';
@@ -353,7 +354,7 @@ export default function DashboardPage() {
       setLoading(true);
       const [rev, orders, op, tables, exec] = await Promise.allSettled([
         orderRemoteDataSource.getTodayRevenue(currentRestId),
-        orderRemoteDataSource.getTodayOrders(currentRestId, 'ALL', 1, 20),
+        orderRemoteDataSource.getTodayOrders(currentRestId, 'ALL', 1, 100),
         configRemoteDataSource.getOperatingStatus(currentRestId),
         tableRemoteDataSource.getTables(currentRestId),
         reportRemoteDataSource.getExecutiveDashboard(currentRestId),
@@ -564,9 +565,21 @@ export default function DashboardPage() {
       } else if (activePipelineStage === 'COOKING') {
         if (norm !== OrderStatuses.Preparing) return false;
       } else if (activePipelineStage === 'READY') {
-        if (norm !== OrderStatuses.Ready) return false;
+        if (
+          norm !== OrderStatuses.Ready &&
+          norm !== OrderStatuses.OutForDelivery &&
+          norm !== OrderStatuses.DeliveryFailed
+        ) {
+          return false;
+        }
       } else if (activePipelineStage === 'SERVED') {
-        if (norm !== OrderStatuses.Served && norm !== OrderStatuses.Delivered) return false;
+        if (
+          norm !== OrderStatuses.Served &&
+          norm !== OrderStatuses.Delivered &&
+          norm !== OrderStatuses.PickedUp
+        ) {
+          return false;
+        }
       } else if (activePipelineStage === 'SETTLED') {
         if (!isSettled) return false;
       } else if (activePipelineStage === 'CANCELLED') {
@@ -1072,9 +1085,20 @@ export default function DashboardPage() {
                         order.orderTypeName,
                         order.tableId,
                         order.orderTypeId,
-                        order.isDeliveryOrder
+                        order.isDeliveryOrder,
+                        order.paymentStatus
                       );
-                      const orderTypeLabel = order.orderTypeName || (order.tableName || order.tableId ? 'Dine-In' : 'Takeaway');
+                      const orderTypeLabel = resolveOrderTypeLabel(order);
+                      const tableDisplay = resolveKotTableName(order);
+                      const shortNextLabel = nextProg
+                        ? nextProg.nextStatus === OrderStatuses.OutForDelivery
+                          ? 'Dispatch'
+                          : nextProg.nextStatus === OrderStatuses.Delivered
+                          ? 'Mark Delivered'
+                          : nextProg.nextStatus === OrderStatuses.PickedUp
+                          ? 'Picked Up'
+                          : nextProg.nextStatus
+                        : '';
 
                       return (
                         <div
@@ -1089,7 +1113,7 @@ export default function DashboardPage() {
                               </span>
                               <span className="text-[#64748B] text-[10px] tabular-nums shrink-0">#{order.id}</span>
                               <span className="text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] truncate">
-                                • {order.tableName ? `Table ${order.tableName}` : orderTypeLabel}
+                                • {tableDisplay || orderTypeLabel}
                               </span>
                             </div>
                             <span
@@ -1128,7 +1152,7 @@ export default function DashboardPage() {
                                       className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#1B2127] px-2 text-[11px] font-semibold text-[#172033] dark:text-[#F8FAFC]"
                                     >
                                       <Sparkles className="h-3 w-3 text-[#E87916]" />
-                                      <span>{nextProg.nextStatus}</span>
+                                      <span>{shortNextLabel}</span>
                                     </button>
                                   )}
                                   <button
@@ -1215,9 +1239,20 @@ export default function DashboardPage() {
                           order.orderTypeName,
                           order.tableId,
                           order.orderTypeId,
-                          order.isDeliveryOrder
+                          order.isDeliveryOrder,
+                          order.paymentStatus
                         );
-                        const orderTypeLabel = order.orderTypeName || (order.tableName || order.tableId ? 'Dine-In' : 'Takeaway');
+                        const orderTypeLabel = resolveOrderTypeLabel(order);
+                        const tableDisplay = resolveKotTableName(order);
+                        const shortNextLabel = nextProg
+                          ? nextProg.nextStatus === OrderStatuses.OutForDelivery
+                            ? 'Out for Delivery'
+                            : nextProg.nextStatus === OrderStatuses.Delivered
+                            ? 'Mark Delivered'
+                            : nextProg.nextStatus === OrderStatuses.PickedUp
+                            ? 'Picked Up'
+                            : nextProg.nextStatus
+                          : '';
 
                         return (
                           <tr
@@ -1237,7 +1272,7 @@ export default function DashboardPage() {
                               </div>
                             </td>
                             <td className="py-3 px-3 text-[#172033] dark:text-[#F8FAFC] font-medium">
-                              {order.tableName ? `Table ${order.tableName}` : '—'}
+                              {tableDisplay || '—'}
                             </td>
                             <td className="py-3 px-3">
                               <div className="flex flex-col">
@@ -1284,7 +1319,7 @@ export default function DashboardPage() {
                                         title={nextProg.actionLabel}
                                       >
                                         <Sparkles className="h-3 w-3 text-[#E87916]" />
-                                        <span>{nextProg.nextStatus}</span>
+                                        <span>{shortNextLabel}</span>
                                       </button>
                                     )}
 

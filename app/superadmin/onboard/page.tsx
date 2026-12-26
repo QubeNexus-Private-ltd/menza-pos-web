@@ -25,6 +25,11 @@ import {
   Bike,
   Map as MapIcon,
 } from 'lucide-react';
+import { FssaiLicenseSection } from '@/components/settings/FssaiLicenseSection';
+import {
+  normalizeFssaiNumber,
+  validateMandatoryFssaiForOnboarding,
+} from '@shared/domain/utils/fssaiHelpers';
 import { parseCoordinatesFromInput, isValidCoordinates, formatCoordInput } from '@shared/domain/utils/locationUtils';
 import { MapLocationPickerModal } from '@/components/common/MapLocationPickerModal';
 import { AuthGuard } from '@/components/auth/AuthGuard';
@@ -38,6 +43,7 @@ import { MasterDataRemoteDataSource } from '@shared/data/datasources/MasterDataR
 import { MasterDataRepositoryImpl } from '@shared/data/repositories/MasterDataRepositoryImpl';
 import { RoleRemoteDataSource } from '@shared/data/datasources/RoleRemoteDataSource';
 import { RoleRepositoryImpl } from '@shared/data/repositories/RoleRepositoryImpl';
+import { RestaurantBankRemoteDataSource } from '@shared/data/datasources/RestaurantBankRemoteDataSource';
 import { apiClient } from '@shared/core/network/apiClient';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { isSalesPersonUser } from '@/lib/auth/permissions';
@@ -45,6 +51,7 @@ import { isSalesPersonUser } from '@/lib/auth/permissions';
 const superAdminRepository = new SuperAdminRepositoryImpl(new SuperAdminRemoteDataSource());
 const masterDataRepository = new MasterDataRepositoryImpl(new MasterDataRemoteDataSource());
 const roleRepository = new RoleRepositoryImpl(new RoleRemoteDataSource());
+const bankDataSource = new RestaurantBankRemoteDataSource();
 
 const FULL_STATE_MASTER_LIST: StateMaster[] = [
   { stateCode: 'AP', stateDesc: 'Andhra Pradesh' },
@@ -112,6 +119,11 @@ export default function SuperAdminOnboardPage() {
     state: 'KA',
     contactNumber: '',
     gstNumber: '',
+    fssaiNumber: '',
+    fssaiExpiryDate: '',
+    fssaiDocumentBlobName: '',
+    fssaiDocumentFileName: '',
+    fssaiDocumentContentType: '',
     imageUrl: '',
     logoUrl: '',
     ownerName: '',
@@ -134,6 +146,8 @@ export default function SuperAdminOnboardPage() {
   const [mapPickerOpen, setMapPickerOpen] = useState(false);
   const [deliveryRadiusInput, setDeliveryRadiusInput] = useState('5');
   const [deliveryFeeInput, setDeliveryFeeInput] = useState('30');
+  const [uploadingFssaiDoc, setUploadingFssaiDoc] = useState(false);
+  const [fssaiDocSizeBytes, setFssaiDocSizeBytes] = useState<number>(0);
 
   const [createdRestaurantId, setCreatedRestaurantId] = useState<number | null>(null);
   const [createdUserId, setCreatedUserId] = useState<number | null>(null);
@@ -156,6 +170,22 @@ export default function SuperAdminOnboardPage() {
 
   // Submitting Spinner
   const [submitting, setSubmitting] = useState(false);
+  const [copyingInvite, setCopyingInvite] = useState(false);
+
+  const handleCopyOnboardedConnectLink = async (storeId: number, storeName: string) => {
+    try {
+      setCopyingInvite(true);
+      const returnUrl = `${window.location.origin}/settings/bank`;
+      const res = await bankDataSource.createRazorpayOAuthInviteLink(storeId, returnUrl, 48);
+      if (!res?.inviteUrl) throw new Error('Unable to generate connect link.');
+      await navigator.clipboard.writeText(res.inviteUrl);
+      alert(`Copied 48-hour Razorpay connect link for ${storeName}!\n\nShare it with the owner via WhatsApp/SMS.`);
+    } catch (err: any) {
+      alert(err?.response?.data?.message || err?.message || 'Failed to generate connect link.');
+    } finally {
+      setCopyingInvite(false);
+    }
+  };
 
   // Success Modal
   const [successModalVisible, setSuccessModalVisible] = useState(false);
@@ -310,6 +340,18 @@ export default function SuperAdminOnboardPage() {
       return;
     }
 
+    const cleanFssai = normalizeFssaiNumber(form.fssaiNumber);
+    const fssaiError = validateMandatoryFssaiForOnboarding({
+      fssaiNumber: cleanFssai,
+      fssaiExpiryDate: form.fssaiExpiryDate,
+      fssaiDocumentBlobName: form.fssaiDocumentBlobName,
+      isUploading: uploadingFssaiDoc,
+    });
+    if (fssaiError) {
+      alert(fssaiError);
+      return;
+    }
+
     const parsedLat = latInput.trim() ? Number(latInput.trim()) : undefined;
     const parsedLng = lngInput.trim() ? Number(lngInput.trim()) : undefined;
     if ((latInput.trim() || lngInput.trim()) && !isValidCoordinates(parsedLat, parsedLng)) {
@@ -330,6 +372,7 @@ export default function SuperAdminOnboardPage() {
       const payload: OnboardRestaurantRequest = {
         ...form,
         restaurantName: resName,
+        fssaiNumber: cleanFssai,
         contactNumber: form.contactNumber.trim() || form.ownerMobile.trim() || '9999999999',
         ownerName: form.ownerName.trim() || `${resName} Owner`,
         ownerMobile: form.ownerMobile.trim() || '9999999999',
@@ -473,6 +516,11 @@ export default function SuperAdminOnboardPage() {
       state: states[0]?.stateCode || 'KA',
       contactNumber: '',
       gstNumber: '',
+      fssaiNumber: '',
+      fssaiExpiryDate: '',
+      fssaiDocumentBlobName: '',
+      fssaiDocumentFileName: '',
+      fssaiDocumentContentType: '',
       imageUrl: '',
       logoUrl: '',
       ownerName: '',
@@ -487,6 +535,7 @@ export default function SuperAdminOnboardPage() {
       minDeliveryOrderAmount: 0,
       avgPrepTimeMinutes: 25,
     });
+    setFssaiDocSizeBytes(0);
     setLatInput('');
     setLngInput('');
     setMapLinkInput('');
@@ -658,6 +707,29 @@ export default function SuperAdminOnboardPage() {
                   className="w-full rounded-2xl border border-[#E7E1DA] dark:border-[#2B3540] bg-[#FAF7F2] dark:bg-[#151A20] px-4 py-3 text-xs font-mono font-semibold text-[#1E2930] dark:text-[#F3F4F6] uppercase outline-hidden focus:border-[#DE8626]"
                 />
               </div>
+
+              {/* MANDATORY FSSAI FOOD SAFETY LICENSE & PRIVATE SUPPORTING DOCUMENT */}
+              <FssaiLicenseSection
+                required
+                allowRemove
+                inputId="onboard-fssai-doc-input"
+                value={{
+                  fssaiNumber: form.fssaiNumber || '',
+                  fssaiExpiryDate: form.fssaiExpiryDate || '',
+                  fssaiDocumentBlobName: form.fssaiDocumentBlobName || '',
+                  fssaiDocumentFileName: form.fssaiDocumentFileName,
+                  fssaiDocumentContentType: form.fssaiDocumentContentType,
+                  fssaiDocumentSizeBytes: fssaiDocSizeBytes,
+                }}
+                onChange={(patch) => {
+                  const { fssaiDocumentSizeBytes: nextSize, ...formPatch } = patch;
+                  if (nextSize !== undefined) {
+                    setFssaiDocSizeBytes(nextSize);
+                  }
+                  setForm((prev) => ({ ...prev, ...formPatch }));
+                }}
+                onUploadingChange={setUploadingFssaiDoc}
+              />
 
               {/* BANNER IMAGE UPLOADER */}
               <div>
@@ -1393,6 +1465,36 @@ export default function SuperAdminOnboardPage() {
                 )}
 
                 <div className="space-y-2 pt-2">
+                  {onboardedSummary && (
+                    <button
+                      type="button"
+                      disabled={copyingInvite}
+                      onClick={() =>
+                        handleCopyOnboardedConnectLink(
+                          onboardedSummary.storeId,
+                          onboardedSummary.storeName
+                        )
+                      }
+                      className="w-full flex items-center justify-center gap-2 rounded-2xl border border-[#2563EB]/30 bg-[#EFF6FF] hover:bg-blue-100 py-3 text-xs font-extrabold text-[#1D4ED8] transition-all disabled:opacity-50"
+                    >
+                      {copyingInvite ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Globe className="h-4 w-4" />
+                      )}
+                      <span>COPY OWNER RAZORPAY CONNECT LINK</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => router.push('/settings/bank')}
+                    className="w-full flex items-center justify-center gap-2 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] py-3 text-xs font-extrabold text-white shadow-md shadow-[#2563EB]/20 transition-all"
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>CONNECT RAZORPAY PAYMENTS</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => router.push(isSalesPerson ? '/sales/restaurants' : '/superadmin/directory')}

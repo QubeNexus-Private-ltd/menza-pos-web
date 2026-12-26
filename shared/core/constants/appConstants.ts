@@ -33,7 +33,7 @@ export const APP_CONSTANTS = {
   CASHFREE_ENV:
     process.env.NEXT_PUBLIC_CASHFREE_ENV ||
     process.env.EXPO_PUBLIC_CASHFREE_ENV ||
-    process.env.CASHFRaEE_ENV ||
+    process.env.CASHFREE_ENV ||
     'SANDBOX',
   // Active Payment Gateway Configuration (RAZORPAY or CASHFREE)
   PAYMENT_GATEWAY:

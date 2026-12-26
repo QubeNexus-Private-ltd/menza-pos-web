@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import React, { useState, useEffect } from 'react';
+import QRCode from 'qrcode';
 import {
   X,
   CreditCard,
@@ -46,14 +47,19 @@ export function OrderSettleModal({
   onSettled,
 }: OrderSettleModalProps) {
   const { activeRestaurant } = useAuthStore();
-  const { paperWidth, customFooter, autoPrintReceipt } = usePrinterStore();
+  const { paperWidth, customFooter, autoPrintReceipt, allowBrowserPopupOnAutoPrint } = usePrinterStore();
 
-  const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI' | 'CARD' | 'DUE' | 'SPLIT'>('CASH');
+  const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI' | 'CARD' | 'DUE' | 'SPLIT' | 'RAZORPAY' | 'CASHFREE'>('CASH');
   const [discountInput, setDiscountInput] = useState<string>('');
   const [tenderedInput, setTenderedInput] = useState<string>('');
   const [isSettling, setIsSettling] = useState(false);
   const [settledSuccess, setSettledSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [forceSettle, setForceSettle] = useState(false);
+  const [settledReceiptOverride, setSettledReceiptOverride] = useState<{
+    grandTotal?: number;
+    paymentMode?: string;
+  } | null>(null);
 
   // Split Payment State
   const [splitCash, setSplitCash] = useState<string>('');
@@ -67,10 +73,63 @@ export function OrderSettleModal({
 
   // Show Dynamic UPI QR Code
   const [showUpiQr, setShowUpiQr] = useState(false);
+  const [upiQrDataUrl, setUpiQrDataUrl] = useState<string>('');
+
+  const resolvedUpiId = (
+    (activeRestaurant as any)?.bankerUpiId ||
+    (activeRestaurant as any)?.upiId ||
+    usePosCatalogStore.getState().restaurantConfig?.bankerUpiId ||
+    ''
+  ).trim();
+  const restName = activeRestaurant?.restaurantName || order?.restaurantName || 'Menza';
+  const originalTotalForQr = Number(order?.totalAmount || 0);
+  const discountForQr = Math.max(0, parseFloat(discountInput) || 0);
+  const payableForQr = Math.max(0, Math.round(originalTotalForQr - discountForQr));
+  const upiPayableForQr = paymentMode === 'SPLIT' ? (parseFloat(splitDigital) || 0) : payableForQr;
+
+  useEffect(() => {
+    if (!isOpen || !order || !resolvedUpiId || upiPayableForQr <= 0) {
+      setUpiQrDataUrl('');
+      return;
+    }
+    const intent = `upi://pay?pa=${encodeURIComponent(resolvedUpiId)}&pn=${encodeURIComponent(
+      restName
+    )}&am=${upiPayableForQr.toFixed(2)}&tr=${order.id}&cu=INR`;
+    let cancelled = false;
+    QRCode.toDataURL(intent, { width: 180, margin: 1 })
+      .then((url) => {
+        if (!cancelled) setUpiQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setUpiQrDataUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, order, resolvedUpiId, restName, upiPayableForQr]);
 
   useEffect(() => {
     if (isOpen && order) {
-      setPaymentMode('CASH');
+      const rawMode = String(order.paymentMode || '').trim().toUpperCase();
+      const payStatus = String(order.paymentStatus || '').trim().toUpperCase();
+      const isAlreadyPaid = payStatus === 'PAID' || payStatus === 'SUCCESS' || payStatus === 'CAPTURED';
+
+      if (rawMode === 'RAZORPAY') {
+        setPaymentMode('RAZORPAY');
+      } else if (rawMode === 'CASHFREE' || rawMode === 'CASHFREE_SPLIT') {
+        setPaymentMode('CASHFREE');
+      } else if (rawMode === 'UPI') {
+        setPaymentMode('UPI');
+      } else if (rawMode === 'CARD') {
+        setPaymentMode('CARD');
+      } else if (rawMode === 'SPLIT' || rawMode.startsWith('SPLIT')) {
+        setPaymentMode('SPLIT');
+      } else if (rawMode === 'DUE' && !isAlreadyPaid) {
+        setPaymentMode('DUE');
+      } else {
+        setPaymentMode('CASH');
+      }
+
       setDiscountInput('');
       setTenderedInput('');
       setSettledSuccess(false);
@@ -79,6 +138,8 @@ export function OrderSettleModal({
       setShowB2bFields(false);
       setCompanyName('');
       setCustomerGstin('');
+      setForceSettle(false);
+      setSettledReceiptOverride(null);
 
       const total = Number(order.totalAmount || 0);
       setSplitCash(String(Math.floor(total / 2)));
@@ -100,21 +161,37 @@ export function OrderSettleModal({
   const splitTotal = numSplitCash + numSplitDigital;
   const isSplitBalanced = Math.abs(splitTotal - payableAmount) < 0.01;
 
-  // Dynamic UPI String
-  const upiId = (activeRestaurant as any)?.upiId || 'menza@upi';
-  const restName = activeRestaurant?.restaurantName || order.restaurantName || 'Menza';
+  // Dynamic UPI String (uses store-configured UPI only — never falls back to a hardcoded platform VPA)
+  const upiId = resolvedUpiId;
   const upiPayable = paymentMode === 'SPLIT' ? numSplitDigital : payableAmount;
-  const upiIntentString = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
-    restName
-  )}&am=${upiPayable.toFixed(2)}&tr=${order.id}&cu=INR`;
-  const upiQrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-    upiIntentString
-  )}`;
+
+  const orderPayStatusUpper = String(order.paymentStatus || '').trim().toUpperCase();
+  const isOrderAlreadyPaid =
+    orderPayStatusUpper === 'PAID' ||
+    orderPayStatusUpper === 'SUCCESS' ||
+    orderPayStatusUpper === 'CAPTURED';
+  const isDeliveryOrPickupOrder =
+    Number(order.orderTypeId || 0) === 2 ||
+    Number(order.orderTypeId || 0) === 3 ||
+    Boolean(order.isDeliveryOrder) ||
+    /delivery|pickup|takeaway/i.test(String(order.orderTypeName || ''));
+  const needsHandoverOtp =
+    isDeliveryOrPickupOrder &&
+    !(order as any).isHandoverOtpVerified &&
+    !['DELIVERED', 'PICKEDUP', 'PICKED_UP', 'COMPLETED', 'SETTLED'].includes(
+      String(order.status || '').trim().toUpperCase()
+    );
 
   const handleSettle = async () => {
     try {
       setIsSettling(true);
       setErrorMsg(null);
+
+      if (discountAmount > originalTotal) {
+        setErrorMsg(`Discount (₹${discountAmount}) cannot exceed order total (₹${originalTotal}).`);
+        setIsSettling(false);
+        return;
+      }
 
       if (paymentMode === 'SPLIT' && !isSplitBalanced) {
         setErrorMsg(`Split sum (₹${splitTotal}) does not match payable total (₹${payableAmount})`);
@@ -147,7 +224,7 @@ export function OrderSettleModal({
           ? `SPLIT (Cash ₹${numSplitCash} + ${splitDigitalMode} ₹${numSplitDigital})`
           : paymentMode;
 
-      await orderDataSource.settleOrder(order.id, {
+      const settleRes = await orderDataSource.settleOrder(order.id, {
         orderId: order.id,
         paymentMode: effectivePaymentMode,
         discountAmount,
@@ -155,21 +232,21 @@ export function OrderSettleModal({
         changeAmount: paymentMode === 'CASH' ? changeToReturn : undefined,
         remarks: effectiveRemarks,
         orderStatus: 'Settled',
+        forceSettle: needsHandoverOtp ? forceSettle : false,
       });
 
-      // If Dine-In table session, also free up the table
-      if (order.tableId) {
-        await orderDataSource.settleTable(order.tableId).catch((err) =>
-          console.warn('Table settle session warning:', err)
-        );
-      }
+      const resolvedReceiptOverride = {
+        grandTotal: (settleRes?.totalAmount ?? 0) > 0 ? settleRes.totalAmount : payableAmount,
+        paymentMode: settleRes?.paymentMode || effectivePaymentMode,
+      };
+      setSettledReceiptOverride(resolvedReceiptOverride);
 
       setSettledSuccess(true);
       onSettled(order.id);
 
-      // Auto-print receipt if configured
+      // Auto-print receipt if configured (using authoritative server totals; respects silent-only preference)
       if (autoPrintReceipt) {
-        handlePrintReceipt();
+        handlePrintReceipt(resolvedReceiptOverride, true);
       }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to settle order. Please check connection.');
@@ -178,7 +255,7 @@ export function OrderSettleModal({
     }
   };
 
-  const buildReceiptData = (): ReceiptData => {
+  const buildReceiptData = (override?: { grandTotal?: number; paymentMode?: string }): ReceiptData => {
     const restCfg = usePosCatalogStore.getState().restaurantConfig;
     const baseReceipt = buildOrderReceiptData(order, {
       restaurantConfig: restCfg,
@@ -203,11 +280,13 @@ export function OrderSettleModal({
       ...baseReceipt,
       customerName: companyName.trim() || baseReceipt.customerName,
       discountAmount,
-      grandTotal: payableAmount,
+      grandTotal: override?.grandTotal ?? settledReceiptOverride?.grandTotal ?? payableAmount,
       paymentMode:
-        paymentMode === 'SPLIT'
+        override?.paymentMode ??
+        settledReceiptOverride?.paymentMode ??
+        (paymentMode === 'SPLIT'
           ? `SPLIT (Cash ₹${numSplitCash} + ${splitDigitalMode} ₹${numSplitDigital})`
-          : paymentMode,
+          : paymentMode),
       tenderedAmount: paymentMode === 'CASH' ? numericTendered : undefined,
       changeAmount: paymentMode === 'CASH' ? changeToReturn : undefined,
       date: new Date().toLocaleString('en-IN'),
@@ -220,8 +299,15 @@ export function OrderSettleModal({
 
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
 
-  const handlePrintReceipt = () => {
-    WebPrinterService.printReceipt(buildReceiptData(), paperWidth).catch((err) =>
+  const handlePrintReceipt = (
+    override?: { grandTotal?: number; paymentMode?: string },
+    isAuto = false
+  ) => {
+    WebPrinterService.printReceipt(buildReceiptData(override), paperWidth, {
+      isAuto,
+      allowBrowserFallback: allowBrowserPopupOnAutoPrint,
+      dedupKey: `settle:${order.id}`,
+    }).catch((err) =>
       console.warn('Print receipt error:', err)
     );
   };
@@ -259,6 +345,16 @@ export function OrderSettleModal({
             {errorMsg && (
               <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#DC2626] font-semibold">
                 {errorMsg}
+              </div>
+            )}
+
+            {isOrderAlreadyPaid && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 dark:border-emerald-900 p-3 text-xs text-emerald-800 dark:text-emerald-300 font-semibold flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>
+                  Payment already received via <strong>{order.paymentMode || 'ONLINE'}</strong>.
+                  Keep the same mode unless you are correcting it.
+                </span>
               </div>
             )}
 
@@ -419,18 +515,23 @@ export function OrderSettleModal({
                     Pay exact ₹{upiPayable} via PhonePe, GPay, or Paytm
                   </p>
                   <p className="text-[10px] font-mono text-[#64748B] opacity-80 truncate max-w-[200px]">
-                    UPI ID: {upiId}
+                    {upiId ? `UPI ID: ${upiId}` : 'Configure UPI ID in Settings → Bank & Payments'}
                   </p>
                 </div>
 
-                <div className="bg-white p-2 rounded-xl shadow-sm border border-[#E8E5DF] shrink-0">
-                  <img
-                    src={upiQrImageUrl}
-                    alt="UPI QR Code"
-                    className="h-24 w-24 object-contain"
-                    loading="lazy"
-                  />
-                </div>
+                {upiQrDataUrl ? (
+                  <div className="bg-white p-2 rounded-xl shadow-sm border border-[#E8E5DF] shrink-0">
+                    <img
+                      src={upiQrDataUrl}
+                      alt="UPI QR Code"
+                      className="h-24 w-24 object-contain"
+                    />
+                  </div>
+                ) : (
+                  <div className="h-24 w-24 rounded-xl border border-dashed border-[#E87916]/40 bg-white/70 dark:bg-[#11151B] flex items-center justify-center text-[10px] text-center text-[#64748B] px-2 shrink-0">
+                    {upiId ? 'Generating QR...' : 'No UPI ID set'}
+                  </div>
+                )}
               </div>
             )}
 
@@ -545,6 +646,26 @@ export function OrderSettleModal({
               )}
             </div>
 
+            {/* Optional Staff OTP Bypass for Delivery / Self-Pickup */}
+            {needsHandoverOtp && (
+              <label className="flex items-start gap-2.5 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={forceSettle}
+                  onChange={(e) => setForceSettle(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#087A50]"
+                />
+                <div className="text-xs space-y-0.5">
+                  <span className="font-bold text-amber-900 dark:text-amber-200 block">
+                    Close &amp; Mark Settled now (skip handover OTP)
+                  </span>
+                  <span className="text-[11px] text-amber-800/80 dark:text-amber-300/80 block">
+                    Optional for Owner / Cashier. If unchecked, payment is recorded and the order stays active until handover OTP is verified.
+                  </span>
+                </div>
+              </label>
+            )}
+
             {/* Action Buttons */}
             <div className="pt-2 flex gap-3">
               <button
@@ -587,7 +708,7 @@ export function OrderSettleModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full pt-4">
               <button
-                onClick={handlePrintReceipt}
+                onClick={() => handlePrintReceipt()}
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-[#E87916]/30 bg-[#FFEBD6] dark:bg-[#E87916]/15 py-2.5 text-xs font-bold text-[#E87916] hover:opacity-90 transition-opacity"
               >
                 <Printer className="h-4 w-4" />

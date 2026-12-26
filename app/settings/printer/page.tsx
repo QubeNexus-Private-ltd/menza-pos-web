@@ -45,11 +45,13 @@ export default function PrinterSettingsPage() {
     paperWidth,
     autoPrintReceipt,
     autoPrintKot,
+    allowBrowserPopupOnAutoPrint,
     customFooter,
     printChannel,
     setPaperWidth,
     setAutoPrintReceipt,
     setAutoPrintKot,
+    setAllowBrowserPopupOnAutoPrint,
     setCustomFooter,
     setPrintChannel,
   } = usePrinterStore();
@@ -259,6 +261,17 @@ export default function PrinterSettingsPage() {
     setAutoPrintKot(enabled);
     showToast(
       `Auto-print kitchen ticket (KOT) ${enabled ? 'enabled' : 'disabled'}.`,
+      'success',
+      'Preference Saved'
+    );
+  };
+
+  const handleToggleAllowBrowserPopupOnAutoPrint = (enabled: boolean) => {
+    setAllowBrowserPopupOnAutoPrint(enabled);
+    showToast(
+      enabled
+        ? 'Browser print dialog enabled as fallback for auto-print.'
+        : 'Silent-only auto-print enabled (no surprise browser print popups).',
       'success',
       'Preference Saved'
     );
@@ -768,7 +781,7 @@ export default function PrinterSettingsPage() {
                 </div>
 
                 {/* Auto Print KOT */}
-                <div className="flex items-center justify-between py-2">
+                <div className="flex items-center justify-between py-2 border-b border-[#E8E5DF] dark:border-[#26323E]">
                   <div className="pr-4">
                     <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
                       Auto-Print Kitchen Ticket (KOT)
@@ -781,6 +794,24 @@ export default function PrinterSettingsPage() {
                     type="checkbox"
                     checked={autoPrintKot}
                     onChange={(e) => handleToggleAutoPrintKot(e.target.checked)}
+                    className="h-5 w-5 rounded accent-[#E87916] cursor-pointer"
+                  />
+                </div>
+
+                {/* Browser Popup Fallback Gate */}
+                <div className="flex items-center justify-between py-2">
+                  <div className="pr-4">
+                    <p className="text-xs font-bold text-[#172033] dark:text-[#F8FAFC]">
+                      Allow Browser Print Popup on Auto-Print
+                    </p>
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                      Keep OFF to suppress surprise OS print dialogs when no Bluetooth/USB/RawBT printer is connected. Turn ON only if using Chrome <code>--kiosk-printing</code>.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={allowBrowserPopupOnAutoPrint}
+                    onChange={(e) => handleToggleAllowBrowserPopupOnAutoPrint(e.target.checked)}
                     className="h-5 w-5 rounded accent-[#E87916] cursor-pointer"
                   />
                 </div>

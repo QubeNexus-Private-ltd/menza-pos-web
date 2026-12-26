@@ -55,6 +55,7 @@ import { WhatsAppShareModal } from '@/components/orders/WhatsAppShareModal';
 import { WebOrderHistoryService } from '@/services/orderHistoryService';
 import { ReceiptData } from '@shared/core/printer/EscPosBuilder';
 import {
+  isDeliveryOrder,
   resolveOrderTypeLabel,
   resolveKotTableName,
   buildDeliveryReceiptExtras,
@@ -86,7 +87,7 @@ type ActiveTab = 'LIVE' | 'HISTORY';
 export default function OrdersPage() {
   const router = useRouter();
   const { user, activeRestaurant, restaurants } = useAuthStore();
-  const { paperWidth, customFooter } = usePrinterStore();
+  const { paperWidth, customFooter, autoPrintKot, allowBrowserPopupOnAutoPrint } = usePrinterStore();
 
   const currentRestId = activeRestaurant?.restaurantId || (restaurants.length > 0 ? restaurants[0].restaurantId : 0);
 
@@ -326,7 +327,10 @@ export default function OrdersPage() {
   };
 
   // Quick Print KOT (Kitchen Order Ticket)
-  const handlePrintKot = async (order: OrderMaster) => {
+  const handlePrintKot = async (
+    order: OrderMaster,
+    options?: { isAuto?: boolean; allowBrowserFallback?: boolean }
+  ) => {
     try {
       setPrintingOrderId(order.id);
       const resolvedOrderType = resolveOrderTypeLabel(order);
@@ -358,7 +362,7 @@ export default function OrdersPage() {
         isKot: true,
       };
 
-      await WebPrinterService.printKot(kotData, paperWidth);
+      await WebPrinterService.printKot(kotData, paperWidth, options);
     } catch (err: any) {
       alert(`KOT Printing failed: ${err?.message || 'Check printer connection'}`);
     } finally {
@@ -459,10 +463,15 @@ export default function OrdersPage() {
       setUpdatingStatusId(order.id);
       const success = await orderDataSource.updateOrderStatus(order.id, OrderStatuses.Confirmed);
       if (success) {
-        try {
-          await handlePrintKot(order);
-        } catch (kotErr) {
-          console.warn('Auto KOT print after confirm warning:', kotErr);
+        if (autoPrintKot) {
+          try {
+            await handlePrintKot(order, {
+              isAuto: true,
+              allowBrowserFallback: allowBrowserPopupOnAutoPrint,
+            });
+          } catch (kotErr) {
+            console.warn('Auto KOT print after confirm warning:', kotErr);
+          }
         }
         await loadOrders();
         if (viewingOrder?.id === order.id) {
@@ -491,8 +500,21 @@ export default function OrdersPage() {
       // Status filter
       if (liveStatusFilter !== 'ALL') {
         if (liveStatusFilter === 'SERVED' && norm !== OrderStatuses.Served) return false;
+        if (
+          liveStatusFilter === 'OUTFORDELIVERY' &&
+          norm !== OrderStatuses.OutForDelivery &&
+          norm !== OrderStatuses.DeliveryFailed
+        ) {
+          return false;
+        }
         if (liveStatusFilter === 'DELIVERED' && norm !== OrderStatuses.Delivered) return false;
-        if (liveStatusFilter === 'READY' && norm !== OrderStatuses.Ready) return false;
+        if (
+          liveStatusFilter === 'READY' &&
+          norm !== OrderStatuses.Ready &&
+          !(isDeliveryOrder(order) && norm === OrderStatuses.Served)
+        ) {
+          return false;
+        }
         if (liveStatusFilter === 'PREPARING' && norm !== OrderStatuses.Preparing) return false;
         if (liveStatusFilter === 'COOKING' && norm !== OrderStatuses.Preparing) return false;
         if (
@@ -552,14 +574,23 @@ export default function OrdersPage() {
   }, [historyOrders, historyPaymentFilter, historyStatusFilter, historySearchQuery, isOrderSettled]);
 
   // Metrics
+  const packedDeliveryCount = useMemo(
+    () =>
+      liveOrders.filter((o) => {
+        if (!isDeliveryOrder(o)) return false;
+        const norm = normalizeOrderStatus(o.status);
+        return norm === OrderStatuses.Ready || norm === OrderStatuses.Served;
+      }).length,
+    [liveOrders]
+  );
   const servedAwaitingCount = useMemo(
-    () => liveOrders.filter((o) => o.status?.toUpperCase() === 'SERVED').length,
+    () => liveOrders.filter((o) => !isDeliveryOrder(o) && o.status?.toUpperCase() === 'SERVED').length,
     [liveOrders]
   );
   const servedAwaitingAmount = useMemo(
     () =>
       liveOrders
-        .filter((o) => o.status?.toUpperCase() === 'SERVED')
+        .filter((o) => !isDeliveryOrder(o) && o.status?.toUpperCase() === 'SERVED')
         .reduce((sum, o) => sum + Number(o.totalAmount || 0), 0),
     [liveOrders]
   );
@@ -743,7 +774,8 @@ export default function OrdersPage() {
                   {[
                     { id: 'ALL', label: 'All Active' },
                     { id: 'SERVED', label: 'Served (Needs Bill)', highlight: true },
-                    { id: 'DELIVERED', label: 'Delivered (Takeaway)' },
+                    { id: 'OUTFORDELIVERY', label: 'Out for Delivery' },
+                    { id: 'DELIVERED', label: 'Delivered' },
                     { id: 'READY', label: 'Ready on Pass' },
                     { id: 'PREPARING', label: 'Cooking (Kitchen)' },
                     { id: 'PLACED', label: 'Placed (New)' },
@@ -765,13 +797,31 @@ export default function OrdersPage() {
                 </div>
               </div>
 
+              {/* Notice when Home Delivery orders are packed on KDS & awaiting dispatch */}
+              {packedDeliveryCount > 0 && liveStatusFilter !== 'READY' && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-sky-500/30 bg-sky-500/10 dark:bg-sky-950/30 px-4 py-3 text-xs text-sky-900 dark:text-sky-200">
+                  <div className="flex items-start sm:items-center gap-2 min-w-0">
+                    <Sparkles className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5 sm:mt-0" />
+                    <span>
+                      <strong>{packedDeliveryCount} Home Delivery order{packedDeliveryCount === 1 ? '' : 's'}</strong> {packedDeliveryCount === 1 ? 'is' : 'are'} packed &amp; awaiting <strong>Out for Delivery</strong> dispatch!
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setLiveStatusFilter('READY')}
+                    className="self-start sm:self-auto font-bold underline text-sky-700 dark:text-sky-300 hover:opacity-80 shrink-0"
+                  >
+                    View Ready Orders
+                  </button>
+                </div>
+              )}
+
               {/* Notice when Served orders exist */}
               {servedAwaitingCount > 0 && liveStatusFilter !== 'SERVED' && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-[#F5B77E] bg-[#FFF9F2] dark:bg-amber-950/20 px-4 py-3 text-xs text-[#92400E] dark:text-amber-200">
                   <div className="flex items-start sm:items-center gap-2 min-w-0">
                     <Sparkles className="h-4 w-4 text-[#E87916] shrink-0 mt-0.5 sm:mt-0" />
                     <span>
-                      <strong>{servedAwaitingCount} orders</strong> are marked <strong>SERVED</strong> by Menza Serve waitstaff and are waiting for bill settlement!
+                      <strong>{servedAwaitingCount} order{servedAwaitingCount === 1 ? '' : 's'}</strong> are marked <strong>SERVED</strong> and awaiting dispatch or bill settlement!
                     </span>
                   </div>
                   <button
@@ -847,7 +897,7 @@ export default function OrdersPage() {
                           <div className="flex items-center gap-2.5 text-xs text-[#64748B] dark:text-[#94A3B8] mb-3 flex-wrap">
                             <span className="flex items-center gap-1 font-semibold text-[#172033] dark:text-[#F8FAFC]">
                               <TableIcon className="h-3.5 w-3.5 text-[#E87916]" />
-                              <span>{order.tableName || order.orderTypeName || 'Counter'}</span>
+                              <span>{resolveKotTableName(order) || resolveOrderTypeLabel(order)}</span>
                             </span>
                             <span>•</span>
                             <span>{order.customerName || 'Walk-in Guest'}</span>
@@ -955,7 +1005,11 @@ export default function OrdersPage() {
                                       className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#CBEAD4] bg-[#EBF9EE] hover:bg-[#DCF4E3] text-xs font-bold text-[#087A50] transition-colors"
                                     >
                                       <Receipt className="h-3.5 w-3.5" />
-                                      <span>Settle Bill</span>
+                                      <span>
+                                        {String(order.paymentStatus || '').toUpperCase() === 'PAID'
+                                          ? 'Close / Settle'
+                                          : 'Settle Bill'}
+                                      </span>
                                     </button>
                                   </div>
                                 </div>
@@ -967,7 +1021,8 @@ export default function OrdersPage() {
                               order.orderTypeName,
                               order.tableId,
                               order.orderTypeId,
-                              order.isDeliveryOrder
+                              order.isDeliveryOrder,
+                              order.paymentStatus
                             );
 
                             return (
@@ -985,6 +1040,16 @@ export default function OrdersPage() {
                                   </button>
                                 )}
 
+                                {norm === OrderStatuses.OutForDelivery && (
+                                  <button
+                                    onClick={() => handleUpdateOrderStatus(order, OrderStatuses.DeliveryFailed)}
+                                    disabled={updatingStatusId === order.id}
+                                    className="flex w-full h-8 items-center justify-center gap-1.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[11px] font-bold text-[#DC2626] transition-colors disabled:opacity-50"
+                                  >
+                                    <span>Mark Delivery Failed</span>
+                                  </button>
+                                )}
+
                                 <div className="grid grid-cols-2 gap-2">
                                   <button
                                     onClick={() => handleViewTimeline(order)}
@@ -999,7 +1064,11 @@ export default function OrdersPage() {
                                     className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#087A50] to-[#063D30] hover:brightness-110 text-xs font-bold text-white shadow-xs transition-all"
                                   >
                                     <Receipt className="h-3.5 w-3.5" />
-                                    <span>Settle Bill</span>
+                                    <span>
+                                      {String(order.paymentStatus || '').toUpperCase() === 'PAID'
+                                        ? 'Close / Settle'
+                                        : 'Settle Bill'}
+                                    </span>
                                   </button>
                                 </div>
                               </div>
@@ -1221,13 +1290,52 @@ export default function OrdersPage() {
                                     : 'bg-[#FFEBD6] text-[#E87916]'
                                 }`}
                               >
-                                {isOrderSettled(order) ? 'SETTLED' : order.status}
+                                {isOrderSettled(order)
+                                  ? isDeliveryOrder(order)
+                                    ? 'DELIVERED • SETTLED'
+                                    : 'SETTLED'
+                                  : order.status}
                               </span>
                             </td>
                             <td className="py-3 px-4 text-right">
                               <div className="inline-flex items-center gap-1.5">
+                                {/* Quick Delivery Dispatch / Complete Actions for unfulfilled Home Delivery orders */}
+                                {(() => {
+                                  if (!isDeliveryOrder(order) || order.status === 'CANCELLED' || isOrderSettled(order)) {
+                                    return null;
+                                  }
+                                  const histNorm = normalizeOrderStatus(order.status);
+                                  if (histNorm === OrderStatuses.Ready || histNorm === OrderStatuses.Served || histNorm === OrderStatuses.DeliveryFailed) {
+                                    return (
+                                      <button
+                                        onClick={() => handleUpdateOrderStatus(order, OrderStatuses.OutForDelivery)}
+                                        disabled={updatingStatusId === order.id}
+                                        title="Dispatch order for delivery"
+                                        className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[10px] font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 transition-colors disabled:opacity-50"
+                                      >
+                                        Out for Delivery
+                                      </button>
+                                    );
+                                  }
+                                  if (histNorm === OrderStatuses.OutForDelivery) {
+                                    return (
+                                      <button
+                                        onClick={() => handleUpdateOrderStatus(order, OrderStatuses.Delivered)}
+                                        disabled={updatingStatusId === order.id}
+                                        title="Mark Home Delivery as Delivered"
+                                        className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors disabled:opacity-50"
+                                      >
+                                        Mark Delivered
+                                      </button>
+                                    );
+                                  }
+                                  return null;
+                                })()}
+
                                 {/* Settle Due Bill Button */}
-                                {order.paymentMode === 'DUE' && order.status !== 'CANCELLED' && (
+                                {(order.paymentMode === 'DUE' ||
+                                  String(order.paymentStatus || '').toUpperCase() === 'PENDING') &&
+                                  order.status !== 'CANCELLED' && (
                                   <button
                                     onClick={() => setSettlingOrder(order)}
                                     title="Settle Outstanding DUE Bill"
@@ -1354,7 +1462,7 @@ export default function OrdersPage() {
                 <div className="flex justify-between">
                   <span className="text-[#64748B]">Table / Order Type:</span>
                   <span className="font-bold text-[#172033] dark:text-[#F8FAFC]">
-                    {viewingOrder.tableName || viewingOrder.orderTypeName || 'Counter'}
+                    {resolveKotTableName(viewingOrder) || resolveOrderTypeLabel(viewingOrder)}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -1455,24 +1563,28 @@ export default function OrdersPage() {
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {(() => {
+                      const isDel = isDeliveryOrder(viewingOrder);
                       const typeUpper = String(viewingOrder.orderTypeName || '').toUpperCase();
-                      const isDel =
-                        viewingOrder.isDeliveryOrder === true ||
-                        Number(viewingOrder.orderTypeId) === 3 ||
-                        typeUpper.includes('DELIVER');
                       const isPickup =
                         !isDel &&
                         (Number(viewingOrder.orderTypeId) === 2 ||
                           typeUpper.includes('PICKUP') ||
                           typeUpper.includes('TAKEAWAY'));
                       const steps = isDel
-                        ? ['Confirmed', 'Preparing', 'Ready', 'OutForDelivery', 'Delivered', 'Cancelled']
+                        ? ['Confirmed', 'Preparing', 'Ready', 'OutForDelivery', 'DeliveryFailed', 'Delivered', 'Cancelled']
                         : isPickup
                         ? ['Confirmed', 'Preparing', 'Ready', 'PickedUp', 'Cancelled']
                         : ['Confirmed', 'Preparing', 'Ready', 'Served', 'Cancelled'];
                       return steps.map((st) => {
                         const isCurrent = (viewingOrder.status || '').toLowerCase() === st.toLowerCase();
-                        const label = st === 'OutForDelivery' ? 'Out for Delivery' : st === 'PickedUp' ? 'Picked Up' : st;
+                        const label =
+                          st === 'OutForDelivery'
+                            ? 'Out for Delivery'
+                            : st === 'DeliveryFailed'
+                            ? 'Delivery Failed'
+                            : st === 'PickedUp'
+                            ? 'Picked Up'
+                            : st;
                         return (
                           <button
                             key={`workflow-btn-${st}`}

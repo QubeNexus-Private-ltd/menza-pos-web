@@ -116,4 +116,7 @@ export interface SalesRestaurantListItem {
   totalRecharged: number;
   totalOrdersCount: number;
   commissionGeneratedTotal: number;
+  isRazorpayOAuthConnected?: boolean;
+  razorpayOAuthStatus?: string;
+  razorpayAccountId?: string | null;
 }

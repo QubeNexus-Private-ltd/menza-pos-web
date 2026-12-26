@@ -17,8 +17,10 @@ export interface TableQrResponseDTO {
 export interface RestaurantQrResponseDTO {
   restaurantId: number;
   restaurantName: string;
+  storeSlug?: string | null;
   qrCodeBase64: string;
   qrUrl: string;
+  legacyQrUrl?: string | null;
   generatedAt: string;
 }
 
@@ -81,8 +83,10 @@ export class WebTableQrService {
       return {
         restaurantId: data.restaurantId,
         restaurantName: data.restaurantName,
+        storeSlug: data.storeSlug ?? null,
         qrCodeBase64: data.qrCodeBase64Png || data.qrCodeBase64,
         qrUrl: data.dineInUrl || data.qrUrl,
+        legacyQrUrl: data.legacyDineInUrl ?? null,
         generatedAt: new Date().toISOString(),
       };
     } catch (err: any) {

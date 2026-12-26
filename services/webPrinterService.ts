@@ -12,7 +12,24 @@ export type PrintChannel = 'auto' | 'web_bluetooth' | 'rawbt' | 'web_serial' | '
 export interface PrintOptions {
   paperWidth?: PaperWidth;
   silent?: boolean;
+  /** True when triggered automatically on order place / confirm / settle */
+  isAuto?: boolean;
+  /** Allow opening the browser OS print dialog fallback during auto-print */
+  allowBrowserFallback?: boolean;
+  /** Skip short-window duplicate auto-print suppression */
+  skipDedup?: boolean;
+  /** Custom deduplication key for auto-print jobs */
+  dedupKey?: string;
 }
+
+export interface PrintNoticeEvent {
+  type: 'printing' | 'success' | 'error' | 'skipped_no_direct_printer' | 'duplicate_skipped';
+  message: string;
+  orderId?: string | number;
+  channel?: string;
+}
+
+type PrintNoticeListener = (notice: PrintNoticeEvent) => void;
 
 /**
  * Web Thermal Printing Service for Windows PC and Android Tablet browsers.
@@ -22,6 +39,139 @@ export interface PrintOptions {
  */
 export class WebPrinterService {
   private static logoDataUrlCache = new Map<string, string>();
+  private static printQueue: Promise<unknown> = Promise.resolve();
+  private static recentAutoPrints = new Map<string, number>();
+  private static noticeListeners = new Set<PrintNoticeListener>();
+  private static readonly AUTO_DEDUP_WINDOW_MS = 4000;
+  private static readonly STORAGE_KEY_SERIAL_ENABLED = '@menza_web_serial_enabled';
+
+  /**
+   * Subscribe to non-blocking printer notices (e.g., auto-print skipped when no direct printer is online).
+   */
+  public static onPrintNotice(listener: PrintNoticeListener): () => void {
+    this.noticeListeners.add(listener);
+    return () => {
+      this.noticeListeners.delete(listener);
+    };
+  }
+
+  private static emitNotice(notice: PrintNoticeEvent): void {
+    this.noticeListeners.forEach((listener) => {
+      try {
+        listener(notice);
+      } catch {}
+    });
+  }
+
+  /**
+   * Serializes print jobs so rapid/overlapping events never collide or drop bytes.
+   */
+  private static enqueuePrintJob<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.printQueue.then(job, job);
+    this.printQueue = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  private static shouldSkipDuplicateAutoPrint(key: string, options?: PrintOptions): boolean {
+    if (!options?.isAuto || options?.skipDedup) return false;
+    const now = Date.now();
+    // Prune stale entries
+    for (const [k, ts] of this.recentAutoPrints.entries()) {
+      if (now - ts > this.AUTO_DEDUP_WINDOW_MS) {
+        this.recentAutoPrints.delete(k);
+      }
+    }
+    const prev = this.recentAutoPrints.get(key);
+    if (prev && now - prev < this.AUTO_DEDUP_WINDOW_MS) {
+      return true;
+    }
+    this.recentAutoPrints.set(key, now);
+    return false;
+  }
+
+  private static canUseBrowserSpooler(options?: PrintOptions): boolean {
+    if (!options?.isAuto) return true;
+    return Boolean(options?.allowBrowserFallback);
+  }
+
+  private static isDirectPrinterCandidate(channel: PrintChannel): boolean {
+    const isBleReady = this.isBluetoothConnected() || this.hasSavedBluetoothDevice();
+    if (channel === 'web_bluetooth' || (channel === 'auto' && isBleReady)) return true;
+    if (channel === 'web_serial' || (channel === 'auto' && this.isSerialConnected())) return true;
+    if (
+      channel === 'rawbt' ||
+      (channel === 'auto' && this.isAndroid() && !this.isSerialConnected() && !this.isBluetoothConnected())
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Pre-warms restaurant config & logo Data URL cache on POS startup so printing does not stall.
+   */
+  public static async warmupPrinterAssets(paperWidth: PaperWidth = '58mm'): Promise<void> {
+    try {
+      const catalogConfig = usePosCatalogStore.getState().restaurantConfig;
+      const authState = useAuthStore.getState();
+      const activeRest = (authState.activeRestaurant || authState.restaurants?.[0]) as any;
+      const logoUrl = (
+        catalogConfig?.logoUrl ||
+        activeRest?.logoUrl ||
+        catalogConfig?.imageUrl ||
+        activeRest?.imageUrl ||
+        ''
+      ).trim();
+      if (logoUrl) {
+        await this.resolveLogoDataUrl(logoUrl, paperWidth);
+      }
+    } catch {}
+  }
+
+  /**
+   * Combines multiple receipt/KOT HTML documents into one print job separated by page breaks
+   * so the browser spooler opens at most ONE print dialog instead of 2–4 back-to-back.
+   */
+  private static combineHtmlDocuments(docs: string[], paperWidth: PaperWidth, title: string): string {
+    if (docs.length === 0) return '';
+    if (docs.length === 1) return docs[0];
+
+    const styles: string[] = [];
+    const bodies: string[] = [];
+
+    docs.forEach((doc, idx) => {
+      const styleMatches = doc.match(/<style[^>]*>([\s\S]*?)<\/style>/gi) || [];
+      styleMatches.forEach((s) => {
+        const inner = s.replace(/<\/?style[^>]*>/gi, '');
+        if (inner.trim() && !styles.includes(inner)) {
+          styles.push(inner);
+        }
+      });
+      const bodyMatch = doc.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+      const innerBody = bodyMatch ? bodyMatch[1] : doc;
+      const pageBreakClass = idx < docs.length - 1 ? 'menza-combined-page menza-page-break' : 'menza-combined-page';
+      bodies.push(`<div class="${pageBreakClass}">${innerBody}</div>`);
+    });
+
+    return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${this.escape(title)}</title>
+  <style>
+    @page { size: ${paperWidth} auto; margin: 0mm !important; }
+    ${styles.join('\n')}
+    .menza-page-break { page-break-after: always; break-after: page; }
+  </style>
+</head>
+<body>
+  ${bodies.join('\n')}
+</body>
+</html>`;
+  }
 
   /**
    * Automatically enriches ReceiptData with the active restaurant's logoUrl and store metadata
@@ -463,163 +613,393 @@ export class WebPrinterService {
    * Print a Customer Tax Receipt across Desktop and Mobile browsers.
    * Smart dispatcher routes through Web Bluetooth, Web Serial, Android RawBT, or Browser Spooler.
    */
-  static async printReceipt(data: ReceiptData, paperWidth: PaperWidth = '58mm'): Promise<boolean> {
-    const enrichedData = await this.enrichReceiptData(data);
-    const channel = this.getPrintChannel();
+  static async printReceipt(
+    data: ReceiptData,
+    paperWidth: PaperWidth = '58mm',
+    options?: PrintOptions
+  ): Promise<boolean> {
+    const dedupKey = options?.dedupKey || `receipt:${data.orderId ?? data.orderNumber ?? 'unknown'}:${data.isDuplicate ? 'dup' : 'orig'}`;
+    if (this.shouldSkipDuplicateAutoPrint(dedupKey, options)) {
+      this.emitNotice({
+        type: 'duplicate_skipped',
+        message: `Skipped duplicate auto-print for Order #${data.orderNumber || data.orderId}.`,
+        orderId: data.orderId,
+      });
+      return false;
+    }
 
-    const getEscPosBytes = async (): Promise<number[]> => {
-      if (!enrichedData.logoBitmap && enrichedData.logoUrl) {
+    return this.enqueuePrintJob(async () => {
+      const refLabel = `Bill #${data.orderNumber || data.orderId}`;
+      this.emitNotice({
+        type: 'printing',
+        message: `Printing ${refLabel}...`,
+        orderId: data.orderId,
+      });
+
+      const enrichedData = await this.enrichReceiptData(data);
+      const channel = this.getPrintChannel();
+
+      const getEscPosBytes = async (): Promise<number[]> => {
+        if (!enrichedData.logoBitmap && enrichedData.logoUrl) {
+          try {
+            enrichedData.logoBitmap = await this.rasterizeLogoFromUrl(enrichedData.logoUrl, paperWidth);
+          } catch {}
+        }
+        return EscPosBuilder.buildReceipt(enrichedData, paperWidth);
+      };
+
+      // 1. Direct Web Bluetooth (BLE): check if currently connected OR has a saved printer ready to auto-reconnect
+      const isBleReady = this.isBluetoothConnected() || this.hasSavedBluetoothDevice();
+      if (channel === 'web_bluetooth' || (channel === 'auto' && isBleReady)) {
         try {
-          enrichedData.logoBitmap = await this.rasterizeLogoFromUrl(enrichedData.logoUrl, paperWidth);
-        } catch {}
+          const bytes = await getEscPosBytes();
+          await this.printDirectBluetooth(bytes);
+          this.emitNotice({
+            type: 'success',
+            message: `${refLabel} printed via Bluetooth.`,
+            orderId: data.orderId,
+            channel: 'Bluetooth',
+          });
+          return true;
+        } catch (err: any) {
+          console.warn('Direct Bluetooth print failed, falling back to next driver:', err);
+          if (channel === 'web_bluetooth') {
+            this.emitNotice({
+              type: 'error',
+              message: `${refLabel} failed on Bluetooth: ${err?.message || 'Printer unavailable.'}`,
+              orderId: data.orderId,
+              channel: 'Bluetooth',
+            });
+            throw err;
+          }
+        }
       }
-      return EscPosBuilder.buildReceipt(enrichedData, paperWidth);
-    };
 
-    // 1. Direct Web Bluetooth (BLE): check if currently connected OR has a saved printer ready to auto-reconnect
-    const isBleReady = this.isBluetoothConnected() || this.hasSavedBluetoothDevice();
-    if (channel === 'web_bluetooth' || (channel === 'auto' && isBleReady)) {
-      try {
-        const bytes = await getEscPosBytes();
-        await this.printDirectBluetooth(bytes);
-        return true;
-      } catch (err) {
-        console.warn('Direct Bluetooth print failed, falling back to next driver:', err);
-        if (channel === 'web_bluetooth') throw err;
+      // 2. Direct Web Serial (COM port on Desktop USB)
+      if (channel === 'web_serial' || (channel === 'auto' && this.isSerialConnected())) {
+        try {
+          const bytes = await getEscPosBytes();
+          await this.printDirectSerial(bytes);
+          this.emitNotice({
+            type: 'success',
+            message: `${refLabel} printed via USB Serial.`,
+            orderId: data.orderId,
+            channel: 'USB Serial',
+          });
+          return true;
+        } catch (err: any) {
+          console.warn('Direct serial print failed, falling back to print spooler:', err);
+          if (channel === 'web_serial') {
+            this.emitNotice({
+              type: 'error',
+              message: `${refLabel} failed on USB Serial: ${err?.message || 'COM port unavailable.'}`,
+              orderId: data.orderId,
+              channel: 'USB Serial',
+            });
+            throw err;
+          }
+        }
       }
-    }
 
-    // 2. Direct Web Serial (COM port on Desktop USB)
-    if (channel === 'web_serial' || (channel === 'auto' && this.isSerialConnected())) {
-      try {
-        const bytes = await getEscPosBytes();
-        await this.printDirectSerial(bytes);
-        return true;
-      } catch (err) {
-        console.warn('Direct serial print failed, falling back to print spooler:', err);
-        if (channel === 'web_serial') throw err;
+      // 3. Android Mobile Browser (RawBT protocol for Classic Bluetooth SPP / USB OTG)
+      if (
+        channel === 'rawbt' ||
+        (channel === 'auto' && this.isAndroid() && !this.isSerialConnected() && !this.isBluetoothConnected())
+      ) {
+        try {
+          const bytes = await getEscPosBytes();
+          const res = await this.printDirectRawBt(bytes);
+          if (res.success) {
+            this.emitNotice({
+              type: 'success',
+              message: `${refLabel} sent to RawBT printer.`,
+              orderId: data.orderId,
+              channel: 'RawBT',
+            });
+            return true;
+          }
+        } catch (err: any) {
+          console.warn('RawBT Android print failed, falling back to print spooler:', err);
+          if (channel === 'rawbt') {
+            this.emitNotice({
+              type: 'error',
+              message: `${refLabel} failed on RawBT: ${err?.message || 'RawBT unavailable.'}`,
+              orderId: data.orderId,
+              channel: 'RawBT',
+            });
+            throw err;
+          }
+        }
       }
-    }
 
-    // 3. Android Mobile Browser (RawBT protocol for Classic Bluetooth SPP / USB OTG)
-    if (
-      channel === 'rawbt' ||
-      (channel === 'auto' && this.isAndroid() && !this.isSerialConnected() && !this.isBluetoothConnected())
-    ) {
-      try {
-        const bytes = await getEscPosBytes();
-        const res = await this.printDirectRawBt(bytes);
-        if (res.success) return true;
-      } catch (err) {
-        console.warn('RawBT Android print failed, falling back to print spooler:', err);
-        if (channel === 'rawbt') throw err;
+      // 4. Default: HTML Iframe / DOM print spooler (suppressed on auto-print unless explicitly opted in)
+      if (!this.canUseBrowserSpooler(options)) {
+        this.emitNotice({
+          type: 'skipped_no_direct_printer',
+          message: `${refLabel} ready — connect a thermal printer for silent auto-print, or tap Print manually.`,
+          orderId: enrichedData.orderId,
+        });
+        return false;
       }
-    }
 
-    // 4. Default: HTML Iframe / DOM print spooler
-    const html = await this.generateReceiptHtml(enrichedData, paperWidth);
-    return this.dispatchPrint(html, paperWidth, `Receipt-#${enrichedData.orderNumber || enrichedData.orderId}`);
+      const html = await this.generateReceiptHtml(enrichedData, paperWidth);
+      const ok = await this.dispatchPrint(html, paperWidth, `Receipt-#${enrichedData.orderNumber || enrichedData.orderId}`);
+      this.emitNotice({
+        type: ok ? 'success' : 'error',
+        message: ok
+          ? `${refLabel} sent to print dialog.`
+          : `Failed to open print dialog for ${refLabel}.`,
+        orderId: enrichedData.orderId,
+        channel: 'Browser Spooler',
+      });
+      return ok;
+    });
   }
 
   /**
    * Print a Kitchen Order Ticket (KOT) across Desktop and Mobile browsers.
    */
-  static async printKot(data: ReceiptData, paperWidth: PaperWidth = '58mm'): Promise<boolean> {
-    const channel = this.getPrintChannel();
-
-    const getEscPosBytes = (): number[] => {
-      return EscPosBuilder.buildKot(data, paperWidth);
-    };
-
-    // 1. Direct Web Bluetooth (BLE): check if currently connected OR has a saved printer ready to auto-reconnect
-    const isBleReady = this.isBluetoothConnected() || this.hasSavedBluetoothDevice();
-    if (channel === 'web_bluetooth' || (channel === 'auto' && isBleReady)) {
-      try {
-        const bytes = getEscPosBytes();
-        await this.printDirectBluetooth(bytes);
-        return true;
-      } catch (err) {
-        console.warn('Direct Bluetooth KOT print failed, falling back to next driver:', err);
-        if (channel === 'web_bluetooth') throw err;
-      }
+  static async printKot(
+    data: ReceiptData,
+    paperWidth: PaperWidth = '58mm',
+    options?: PrintOptions
+  ): Promise<boolean> {
+    const dedupKey = options?.dedupKey || `kot:${data.orderId ?? data.orderNumber ?? 'unknown'}:${data.restaurantName || ''}`;
+    if (this.shouldSkipDuplicateAutoPrint(dedupKey, options)) {
+      this.emitNotice({
+        type: 'duplicate_skipped',
+        message: `Skipped duplicate KOT auto-print for Order #${data.orderNumber || data.orderId}.`,
+        orderId: data.orderId,
+      });
+      return false;
     }
 
-    // 2. Direct Web Serial (COM port on Desktop USB)
-    if (channel === 'web_serial' || (channel === 'auto' && this.isSerialConnected())) {
-      try {
-        const bytes = getEscPosBytes();
-        await this.printDirectSerial(bytes);
-        return true;
-      } catch (err) {
-        console.warn('Direct serial KOT print failed, falling back to print spooler:', err);
-        if (channel === 'web_serial') throw err;
-      }
-    }
+    return this.enqueuePrintJob(async () => {
+      const refLabel = `KOT #${data.orderNumber || data.orderId}`;
+      this.emitNotice({
+        type: 'printing',
+        message: `Printing ${refLabel}...`,
+        orderId: data.orderId,
+      });
 
-    // 3. Android Mobile Browser (RawBT protocol for Classic Bluetooth SPP / USB OTG)
-    if (
-      channel === 'rawbt' ||
-      (channel === 'auto' && this.isAndroid() && !this.isSerialConnected() && !this.isBluetoothConnected())
-    ) {
-      try {
-        const bytes = getEscPosBytes();
-        const res = await this.printDirectRawBt(bytes);
-        if (res.success) return true;
-      } catch (err) {
-        console.warn('RawBT Android KOT print failed, falling back to print spooler:', err);
-        if (channel === 'rawbt') throw err;
-      }
-    }
+      const channel = this.getPrintChannel();
 
-    // 4. Default: HTML Iframe / DOM print spooler
-    const html = this.generateKotHtml(data, paperWidth);
-    return this.dispatchPrint(html, paperWidth, `KOT-#${data.orderNumber || data.orderId}`);
+      const getEscPosBytes = (): number[] => {
+        return EscPosBuilder.buildKot(data, paperWidth);
+      };
+
+      // 1. Direct Web Bluetooth (BLE): check if currently connected OR has a saved printer ready to auto-reconnect
+      const isBleReady = this.isBluetoothConnected() || this.hasSavedBluetoothDevice();
+      if (channel === 'web_bluetooth' || (channel === 'auto' && isBleReady)) {
+        try {
+          const bytes = getEscPosBytes();
+          await this.printDirectBluetooth(bytes);
+          this.emitNotice({
+            type: 'success',
+            message: `${refLabel} printed via Bluetooth.`,
+            orderId: data.orderId,
+            channel: 'Bluetooth',
+          });
+          return true;
+        } catch (err: any) {
+          console.warn('Direct Bluetooth KOT print failed, falling back to next driver:', err);
+          if (channel === 'web_bluetooth') {
+            this.emitNotice({
+              type: 'error',
+              message: `${refLabel} failed on Bluetooth: ${err?.message || 'Printer unavailable.'}`,
+              orderId: data.orderId,
+              channel: 'Bluetooth',
+            });
+            throw err;
+          }
+        }
+      }
+
+      // 2. Direct Web Serial (COM port on Desktop USB)
+      if (channel === 'web_serial' || (channel === 'auto' && this.isSerialConnected())) {
+        try {
+          const bytes = getEscPosBytes();
+          await this.printDirectSerial(bytes);
+          this.emitNotice({
+            type: 'success',
+            message: `${refLabel} printed via USB Serial.`,
+            orderId: data.orderId,
+            channel: 'USB Serial',
+          });
+          return true;
+        } catch (err: any) {
+          console.warn('Direct serial KOT print failed, falling back to print spooler:', err);
+          if (channel === 'web_serial') {
+            this.emitNotice({
+              type: 'error',
+              message: `${refLabel} failed on USB Serial: ${err?.message || 'COM port unavailable.'}`,
+              orderId: data.orderId,
+              channel: 'USB Serial',
+            });
+            throw err;
+          }
+        }
+      }
+
+      // 3. Android Mobile Browser (RawBT protocol for Classic Bluetooth SPP / USB OTG)
+      if (
+        channel === 'rawbt' ||
+        (channel === 'auto' && this.isAndroid() && !this.isSerialConnected() && !this.isBluetoothConnected())
+      ) {
+        try {
+          const bytes = getEscPosBytes();
+          const res = await this.printDirectRawBt(bytes);
+          if (res.success) {
+            this.emitNotice({
+              type: 'success',
+              message: `${refLabel} sent to RawBT printer.`,
+              orderId: data.orderId,
+              channel: 'RawBT',
+            });
+            return true;
+          }
+        } catch (err: any) {
+          console.warn('RawBT Android KOT print failed, falling back to print spooler:', err);
+          if (channel === 'rawbt') {
+            this.emitNotice({
+              type: 'error',
+              message: `${refLabel} failed on RawBT: ${err?.message || 'RawBT unavailable.'}`,
+              orderId: data.orderId,
+              channel: 'RawBT',
+            });
+            throw err;
+          }
+        }
+      }
+
+      // 4. Default: HTML Iframe / DOM print spooler (suppressed on auto-print unless explicitly opted in)
+      if (!this.canUseBrowserSpooler(options)) {
+        this.emitNotice({
+          type: 'skipped_no_direct_printer',
+          message: `${refLabel} ready — connect a thermal printer for silent auto-print, or tap Print KOT manually.`,
+          orderId: data.orderId,
+        });
+        return false;
+      }
+
+      const html = this.generateKotHtml(data, paperWidth);
+      const ok = await this.dispatchPrint(html, paperWidth, `KOT-#${data.orderNumber || data.orderId}`);
+      this.emitNotice({
+        type: ok ? 'success' : 'error',
+        message: ok
+          ? `${refLabel} sent to print dialog.`
+          : `Failed to open print dialog for ${refLabel}.`,
+        orderId: data.orderId,
+        channel: 'Browser Spooler',
+      });
+      return ok;
+    });
   }
 
   /**
-   * Prints both the Customer Tax Invoice and Kitchen KOT according to enabled settings
+   * Prints both the Customer Tax Invoice and Kitchen KOT according to enabled settings.
+   * When using the browser spooler, combines both slips into ONE print dialog instead of two.
    */
   static async printBifurcatedOrder(
     data: ReceiptData,
     paperWidth: PaperWidth = '58mm',
     printReceiptEnabled: boolean = true,
-    printKotEnabled: boolean = true
+    printKotEnabled: boolean = true,
+    options?: PrintOptions
   ): Promise<{ receiptPrinted: boolean; kotPrinted: boolean }> {
-    let receiptPrinted = false;
-    let kotPrinted = false;
+    const channel = this.getPrintChannel();
 
-    if (printReceiptEnabled) {
-      try {
-        receiptPrinted = await this.printReceipt(data, paperWidth);
-      } catch (err) {
-        console.warn('Bifurcated receipt print error:', err);
+    // Direct printer path: send Receipt then KOT silently with zero popups
+    if (this.isDirectPrinterCandidate(channel)) {
+      let receiptPrinted = false;
+      let kotPrinted = false;
+
+      if (printReceiptEnabled) {
+        try {
+          receiptPrinted = await this.printReceipt(data, paperWidth, options);
+        } catch (err) {
+          console.warn('Bifurcated receipt print error:', err);
+        }
       }
-    }
 
-    if (printReceiptEnabled && printKotEnabled && receiptPrinted) {
-      await new Promise((resolve) => setTimeout(resolve, 600));
-    }
-
-    if (printKotEnabled) {
-      try {
-        kotPrinted = await this.printKot(data, paperWidth);
-      } catch (err) {
-        console.warn('Bifurcated KOT print error:', err);
+      if (printReceiptEnabled && printKotEnabled && receiptPrinted) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
       }
+
+      if (printKotEnabled) {
+        try {
+          kotPrinted = await this.printKot(data, paperWidth, options);
+        } catch (err) {
+          console.warn('Bifurcated KOT print error:', err);
+        }
+      }
+
+      return { receiptPrinted, kotPrinted };
     }
 
-    return { receiptPrinted, kotPrinted };
+    // Browser spooler path: combine into a single print job so at most 1 dialog opens
+    if (!this.canUseBrowserSpooler(options)) {
+      this.emitNotice({
+        type: 'skipped_no_direct_printer',
+        message: `Order #${data.orderNumber || data.orderId} ready — connect a thermal printer for silent auto-print, or tap Print manually.`,
+        orderId: data.orderId,
+      });
+      return { receiptPrinted: false, kotPrinted: false };
+    }
+
+    const dedupKey = options?.dedupKey || `bifurcated:${data.orderId ?? data.orderNumber ?? 'unknown'}`;
+    if (this.shouldSkipDuplicateAutoPrint(dedupKey, options)) {
+      return { receiptPrinted: false, kotPrinted: false };
+    }
+
+    return this.enqueuePrintJob(async () => {
+      const refLabel = `Order #${data.orderNumber || data.orderId}`;
+      this.emitNotice({
+        type: 'printing',
+        message: `Preparing ${printReceiptEnabled && printKotEnabled ? 'Bill & KOT' : printReceiptEnabled ? 'Bill' : 'KOT'} for ${refLabel}...`,
+        orderId: data.orderId,
+      });
+      const docs: string[] = [];
+      if (printReceiptEnabled) {
+        const enrichedData = await this.enrichReceiptData(data);
+        docs.push(await this.generateReceiptHtml(enrichedData, paperWidth));
+      }
+      if (printKotEnabled) {
+        docs.push(this.generateKotHtml(data, paperWidth));
+      }
+      if (docs.length === 0) return { receiptPrinted: false, kotPrinted: false };
+      const combined = this.combineHtmlDocuments(
+        docs,
+        paperWidth,
+        `Order-#${data.orderNumber || data.orderId}`
+      );
+      const ok = await this.dispatchPrint(combined, paperWidth, `Order-#${data.orderNumber || data.orderId}`);
+      this.emitNotice({
+        type: ok ? 'success' : 'error',
+        message: ok
+          ? `${refLabel} (${printReceiptEnabled && printKotEnabled ? 'Bill & KOT' : printReceiptEnabled ? 'Bill' : 'KOT'}) sent to print dialog.`
+          : `Failed to open print dialog for ${refLabel}.`,
+        orderId: data.orderId,
+        channel: 'Browser Spooler',
+      });
+      return {
+        receiptPrinted: printReceiptEnabled ? ok : false,
+        kotPrinted: printKotEnabled ? ok : false,
+      };
+    });
   }
 
   /**
-   * Prints bifurcated KOT slips partitioned by kitchen station (e.g. GRILL, CURRY, BAR)
+   * Prints bifurcated KOT slips partitioned by kitchen station (e.g. GRILL, CURRY, BAR).
+   * When using the browser spooler, combines all station tickets into ONE print dialog.
    */
   static async printStationKots(
     data: ReceiptData,
-    paperWidth: PaperWidth = '58mm'
+    paperWidth: PaperWidth = '58mm',
+    options?: PrintOptions
   ): Promise<boolean> {
     if (!data.items || data.items.length === 0) {
-      return this.printKot(data, paperWidth);
+      return this.printKot(data, paperWidth, options);
     }
 
     // Group items by station
@@ -632,22 +1012,71 @@ export class WebPrinterService {
     });
 
     if (stationGroups.size <= 1) {
-      return this.printKot(data, paperWidth);
+      return this.printKot(data, paperWidth, options);
     }
 
-    let allPrinted = true;
-    for (const [stationName, stationItems] of stationGroups.entries()) {
-      const stationData: ReceiptData = {
-        ...data,
-        restaurantName: `${data.restaurantName || 'Menza'} - [${stationName.toUpperCase()}]`,
-        items: stationItems,
-      };
-      const ok = await this.printKot(stationData, paperWidth);
-      if (!ok) allPrinted = false;
-      await new Promise((resolve) => setTimeout(resolve, 500));
+    const channel = this.getPrintChannel();
+    if (this.isDirectPrinterCandidate(channel)) {
+      let allPrinted = true;
+      for (const [stationName, stationItems] of stationGroups.entries()) {
+        const stationData: ReceiptData = {
+          ...data,
+          restaurantName: `${data.restaurantName || 'Menza'} - [${stationName.toUpperCase()}]`,
+          items: stationItems,
+        };
+        const ok = await this.printKot(stationData, paperWidth, { ...options, skipDedup: true });
+        if (!ok) allPrinted = false;
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+      return allPrinted;
     }
 
-    return allPrinted;
+    if (!this.canUseBrowserSpooler(options)) {
+      this.emitNotice({
+        type: 'skipped_no_direct_printer',
+        message: `Station KOTs for Order #${data.orderNumber || data.orderId} ready — connect a thermal printer for silent auto-print.`,
+        orderId: data.orderId,
+      });
+      return false;
+    }
+
+    const dedupKey = options?.dedupKey || `stationkots:${data.orderId ?? data.orderNumber ?? 'unknown'}`;
+    if (this.shouldSkipDuplicateAutoPrint(dedupKey, options)) {
+      return false;
+    }
+
+    return this.enqueuePrintJob(async () => {
+      const refLabel = `Station KOTs #${data.orderNumber || data.orderId}`;
+      this.emitNotice({
+        type: 'printing',
+        message: `Printing ${refLabel} (${stationGroups.size} stations)...`,
+        orderId: data.orderId,
+      });
+      const docs: string[] = [];
+      for (const [stationName, stationItems] of stationGroups.entries()) {
+        const stationData: ReceiptData = {
+          ...data,
+          restaurantName: `${data.restaurantName || 'Menza'} - [${stationName.toUpperCase()}]`,
+          items: stationItems,
+        };
+        docs.push(this.generateKotHtml(stationData, paperWidth));
+      }
+      const combined = this.combineHtmlDocuments(
+        docs,
+        paperWidth,
+        `KOTs-#${data.orderNumber || data.orderId}`
+      );
+      const ok = await this.dispatchPrint(combined, paperWidth, `KOTs-#${data.orderNumber || data.orderId}`);
+      this.emitNotice({
+        type: ok ? 'success' : 'error',
+        message: ok
+          ? `${refLabel} sent to print dialog.`
+          : `Failed to open print dialog for ${refLabel}.`,
+        orderId: data.orderId,
+        channel: 'Browser Spooler',
+      });
+      return ok;
+    });
   }
 
   /**
@@ -884,6 +1313,28 @@ export class WebPrinterService {
   }
 
   /**
+   * Silently reconnects to a previously authorized USB/COM serial thermal printer across reloads.
+   */
+  static async autoReconnectSerial(): Promise<boolean> {
+    if (!this.isWebSerialSupported() || this.isSerialConnected()) return this.isSerialConnected();
+    try {
+      const enabled = typeof window !== 'undefined' && window.localStorage.getItem(this.STORAGE_KEY_SERIAL_ENABLED) === 'true';
+      if (!enabled) return false;
+      const ports: any[] = await (navigator as any).serial.getPorts();
+      if (!ports || ports.length === 0) return false;
+      const port = ports[0];
+      if (!port.readable && !port.writable) {
+        await port.open({ baudRate: 9600 });
+      }
+      this.serialPort = port;
+      this.serialWriter = port.writable.getWriter();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Connects to a physical thermal printer (such as MPT-II) via Web Serial (COM port)
    */
   static async requestSerialPort(): Promise<{ success: boolean; message: string }> {
@@ -899,6 +1350,9 @@ export class WebPrinterService {
       await port.open({ baudRate: 9600 });
       this.serialPort = port;
       this.serialWriter = port.writable.getWriter();
+      try {
+        window.localStorage.setItem(this.STORAGE_KEY_SERIAL_ENABLED, 'true');
+      } catch {}
       return {
         success: true,
         message: 'Connected directly to thermal printer COM port via Web Serial!',
@@ -915,6 +1369,9 @@ export class WebPrinterService {
    * Disconnects active Web Serial session
    */
   static async disconnectSerialPort(): Promise<void> {
+    try {
+      window.localStorage.removeItem(this.STORAGE_KEY_SERIAL_ENABLED);
+    } catch {}
     try {
       if (this.serialWriter) {
         await this.serialWriter.releaseLock();
@@ -1005,22 +1462,35 @@ export class WebPrinterService {
 
             Promise.all(imgPromises).then(() => {
               setTimeout(() => {
+                const removeFrame = () => {
+                  try {
+                    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+                  } catch {}
+                };
                 try {
-                  iframe.contentWindow?.focus();
-                  iframe.contentWindow?.print();
+                  const frameWin = iframe.contentWindow;
+                  if (frameWin) {
+                    const safetyTimer = setTimeout(removeFrame, 60000);
+                    frameWin.addEventListener(
+                      'afterprint',
+                      () => {
+                        clearTimeout(safetyTimer);
+                        setTimeout(removeFrame, 250);
+                      },
+                      { once: true }
+                    );
+                    frameWin.focus();
+                    frameWin.print();
+                  }
                   resolve(true);
-                  setTimeout(() => {
-                    try {
-                      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-                    } catch {}
-                  }, 3000);
                 } catch {
-                  this.fallbackDomPrint(html).then(resolve);
+                  removeFrame();
+                  this.fallbackDomPrint(html, title).then(resolve);
                 }
               }, 120);
             });
           } catch {
-            this.fallbackDomPrint(html).then(resolve);
+            this.fallbackDomPrint(html, title).then(resolve);
           }
         };
 
@@ -1031,57 +1501,51 @@ export class WebPrinterService {
           setTimeout(triggerFramePrint, 450);
         }
       } catch {
-        this.fallbackDomPrint(html).then(resolve);
+        this.fallbackDomPrint(html, title).then(resolve);
       }
     });
   }
 
   /**
-   * Fallback for tablets or browsers where iframe printing is restricted.
-   * Injects the print receipt directly into DOM with print styles, calls window.print(),
-   * and cleans up immediately after.
+   * Isolated popup fallback used only if iframe printing fails.
+   * Avoids injecting raw <!DOCTYPE html> / @page styles into the main app DOM.
    */
-  private static fallbackDomPrint(html: string): Promise<boolean> {
+  private static fallbackDomPrint(html: string, title: string = 'Receipt'): Promise<boolean> {
     return new Promise((resolve) => {
       try {
-        const containerId = '__menza_dom_print_container__';
-        const existing = document.getElementById(containerId);
-        if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
-
-        const container = document.createElement('div');
-        container.id = containerId;
-        container.innerHTML = html;
-        document.body.appendChild(container);
-
-        const cleanup = () => {
+        const w = window.open('', '_blank', 'width=420,height=640');
+        if (!w) {
+          resolve(false);
+          return;
+        }
+        w.document.open();
+        w.document.write(html);
+        w.document.close();
+        w.document.title = title;
+        const safetyClose = setTimeout(() => {
           try {
-            if (container.parentNode) container.parentNode.removeChild(container);
+            w.close();
           } catch {}
-          window.removeEventListener('afterprint', cleanup);
-          resolve(true);
-        };
-
-        const images = container.querySelectorAll('img');
-        const imgPromises = Array.from(images).map((img) => {
-          if (img.complete && img.naturalWidth > 0) return Promise.resolve();
-          return new Promise((r) => {
-            const timer = setTimeout(() => r(null), 2000);
-            img.onload = () => {
-              clearTimeout(timer);
-              r(null);
-            };
-            img.onerror = () => {
-              clearTimeout(timer);
-              r(null);
-            };
-          });
-        });
-
-        Promise.all(imgPromises).then(() => {
-          window.addEventListener('afterprint', cleanup);
-          window.print();
-          setTimeout(cleanup, 3500);
-        });
+        }, 60000);
+        w.addEventListener(
+          'afterprint',
+          () => {
+            clearTimeout(safetyClose);
+            try {
+              w.close();
+            } catch {}
+          },
+          { once: true }
+        );
+        setTimeout(() => {
+          try {
+            w.focus();
+            w.print();
+            resolve(true);
+          } catch {
+            resolve(false);
+          }
+        }, 250);
       } catch {
         resolve(false);
       }

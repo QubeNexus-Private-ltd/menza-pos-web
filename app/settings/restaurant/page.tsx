@@ -29,6 +29,7 @@ import {
   Coffee,
   UtensilsCrossed,
 } from 'lucide-react';
+import { FssaiLicenseSection } from '@/components/settings/FssaiLicenseSection';
 import { parseCoordinatesFromInput, isValidCoordinates, formatCoordInput } from '@shared/domain/utils/locationUtils';
 import { MapLocationPickerModal } from '@/components/common/MapLocationPickerModal';
 import { AuthGuard } from '@/components/auth/AuthGuard';
@@ -128,6 +129,9 @@ export default function RestaurantConfigPage() {
   const [gstNumber, setGstNumber] = useState('');
   const [fssaiNumber, setFssaiNumber] = useState('');
   const [fssaiExpiryDate, setFssaiExpiryDate] = useState('');
+  const [fssaiDocumentBlobName, setFssaiDocumentBlobName] = useState<string | null>(null);
+  const [fssaiDocumentFileName, setFssaiDocumentFileName] = useState<string | null>(null);
+  const [fssaiDocumentContentType, setFssaiDocumentContentType] = useState<string | null>(null);
   const [storeSlug, setStoreSlug] = useState('');
   const [cgstRate, setCgstRate] = useState('2.5');
   const [sgstRate, setSgstRate] = useState('2.5');
@@ -298,6 +302,9 @@ export default function RestaurantConfigPage() {
         setGstNumber(c.gstNumber || '');
         setFssaiNumber(c.fssaiNumber || '');
         setFssaiExpiryDate(c.fssaiExpiryDate ? String(c.fssaiExpiryDate).slice(0, 10) : '');
+        setFssaiDocumentBlobName(c.fssaiDocumentBlobName || null);
+        setFssaiDocumentFileName(c.fssaiDocumentFileName || null);
+        setFssaiDocumentContentType(c.fssaiDocumentContentType || null);
         setStoreSlug(c.storeSlug || '');
         setCgstRate(String(c.cgstPercentage ?? 2.5));
         setSgstRate(String(c.sgstPercentage ?? 2.5));
@@ -531,6 +538,9 @@ export default function RestaurantConfigPage() {
           gstNumber: gstNumber.trim(),
           fssaiNumber: fssaiNumber.trim(),
           fssaiExpiryDate: fssaiExpiryDate || null,
+          ...(fssaiDocumentBlobName ? { fssaiDocumentBlobName } : {}),
+          ...(fssaiDocumentFileName ? { fssaiDocumentFileName } : {}),
+          ...(fssaiDocumentContentType ? { fssaiDocumentContentType } : {}),
           storeSlug: storeSlug.trim().toLowerCase(),
           cgstPercentage: parseFloat(cgstRate) || 0,
           sgstPercentage: parseFloat(sgstRate) || 0,
@@ -1551,34 +1561,25 @@ export default function RestaurantConfigPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#E8E5DF] dark:border-[#26323E]">
-                <div>
-                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
-                    FSSAI License / Reg No. (14 Digits)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={14}
-                    value={fssaiNumber}
-                    onChange={(e) => setFssaiNumber(e.target.value.replace(/\D/g, '').slice(0, 14))}
-                    placeholder="e.g. 11423850000123"
-                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
-                  />
-                  <p className="text-[11px] text-[#64748B] mt-1">
-                    Displayed on digital storefronts &amp; printed bills per FSSAI mandate.
-                  </p>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#64748B] uppercase mb-1">
-                    FSSAI License Expiry Date
-                  </label>
-                  <input
-                    type="date"
-                    value={fssaiExpiryDate}
-                    onChange={(e) => setFssaiExpiryDate(e.target.value)}
-                    className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
-                  />
-                </div>
+              <div className="pt-2 border-t border-[#E8E5DF] dark:border-[#26323E]">
+                <FssaiLicenseSection
+                  inputId="settings-fssai-doc-input"
+                  restaurantId={currentRestId}
+                  value={{
+                    fssaiNumber,
+                    fssaiExpiryDate,
+                    fssaiDocumentBlobName: fssaiDocumentBlobName || '',
+                    fssaiDocumentFileName: fssaiDocumentFileName || undefined,
+                    fssaiDocumentContentType: fssaiDocumentContentType || undefined,
+                  }}
+                  onChange={(patch) => {
+                    if (patch.fssaiNumber !== undefined) setFssaiNumber(patch.fssaiNumber);
+                    if (patch.fssaiExpiryDate !== undefined) setFssaiExpiryDate(patch.fssaiExpiryDate);
+                    if (patch.fssaiDocumentBlobName !== undefined) setFssaiDocumentBlobName(patch.fssaiDocumentBlobName || null);
+                    if (patch.fssaiDocumentFileName !== undefined) setFssaiDocumentFileName(patch.fssaiDocumentFileName || null);
+                    if (patch.fssaiDocumentContentType !== undefined) setFssaiDocumentContentType(patch.fssaiDocumentContentType || null);
+                  }}
+                />
               </div>
             </div>
             </div>

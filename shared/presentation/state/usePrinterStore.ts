@@ -11,6 +11,7 @@ const STORAGE_KEYS = {
   PAPER_WIDTH: '@menza_printer_paper_width',
   AUTO_PRINT_RECEIPT: '@menza_printer_auto_print_receipt',
   AUTO_PRINT_KOT: '@menza_printer_auto_print_kot',
+  ALLOW_BROWSER_POPUP_ON_AUTO_PRINT: '@menza_printer_allow_browser_popup_auto',
   CUSTOM_FOOTER: '@menza_printer_custom_footer',
   PRINT_CHANNEL: '@menza_printer_print_channel',
 };
@@ -27,6 +28,7 @@ interface PrinterState {
   paperWidth: PaperWidth;
   autoPrintReceipt: boolean;
   autoPrintKot: boolean;
+  allowBrowserPopupOnAutoPrint: boolean;
   customFooter: string;
   printChannel: PrintChannel;
   isInitialized: boolean;
@@ -43,6 +45,7 @@ interface PrinterState {
   setPaperWidth: (width: PaperWidth) => Promise<void>;
   setAutoPrintReceipt: (enabled: boolean) => Promise<void>;
   setAutoPrintKot: (enabled: boolean) => Promise<void>;
+  setAllowBrowserPopupOnAutoPrint: (enabled: boolean) => Promise<void>;
   setCustomFooter: (footer: string) => Promise<void>;
   setPrintChannel: (channel: PrintChannel) => Promise<void>;
   ensureConnection: () => Promise<boolean>;
@@ -74,8 +77,9 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
   isConnecting: false,
   isPrinting: false,
   paperWidth: '58mm',
-  autoPrintReceipt: true,
-  autoPrintKot: true,
+  autoPrintReceipt: false,
+  autoPrintKot: false,
+  allowBrowserPopupOnAutoPrint: false,
   customFooter: 'Thank you! Please visit again.',
   printChannel: 'auto',
   isInitialized: false,
@@ -84,19 +88,21 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
   init: async () => {
     try {
       // 1. Load preferences from AsyncStorage
-      const [savedDeviceRaw, paperWidthRaw, autoPrintRaw, autoKotRaw, footerRaw, channelRaw] = await Promise.all([
+      const [savedDeviceRaw, paperWidthRaw, autoPrintRaw, autoKotRaw, allowPopupRaw, footerRaw, channelRaw] = await Promise.all([
         AsyncStorage.getItem(STORAGE_KEYS.SAVED_DEVICE),
         AsyncStorage.getItem(STORAGE_KEYS.PAPER_WIDTH),
         AsyncStorage.getItem(STORAGE_KEYS.AUTO_PRINT_RECEIPT),
         AsyncStorage.getItem(STORAGE_KEYS.AUTO_PRINT_KOT),
+        AsyncStorage.getItem(STORAGE_KEYS.ALLOW_BROWSER_POPUP_ON_AUTO_PRINT),
         AsyncStorage.getItem(STORAGE_KEYS.CUSTOM_FOOTER),
         AsyncStorage.getItem(STORAGE_KEYS.PRINT_CHANNEL),
       ]);
 
       const savedDevice = savedDeviceRaw ? JSON.parse(savedDeviceRaw) : null;
       const paperWidth = (paperWidthRaw as PaperWidth) || '58mm';
-      const autoPrintReceipt = autoPrintRaw !== null ? autoPrintRaw === 'true' : true;
-      const autoPrintKot = autoKotRaw !== null ? autoKotRaw === 'true' : true;
+      const autoPrintReceipt = autoPrintRaw !== null ? autoPrintRaw === 'true' : false;
+      const autoPrintKot = autoKotRaw !== null ? autoKotRaw === 'true' : false;
+      const allowBrowserPopupOnAutoPrint = allowPopupRaw !== null ? allowPopupRaw === 'true' : false;
       const customFooter = footerRaw || 'Thank you! Please visit again.';
       const printChannel = (channelRaw as PrintChannel) || 'auto';
 
@@ -105,6 +111,7 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
         paperWidth,
         autoPrintReceipt,
         autoPrintKot,
+        allowBrowserPopupOnAutoPrint,
         customFooter,
         printChannel,
         isInitialized: true,
@@ -289,6 +296,11 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
   setAutoPrintKot: async (enabled: boolean) => {
     set({ autoPrintKot: enabled });
     await AsyncStorage.setItem(STORAGE_KEYS.AUTO_PRINT_KOT, String(enabled));
+  },
+
+  setAllowBrowserPopupOnAutoPrint: async (enabled: boolean) => {
+    set({ allowBrowserPopupOnAutoPrint: enabled });
+    await AsyncStorage.setItem(STORAGE_KEYS.ALLOW_BROWSER_POPUP_ON_AUTO_PRINT, String(enabled));
   },
 
   setPrintChannel: async (channel: PrintChannel) => {

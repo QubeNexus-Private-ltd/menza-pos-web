@@ -545,20 +545,11 @@ export default function RestaurantConfigPage() {
           cgstPercentage: parseFloat(cgstRate) || 0,
           sgstPercentage: parseFloat(sgstRate) || 0,
           dineInPaymentMode,
-          orderingMode,
+          orderingMode: isOpen ? orderingMode : 'MANUAL',
           openingTime: openingTime.trim(),
           closingTime: closingTime.trim(),
           lastOrderBufferMinutes: parsedBuffer,
         }),
-        configDataSource.toggleOrdering(currentRestId, {
-          isAccepting: isOpen,
-        }),
-        configDataSource.updateOperatingHours(currentRestId, {
-          orderingMode,
-          openingTime: openingTime.trim(),
-          closingTime: closingTime.trim(),
-          lastOrderBufferMinutes: parsedBuffer,
-        }).catch(() => null),
         tableDataSource.updateReservationConfig(currentRestId, {
           isAdvanceBookingEnabled,
           averageDiningDurationMinutes: parseInt(slotDurationMinutes, 10) || 75,
@@ -572,6 +563,19 @@ export default function RestaurantConfigPage() {
         showToast('Failed to update restaurant configuration. Please verify the details.', 'danger', 'Save Failed');
         return;
       }
+
+      // Apply operating hours before toggleOrdering so an explicit manual close isn't overwritten by SCHEDULE mode
+      await configDataSource.updateOperatingHours(currentRestId, {
+        orderingMode: isOpen ? orderingMode : 'MANUAL',
+        openingTime: openingTime.trim(),
+        closingTime: closingTime.trim(),
+        lastOrderBufferMinutes: parsedBuffer,
+      }).catch(() => null);
+
+      await configDataSource.toggleOrdering(currentRestId, {
+        isAccepting: isOpen,
+        ...(!isOpen ? { mode: 'MANUAL' as const } : {}),
+      });
 
       let deliverySaved = false;
       if (deliveryDirty) {

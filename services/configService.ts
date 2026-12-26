@@ -35,12 +35,14 @@ export class ConfigService {
 
   static async toggleOrdering(
     restaurantId: number,
-    payload: { isOpen?: boolean; isAccepting?: boolean; temporaryClosureReason?: string; reason?: string }
+    payload: { isOpen?: boolean; isAccepting?: boolean; temporaryClosureReason?: string; reason?: string; mode?: 'MANUAL' | 'SCHEDULE' }
   ): Promise<StoreOperatingStatus | null> {
     try {
+      const isAccepting = payload.isAccepting ?? payload.isOpen;
       const res: SharedStoreOperatingStatus | null = await configDataSource.toggleOrdering(restaurantId, {
-        isAccepting: payload.isAccepting ?? payload.isOpen,
+        isAccepting,
         reason: payload.reason ?? payload.temporaryClosureReason,
+        mode: payload.mode ?? (typeof isAccepting === 'boolean' ? 'MANUAL' : undefined),
       });
       return res as unknown as StoreOperatingStatus | null;
     } catch (err) {

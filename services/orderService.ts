@@ -16,6 +16,55 @@ export interface PaginatedOrdersResponse {
   totalPages: number;
 }
 
+export interface CreateOrderRefundRequest {
+  orderId?: number;
+  gatewayOrderId?: string;
+  refundAmount: number;
+  refundMode?: 'ONLINE' | 'CASH' | 'CARD' | 'WALLET';
+  refundSpeed?: 'STANDARD' | 'INSTANT';
+  reason?: string;
+}
+
+export interface OrderRefundDTO {
+  id: number;
+  orderId: string;
+  foodOrderId?: number | null;
+  restaurantId: number;
+  refundId: string;
+  cfRefundId?: string | null;
+  refundAmount: number;
+  refundCurrency: string;
+  refundMode: string;
+  refundType: string;
+  refundStatus: string;
+  refundSpeed: string;
+  reason?: string | null;
+  commissionReversed?: number | null;
+  createdDateUtc: string;
+  processedDateUtc?: string | null;
+}
+
+export interface OrderRefundResultDTO {
+  success: boolean;
+  message: string;
+  refundId?: string | null;
+  cfRefundId?: string | null;
+  refundStatus?: string | null;
+  refundAmount?: number;
+  commissionReversed?: number;
+  remainingOrderBalance?: number;
+}
+
+export interface RestaurantRefundStatementDTO {
+  restaurantId: number;
+  count: number;
+  totalRefunded: number;
+  totalPending: number;
+  totalFailed: number;
+  totalCommissionReversed: number;
+  items: OrderRefundDTO[];
+}
+
 export class OrderService {
   static async placeOrder(payload: any): Promise<{ orderId: number; success: boolean; message: string }> {
     const res = await apiClient.post('/Order/PlaceOrder', payload);
@@ -135,5 +184,51 @@ export class OrderService {
     } catch {
       return [];
     }
+  }
+
+  static async refundOrder(
+    orderId: number,
+    payload: CreateOrderRefundRequest
+  ): Promise<OrderRefundResultDTO> {
+    const res = await apiClient.post<OrderRefundResultDTO>(
+      `/payment/orders/${orderId}/refund`,
+      { ...payload, orderId }
+    );
+    return res.data;
+  }
+
+  static async getOrderRefunds(orderId: number): Promise<OrderRefundDTO[]> {
+    try {
+      const res = await apiClient.get<OrderRefundDTO[]>(`/payment/orders/${orderId}/refunds`);
+      return Array.isArray(res.data) ? res.data : [];
+    } catch {
+      return [];
+    }
+  }
+
+  static async getRestaurantRefunds(
+    restaurantId: number,
+    filters?: {
+      fromDate?: string;
+      toDate?: string;
+      status?: string;
+      refundMode?: string;
+    }
+  ): Promise<RestaurantRefundStatementDTO> {
+    const res = await apiClient.get<RestaurantRefundStatementDTO>(
+      `/payment/restaurants/${restaurantId}/refunds`,
+      { params: filters }
+    );
+    return (
+      res.data || {
+        restaurantId,
+        count: 0,
+        totalRefunded: 0,
+        totalPending: 0,
+        totalFailed: 0,
+        totalCommissionReversed: 0,
+        items: [],
+      }
+    );
   }
 }

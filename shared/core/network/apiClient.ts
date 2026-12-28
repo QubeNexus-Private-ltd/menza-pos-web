@@ -14,7 +14,6 @@ class ApiRateLimiter {
   private windowMs: number = 1500;           // Per 1.5-second sliding window
   private minIntervalMs: number = 40;         // Minimum 40ms pacing between concurrent requests to prevent burst 429s in Release mode
   private requestTimestamps: number[] = [];
-  private inFlightGetRequests: Map<string, Promise<any>> = new Map();
   private endpointLastCalled: Map<string, number> = new Map();
   private queueMutex: Promise<void> = Promise.resolve();
 
@@ -111,6 +110,7 @@ interface CacheEntry {
 }
 
 class ApiCacheManager {
+  private static readonly MAX_CACHE_ENTRIES = 120;
   private cache = new Map<string, CacheEntry>();
   private inFlight = new Map<string, Promise<any>>();
 
@@ -137,6 +137,22 @@ class ApiCacheManager {
     return match ? match.ttlMs : 0;
   }
 
+  private pruneIfNeeded(now: number): void {
+    if (this.cache.size < ApiCacheManager.MAX_CACHE_ENTRIES) return;
+    // Pass 1: evict expired entries
+    for (const [k, entry] of this.cache) {
+      if (now - entry.timestamp > entry.ttlMs) {
+        this.cache.delete(k);
+      }
+    }
+    // Pass 2: if still at/over limit, evict oldest entries (Map preserves insertion order)
+    while (this.cache.size >= ApiCacheManager.MAX_CACHE_ENTRIES) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.cache.delete(oldestKey);
+    }
+  }
+
   get(key: string): CacheEntry | null {
     const entry = this.cache.get(key);
     if (!entry) return null;
@@ -150,12 +166,19 @@ class ApiCacheManager {
   set(key: string, url: string, response: any): void {
     const ttlMs = this.getTtl(url);
     if (ttlMs <= 0) return;
+    const now = Date.now();
+    // Delete first so re-inserted key moves to the newest position
+    if (this.cache.has(key)) {
+      this.cache.delete(key);
+    } else {
+      this.pruneIfNeeded(now);
+    }
     this.cache.set(key, {
       data: response.data,
       status: response.status,
       statusText: response.statusText,
       headers: response.headers,
-      timestamp: Date.now(),
+      timestamp: now,
       ttlMs,
     });
   }

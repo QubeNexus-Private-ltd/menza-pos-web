@@ -25,27 +25,17 @@ import {
   Store,
   Building2,
   MapPin,
-  Filter,
-  Check,
-  ChevronRight,
   ShieldCheck,
-  Phone,
-  User,
-  Sliders,
-  Calendar,
-  Globe,
   Sparkles,
   Info,
   Crown,
   CheckCircle2,
-  UserCheck,
   Edit3,
   LocateFixed,
   Bike,
   Save,
 } from 'lucide-react-native';
 import * as Location from 'expo-location';
-import { Colors } from '../../../core/theme/colors';
 import { Typography } from '../../../core/theme/typography';
 import { Spacing } from '../../../core/theme/spacing';
 import { getSanitizedErrorMessage } from '../../../core/utils/errorSanitizer';

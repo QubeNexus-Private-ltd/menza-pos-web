@@ -7,13 +7,19 @@ const __dirname = path.dirname(__filename);
 
 const possibleSrcDirs = [
   path.resolve(__dirname, '../../Menza/src'),
-  path.resolve('F:/Menza/src'),
+  path.resolve('D:/Menza/src'),
   path.resolve(__dirname, '../../src'),
 ];
 const monorepoSrcDir = possibleSrcDirs.find((d) => fs.existsSync(d)) || possibleSrcDirs[0];
 const localSharedDir = path.resolve(__dirname, '../shared');
 
-function copyFolderSync(src, dest) {
+// Platform-specific files that must NOT overwrite web/shared state
+const EXCLUDED_SHARED_FILES = new Set([
+  'presentation/state/usePrinterStore.ts',
+  'core/printer/hindiReceiptPrinter.ts',
+]);
+
+function copyFolderSync(src, dest, baseSrc = src) {
   if (!fs.existsSync(dest)) {
     fs.mkdirSync(dest, { recursive: true });
   }
@@ -23,9 +29,14 @@ function copyFolderSync(src, dest) {
   for (const entry of entries) {
     const srcPath = path.join(src, entry.name);
     const destPath = path.join(dest, entry.name);
+    const relPosix = path.relative(baseSrc, srcPath).replace(/\\/g, '/');
+
+    if (EXCLUDED_SHARED_FILES.has(relPosix)) {
+      continue;
+    }
 
     if (entry.isDirectory()) {
-      copyFolderSync(srcPath, destPath);
+      copyFolderSync(srcPath, destPath, baseSrc);
     } else {
       // Only copy if source is newer than destination or destination is missing
       let shouldCopy = true;
@@ -45,7 +56,7 @@ function copyFolderSync(src, dest) {
 
 const possiblePaymentsDirs = [
   path.resolve(__dirname, '../../Menza/payments'),
-  path.resolve('F:/Menza/payments'),
+  path.resolve('D:/Menza/payments'),
   path.resolve(__dirname, '../../payments'),
 ];
 const monorepoPaymentsDir = possiblePaymentsDirs.find((d) => fs.existsSync(d)) || possiblePaymentsDirs[0];

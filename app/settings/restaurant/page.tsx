@@ -545,7 +545,7 @@ export default function RestaurantConfigPage() {
           cgstPercentage: parseFloat(cgstRate) || 0,
           sgstPercentage: parseFloat(sgstRate) || 0,
           dineInPaymentMode,
-          orderingMode: isOpen ? orderingMode : 'MANUAL',
+          orderingMode,
           openingTime: openingTime.trim(),
           closingTime: closingTime.trim(),
           lastOrderBufferMinutes: parsedBuffer,
@@ -564,18 +564,24 @@ export default function RestaurantConfigPage() {
         return;
       }
 
-      // Apply operating hours before toggleOrdering so an explicit manual close isn't overwritten by SCHEDULE mode
+      // Apply operating hours and preserve the chosen ordering mode
       await configDataSource.updateOperatingHours(currentRestId, {
-        orderingMode: isOpen ? orderingMode : 'MANUAL',
+        orderingMode,
         openingTime: openingTime.trim(),
         closingTime: closingTime.trim(),
         lastOrderBufferMinutes: parsedBuffer,
       }).catch(() => null);
 
-      await configDataSource.toggleOrdering(currentRestId, {
-        isAccepting: isOpen,
-        ...(!isOpen ? { mode: 'MANUAL' as const } : {}),
-      });
+      if (orderingMode === 'MANUAL') {
+        await configDataSource.toggleOrdering(currentRestId, {
+          isAccepting: isOpen,
+          mode: 'MANUAL',
+        });
+      } else {
+        await configDataSource.toggleOrdering(currentRestId, {
+          mode: 'SCHEDULE',
+        });
+      }
 
       let deliverySaved = false;
       if (deliveryDirty) {
@@ -1154,10 +1160,9 @@ export default function RestaurantConfigPage() {
                     Opening Time (24h)
                   </label>
                   <input
-                    type="text"
-                    value={openingTime}
+                    type="time"
+                    value={openingTime.length > 5 ? openingTime.slice(0, 5) : openingTime}
                     onChange={(e) => setOpeningTime(e.target.value)}
-                    placeholder="10:00"
                     className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>
@@ -1166,10 +1171,9 @@ export default function RestaurantConfigPage() {
                     Closing Time (24h)
                   </label>
                   <input
-                    type="text"
-                    value={closingTime}
+                    type="time"
+                    value={closingTime.length > 5 ? closingTime.slice(0, 5) : closingTime}
                     onChange={(e) => setClosingTime(e.target.value)}
-                    placeholder="23:00"
                     className="w-full rounded-xl border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-3.5 py-2.5 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] outline-none focus:border-[#E87916]"
                   />
                 </div>

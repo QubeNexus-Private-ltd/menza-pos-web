@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { apiClient } from '../../core/network/apiClient';
 import { cleanMobile } from '../../core/utils/formatters';
 
@@ -12,6 +12,14 @@ export function useUserLookupByMobile() {
   const [loading, setLoading] = useState(false);
   const [existingUser, setExistingUser] = useState<UserLookupResult | null>(null);
   const debounceTimerRef = useRef<any>(null);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, []);
 
   const reset = useCallback(() => {
     if (debounceTimerRef.current) {

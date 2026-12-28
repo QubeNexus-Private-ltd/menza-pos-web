@@ -37,19 +37,15 @@ import {
   ShieldCheck,
   Shield,
   CheckCircle2,
-  Phone,
-  FileText,
   LocateFixed,
   Bike,
 } from 'lucide-react-native';
 import * as Location from 'expo-location';
 import { parseCoordinatesFromInput, isValidCoordinates, formatCoordInput } from '../../../domain/utils/locationUtils';
 import { MapLocationPickerModal } from '../../components/MapLocationPickerModal';
-import { Colors } from '../../../core/theme/colors';
 import { Typography } from '../../../core/theme/typography';
 import { Spacing } from '../../../core/theme/spacing';
 import { getSanitizedErrorMessage } from '../../../core/utils/errorSanitizer';
-import { StatusBadge } from '../../components/StatusBadge';
 import { OnboardRestaurantRequest } from '../../../domain/models/OnboardRestaurantRequest';
 import { StateMaster } from '../../../domain/models/MasterData';
 import { RoleMaster } from '../../../domain/models/Role';
@@ -1402,22 +1398,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  closeBtnPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FEE2E2',
-    borderWidth: 1,
-    borderColor: '#DC2626',
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    gap: 4,
-  },
-  closeBtnText: {
-    color: '#DC2626',
-    fontSize: Typography.fontSize.xs,
-    fontWeight: Typography.fontWeight.bold,
-  },
   stepperContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1974,15 +1954,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#DE8626',
     borderColor: '#DE8626',
   },
-  stateCodeText: {
-    color: '#DE8626',
-    fontSize: Typography.fontSize.xs,
-    fontWeight: Typography.fontWeight.bold,
-  },
-  stateCodeTextSelected: {
-    color: '#FFFFFF',
-    fontWeight: Typography.fontWeight.bold,
-  },
   stateOptionTitle: {
     color: '#1F2937',
     fontSize: Typography.fontSize.sm,
@@ -1991,10 +1962,6 @@ const styles = StyleSheet.create({
   stateOptionTitleSelected: {
     color: '#D96B14',
     fontWeight: Typography.fontWeight.bold,
-  },
-  stateCodeSubtitle: {
-    color: '#5C4E3D',
-    fontSize: Typography.fontSize.xs,
   },
   checkCircle: {
     width: 22,

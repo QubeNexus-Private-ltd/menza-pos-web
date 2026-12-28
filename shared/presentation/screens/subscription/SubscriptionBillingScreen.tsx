@@ -12,13 +12,21 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Crown, CheckCircle2, Zap, CreditCard, X, Shield, ArrowRight, Sparkles, Gift, Wallet, History, AlertCircle, Lock } from 'lucide-react-native';
-import { getSubscriptionFeatureList, getPlanFeatureList, formatEntitlementTitle } from '../../../core/utils/entitlementCatalog';
-import { Colors } from '../../../core/theme/colors';
+import {
+  CheckCircle2,
+  CreditCard,
+  X,
+  Sparkles,
+  Gift,
+  History,
+  AlertCircle,
+  Lock,
+} from 'lucide-react-native';
+import { getSubscriptionFeatureList, getPlanFeatureList } from '../../../core/utils/entitlementCatalog';
 import { Typography } from '../../../core/theme/typography';
 import { Spacing } from '../../../core/theme/spacing';
 import { StatusBadge } from '../../components/StatusBadge';
-import { SubscriptionPlan, UserSubscriptionStatus } from '../../../domain/models/Subscription';
+import { SubscriptionPlan } from '../../../domain/models/Subscription';
 import { SubscriptionRemoteDataSource } from '../../../data/datasources/SubscriptionRemoteDataSource';
 import { SubscriptionRepositoryImpl } from '../../../data/repositories/SubscriptionRepositoryImpl';
 import { PaymentGatewayManager } from '../../../data/datasources/PaymentGatewayManager';

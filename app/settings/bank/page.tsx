@@ -23,7 +23,6 @@ import {
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
 import { RazorpayOnboardingPrepPanel } from '@/components/settings/RazorpayOnboardingPrepPanel';
-import { RazorpayPartnerOnboardingWizardModal } from '@/components/settings/RazorpayPartnerOnboardingWizardModal';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePosCatalogStore } from '@/stores/usePosCatalogStore';
 import { BankConfigSkeleton } from '@/components/common/Skeleton';
@@ -33,7 +32,6 @@ import {
   RestaurantBankAccountResponse,
   VerifyBankAccountResponse,
   RazorpayOAuthStatus,
-  RazorpayPartnerOnboardingStatus,
 } from '@shared/data/datasources/RestaurantBankRemoteDataSource';
 
 const bankDataSource = new RestaurantBankRemoteDataSource();
@@ -53,8 +51,6 @@ export default function BankAccountPage() {
   const [existingAccount, setExistingAccount] = useState<RestaurantBankAccountResponse | null>(null);
   const [verificationResult, setVerificationResult] = useState<VerifyBankAccountResponse | null>(null);
   const [oauthStatus, setOauthStatus] = useState<RazorpayOAuthStatus | null>(null);
-  const [partnerOnboardingStatus, setPartnerOnboardingStatus] = useState<RazorpayPartnerOnboardingStatus | null>(null);
-  const [wizardOpen, setWizardOpen] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
   const [inviteCopying, setInviteCopying] = useState(false);
 
@@ -71,8 +67,6 @@ export default function BankAccountPage() {
   useEffect(() => {
     setExistingAccount(null);
     setOauthStatus(null);
-    setPartnerOnboardingStatus(null);
-    setWizardOpen(false);
     setAccountHolder('');
     setAccountNumber('');
     setConfirmAccountNumber('');
@@ -90,16 +84,12 @@ export default function BankAccountPage() {
     try {
       setLoading(true);
       setErrorMsg(null);
-      const [acc, rzpOauth, rzpPartner] = await Promise.all([
+      const [acc, rzpOauth] = await Promise.all([
         bankDataSource.getBankAccount(currentRestId),
         bankDataSource.getRazorpayOAuthStatus(currentRestId).catch(() => null),
-        bankDataSource.getRazorpayPartnerOnboardingStatus(currentRestId).catch(() => null),
       ]);
       if (rzpOauth) {
         setOauthStatus(rzpOauth);
-      }
-      if (rzpPartner) {
-        setPartnerOnboardingStatus(rzpPartner);
       }
       if (acc) {
         setExistingAccount(acc);
@@ -473,24 +463,12 @@ export default function BankAccountPage() {
                 {!oauthStatus?.isConnected && (
                   <RazorpayOnboardingPrepPanel
                     oauthStatus={oauthStatus}
-                    partnerStatus={partnerOnboardingStatus}
                     oauthLoading={oauthLoading}
                     inviteCopying={inviteCopying}
                     onConnectOAuth={handleConnectRazorpayOAuth}
                     onCopyOwnerLink={handleCopyOwnerConnectLink}
-                    onOpenEmbeddedWizard={() => setWizardOpen(true)}
                   />
                 )}
-
-                <RazorpayPartnerOnboardingWizardModal
-                  isOpen={wizardOpen}
-                  onClose={() => setWizardOpen(false)}
-                  restaurantId={currentRestId}
-                  restaurantName={activeRestaurant?.restaurantName}
-                  initialStatus={partnerOnboardingStatus}
-                  bankDataSource={bankDataSource}
-                  onStatusUpdated={(updated) => setPartnerOnboardingStatus(updated)}
-                />
 
                 {oauthStatus?.isConnected ? (
                   <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#11151B] border border-[#E2E8F0] dark:border-[#26323E] p-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">

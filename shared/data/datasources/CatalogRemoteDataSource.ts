@@ -16,7 +16,6 @@ export class CatalogRemoteDataSource {
       const url = queryString ? `/CategoryMaster?${queryString}` : '/CategoryMaster';
       const response = await apiClient.get(url);
       const data = response?.data;
-      console.log('📌 [API RESPONSE] getCategories:', JSON.stringify(data));
       let list: any[] = [];
       if (Array.isArray(data)) list = data;
       else if (data && Array.isArray(data.items)) list = data.items;
@@ -84,7 +83,6 @@ export class CatalogRemoteDataSource {
       }
       const response = await apiClient.get(url);
       const data = response?.data;
-      console.log('📌 [API RESPONSE] getMenuItems for url:', url);
       let resultItems: any[] = [];
       if (Array.isArray(data)) resultItems = data;
       else if (data && Array.isArray(data.items)) resultItems = data.items;

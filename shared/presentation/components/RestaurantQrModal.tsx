@@ -12,22 +12,16 @@ import {
   ActivityIndicator,
   Alert,
   Dimensions,
-  Platform,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   QrCode,
   Share2,
-  Copy,
   Printer,
   X,
   CheckCircle2,
-  Sparkles,
   Store,
   Table as TableIcon,
-  MessageSquare,
-  ChevronRight,
-  ExternalLink,
   ShieldCheck,
   Lock,
   Search,
@@ -37,7 +31,6 @@ import {
 } from 'lucide-react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { Spacing } from '../../core/theme/spacing';
 import { RestaurantDetail } from '../../domain/models/Restaurant';
 import { TableMaster, FloorSection } from '../../domain/models/Table';
 import { TableRemoteDataSource } from '../../data/datasources/TableRemoteDataSource';
@@ -1326,9 +1319,6 @@ const styles = StyleSheet.create({
   },
   customCodeInputBox: {
     marginTop: 6,
-  },
-  tableInputRow: {
-    marginBottom: 12,
   },
   tableInputLabel: {
     fontSize: 9.5,

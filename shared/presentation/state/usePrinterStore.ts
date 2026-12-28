@@ -2,6 +2,11 @@ import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BluetoothPrinterService, BluetoothDevice } from '../../data/datasources/BluetoothPrinterService';
 import { PaperWidth, ReceiptData, EscPosBuilder } from '../../core/printer/EscPosBuilder';
+import {
+  receiptHasDevanagari,
+  printUnicodeReceiptPdf,
+  printUnicodeKotPdf,
+} from '../../core/printer/hindiReceiptPrinter';
 
 export type PrintChannel = 'auto' | 'web_bluetooth' | 'rawbt' | 'web_serial' | 'browser_spooler';
 import { logger } from '../../core/logging';
@@ -77,8 +82,8 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
   isConnecting: false,
   isPrinting: false,
   paperWidth: '58mm',
-  autoPrintReceipt: false,
-  autoPrintKot: false,
+  autoPrintReceipt: true,
+  autoPrintKot: true,
   allowBrowserPopupOnAutoPrint: false,
   customFooter: 'Thank you! Please visit again.',
   printChannel: 'auto',
@@ -88,21 +93,19 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
   init: async () => {
     try {
       // 1. Load preferences from AsyncStorage
-      const [savedDeviceRaw, paperWidthRaw, autoPrintRaw, autoKotRaw, allowPopupRaw, footerRaw, channelRaw] = await Promise.all([
+      const [savedDeviceRaw, paperWidthRaw, autoPrintRaw, autoKotRaw, footerRaw, channelRaw] = await Promise.all([
         AsyncStorage.getItem(STORAGE_KEYS.SAVED_DEVICE),
         AsyncStorage.getItem(STORAGE_KEYS.PAPER_WIDTH),
         AsyncStorage.getItem(STORAGE_KEYS.AUTO_PRINT_RECEIPT),
         AsyncStorage.getItem(STORAGE_KEYS.AUTO_PRINT_KOT),
-        AsyncStorage.getItem(STORAGE_KEYS.ALLOW_BROWSER_POPUP_ON_AUTO_PRINT),
         AsyncStorage.getItem(STORAGE_KEYS.CUSTOM_FOOTER),
         AsyncStorage.getItem(STORAGE_KEYS.PRINT_CHANNEL),
       ]);
 
       const savedDevice = savedDeviceRaw ? JSON.parse(savedDeviceRaw) : null;
       const paperWidth = (paperWidthRaw as PaperWidth) || '58mm';
-      const autoPrintReceipt = autoPrintRaw !== null ? autoPrintRaw === 'true' : false;
-      const autoPrintKot = autoKotRaw !== null ? autoKotRaw === 'true' : false;
-      const allowBrowserPopupOnAutoPrint = allowPopupRaw !== null ? allowPopupRaw === 'true' : false;
+      const autoPrintReceipt = autoPrintRaw !== null ? autoPrintRaw === 'true' : true;
+      const autoPrintKot = autoKotRaw !== null ? autoKotRaw === 'true' : true;
       const customFooter = footerRaw || 'Thank you! Please visit again.';
       const printChannel = (channelRaw as PrintChannel) || 'auto';
 
@@ -111,7 +114,6 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
         paperWidth,
         autoPrintReceipt,
         autoPrintKot,
-        allowBrowserPopupOnAutoPrint,
         customFooter,
         printChannel,
         isInitialized: true,
@@ -366,7 +368,30 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
   },
 
   printReceipt: async (data: ReceiptData) => {
-    let { paperWidth, customFooter, connectedDevice } = get();
+    const { paperWidth, customFooter } = get();
+    const payload: ReceiptData = {
+      ...data,
+      footerMessage: data.footerMessage || customFooter,
+    };
+
+    // Route Hindi / Devanagari receipts through HTML/PDF print spooler because
+    // raw ESC/POS Bluetooth byte streams strip non-ASCII Unicode to spaces.
+    if (receiptHasDevanagari(payload)) {
+      try {
+        set({ isPrinting: true, lastErrorMessage: null });
+        const ok = await printUnicodeReceiptPdf(payload, paperWidth);
+        set({ isPrinting: false });
+        return ok;
+      } catch (err: any) {
+        set({
+          isPrinting: false,
+          lastErrorMessage: err?.message || 'Failed to print Hindi receipt',
+        });
+        throw err;
+      }
+    }
+
+    let { connectedDevice } = get();
     if (!connectedDevice) {
       await get().ensureConnection();
       connectedDevice = get().connectedDevice;
@@ -377,10 +402,6 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
 
     try {
       set({ isPrinting: true, lastErrorMessage: null });
-      const payload: ReceiptData = {
-        ...data,
-        footerMessage: data.footerMessage || customFooter,
-      };
       const ok = await printerService.printReceipt(payload, paperWidth);
       set({ isPrinting: false });
       return ok;
@@ -394,7 +415,25 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
   },
 
   printKot: async (data: ReceiptData) => {
-    let { paperWidth, connectedDevice } = get();
+    const { paperWidth } = get();
+
+    // Route Hindi / Devanagari KOTs through HTML/PDF print spooler
+    if (receiptHasDevanagari(data)) {
+      try {
+        set({ isPrinting: true, lastErrorMessage: null });
+        const ok = await printUnicodeKotPdf(data, paperWidth);
+        set({ isPrinting: false });
+        return ok;
+      } catch (err: any) {
+        set({
+          isPrinting: false,
+          lastErrorMessage: err?.message || 'Failed to print Hindi KOT',
+        });
+        throw err;
+      }
+    }
+
+    let { connectedDevice } = get();
     if (!connectedDevice) {
       await get().ensureConnection();
       connectedDevice = get().connectedDevice;
@@ -418,7 +457,35 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
   },
 
   printBifurcatedOrder: async (data: ReceiptData) => {
-    let { paperWidth, customFooter, connectedDevice, autoPrintReceipt, autoPrintKot } = get();
+    const { paperWidth, customFooter, autoPrintReceipt, autoPrintKot } = get();
+    const payload: ReceiptData = {
+      ...data,
+      footerMessage: data.footerMessage || customFooter,
+    };
+
+    if (receiptHasDevanagari(payload)) {
+      let receiptPrinted = false;
+      let kotPrinted = false;
+      try {
+        set({ isPrinting: true, lastErrorMessage: null });
+        if (autoPrintReceipt) {
+          receiptPrinted = await printUnicodeReceiptPdf(payload, paperWidth);
+        }
+        if (autoPrintKot) {
+          kotPrinted = await printUnicodeKotPdf(payload, paperWidth);
+        }
+        set({ isPrinting: false });
+        return { receiptPrinted, kotPrinted };
+      } catch (err: any) {
+        set({
+          isPrinting: false,
+          lastErrorMessage: err?.message || 'Failed to print Hindi order',
+        });
+        throw err;
+      }
+    }
+
+    let { connectedDevice } = get();
     if (!connectedDevice) {
       await get().ensureConnection();
       connectedDevice = get().connectedDevice;
@@ -429,10 +496,6 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
 
     try {
       set({ isPrinting: true, lastErrorMessage: null });
-      const payload: ReceiptData = {
-        ...data,
-        footerMessage: data.footerMessage || customFooter,
-      };
       const res = await printerService.printBifurcatedOrder(payload, paperWidth, autoPrintReceipt, autoPrintKot);
       set({ isPrinting: false });
       return res;

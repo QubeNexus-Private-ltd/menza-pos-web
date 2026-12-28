@@ -23,7 +23,6 @@ import {
   Check,
   Clock,
   RotateCw,
-  Sparkles,
   FileDown,
 } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -63,7 +62,8 @@ export const TableQrModal: React.FC<TableQrModalProps> = ({
   const [timeLeft, setTimeLeft] = useState<number>(900); // 15 mins default
   const [generatingPdf, setGeneratingPdf] = useState<boolean>(false);
   const [printingThermal, setPrintingThermal] = useState<boolean>(false);
-  const { connectedDevice, printTableQrSticker } = usePrinterStore();
+  const connectedDevice = usePrinterStore((s) => s.connectedDevice);
+  const printTableQrSticker = usePrinterStore((s) => s.printTableQrSticker);
 
   // Spin animation for the refresh button
   const spinValue = useRef(new Animated.Value(0)).current;

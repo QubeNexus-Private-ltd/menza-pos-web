@@ -27,11 +27,7 @@ import {
   IndianRupee,
   ChevronRight,
   Printer,
-  CheckCircle2,
   Table as TableIcon,
-  Check,
-  Sparkles,
-  Banknote,
   CreditCard,
   Receipt,
   Phone,
@@ -50,9 +46,6 @@ import {
   buildDeliveryReceiptExtras,
 } from '../../../domain/utils/deliveryHelpers';
 import { formatToIstTime, formatToIstDateTime } from '../../../core/utils/formatters';
-import { Colors } from '../../../core/theme/colors';
-import { Typography } from '../../../core/theme/typography';
-import { Spacing } from '../../../core/theme/spacing';
 import {
   useNotificationStore,
   OrderNotificationItem,
@@ -86,7 +79,7 @@ export const OrderNotificationModal: React.FC<OrderNotificationModalProps> = ({
   onOpenTodayOrders,
   onSettlementSuccess,
 }) => {
-  const { activeRestaurant } = useAuthStore();
+  const activeRestaurant = useAuthStore((s) => s.activeRestaurant);
   const {
     notifications,
     unreadCount,
@@ -98,7 +91,9 @@ export const OrderNotificationModal: React.FC<OrderNotificationModalProps> = ({
     clearNotification,
   } = useNotificationStore();
 
-  const { connectedDevice, printKot, printReceipt } = usePrinterStore();
+  const connectedDevice = usePrinterStore((s) => s.connectedDevice);
+  const printKot = usePrinterStore((s) => s.printKot);
+  const printReceipt = usePrinterStore((s) => s.printReceipt);
   const [filterTab, setFilterTab] = useState<'ALL' | 'UNREAD'>('ALL');
   const [settleOrderTarget, setSettleOrderTarget] = useState<OrderMaster | null>(null);
   const [selectedOrderDetail, setSelectedOrderDetail] = useState<OrderMaster | null>(null);
@@ -1640,22 +1635,6 @@ const styles = StyleSheet.create({
     color: '#4A3E35',
     fontSize: 11,
     fontWeight: '700',
-  },
-
-  cardActionBtnConfirm: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-
-  cardActionBtnConfirmText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
   },
 
   cardActionBtnSettle: {

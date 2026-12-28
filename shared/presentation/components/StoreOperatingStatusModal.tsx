@@ -17,20 +17,17 @@ import {
   Clock,
   Flame,
   CheckCircle2,
-  AlertCircle,
   PlayCircle,
   PauseCircle,
   PowerOff,
   Calendar,
   Settings,
-  ShieldAlert,
   Sparkles,
   Zap,
   RotateCw,
   Coffee,
   UtensilsCrossed,
   Layers,
-  Store,
   ChefHat,
   History,
   ChevronDown,
@@ -44,8 +41,6 @@ import {
   ChevronRight,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Colors } from '../../core/theme/colors';
-import { Typography } from '../../core/theme/typography';
 import { Spacing } from '../../core/theme/spacing';
 import { RestaurantConfigRemoteDataSource } from '../../data/datasources/RestaurantConfigRemoteDataSource';
 import { StoreOperatingStatus, RestaurantOperatingHistoryEntry } from '../../domain/models/RestaurantConfig';
@@ -90,7 +85,8 @@ export const StoreOperatingStatusModal: React.FC<StoreOperatingStatusModalProps>
   const [status, setStatus] = useState<StoreOperatingStatus | null>(initialStatus || null);
 
   // Auth role checking: Owner, Cashier, Manager can configure stations
-  const { user, activeRestaurant } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const activeRestaurant = useAuthStore((s) => s.activeRestaurant);
   const canManageStations = canConfigureKitchenStations(user, activeRestaurant) || isOwnerOrAdmin;
   const isSuperAdmin = Boolean(
     user?.roles?.some((r) =>
@@ -99,7 +95,9 @@ export const StoreOperatingStatusModal: React.FC<StoreOperatingStatusModalProps>
   );
 
   // Subscription check: verify if isTableOrder / istableorder is true
-  const { subscription: storeSub, plans, fetchSubscriptionStatus } = useSubscriptionStore();
+  const storeSub = useSubscriptionStore((s) => s.subscription);
+  const plans = useSubscriptionStore((s) => s.plans);
+  const fetchSubscriptionStatus = useSubscriptionStore((s) => s.fetchSubscriptionStatus);
   const isTableOrderAllowed = React.useMemo(() => {
     if (isSuperAdmin) return true;
 
@@ -2031,160 +2029,7 @@ const styles = StyleSheet.create({
     lineHeight: 13,
   },
 
-  /* SERVICE PROFILE SELECTOR */
-  serviceProfileCol: {
-    gap: 8,
-    marginTop: 4,
-  },
-  profileOptionCard: {
-    backgroundColor: '#FAF7F2',
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#EFEAE2',
-  },
-  profileOptionCardActive: {
-    backgroundColor: '#FFFDF9',
-    borderColor: '#DE8626',
-    borderWidth: 1.5,
-  },
-  profileOptionHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  profileIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#F5EFE8',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 1,
-  },
-  profileIconBoxActive: {
-    backgroundColor: '#FEF3E2',
-  },
-  profileTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 3,
-  },
-  profileTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#2B231D',
-  },
-  profileTitleActive: {
-    color: '#DE8626',
-  },
-  profileBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: '#FEF3E2',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  profileBadgeText: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    color: '#C66910',
-    letterSpacing: 0.2,
-  },
-  profileDesc: {
-    fontSize: 10.5,
-    color: '#78716C',
-    lineHeight: 14,
-  },
-  profileOptionCardLocked: {
-    backgroundColor: '#FBF9F6',
-    borderColor: '#E8E1D7',
-    borderWidth: 1,
-    borderStyle: 'dashed',
-  },
-  profileIconBoxLocked: {
-    backgroundColor: '#EFEBE4',
-    position: 'relative',
-  },
-  profileIconLockBadge: {
-    position: 'absolute',
-    bottom: -3,
-    right: -3,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: '#B45309',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: '#FBF9F6',
-  },
-  profileTitleLocked: {
-    color: '#4B4237',
-  },
-  profileBadgeLocked: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3.5,
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
-    borderRadius: 6,
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  profileBadgeTextLocked: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#B45309',
-    letterSpacing: 0.3,
-  },
-  profileDescLocked: {
-    color: '#8C7A6B',
-  },
-  profileLockedFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 10,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#EBE4DA',
-  },
-  profileLockedFooterLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    flex: 1,
-  },
-  profileLockedFooterText: {
-    fontSize: 10.5,
-    color: '#78716C',
-    fontWeight: '600',
-  },
-  profileLockedFooterHighlight: {
-    fontWeight: '800',
-    color: '#92400E',
-  },
-  profileUnlockBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    backgroundColor: '#FFF7ED',
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#FFEDD5',
-  },
-  profileUnlockBtnText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#DE8626',
-    letterSpacing: 0.2,
-  },
+  /* SERVICE PROFILE SELECTOR */
 
   /* ACTIVE OPERATING PROFILE SUMMARY */
   profileSummaryCard: {

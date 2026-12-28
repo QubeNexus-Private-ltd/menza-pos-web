@@ -23,29 +23,21 @@ import {
   X,
   Search,
   Receipt,
-  TrendingUp,
   Clock,
   User,
   Phone,
   Table as TableIcon,
   ShoppingBag,
-  CreditCard,
-  CheckCircle2,
-  AlertCircle,
   ChevronRight,
-  Sparkles,
+  MessageCircle,
+  FileText,
   Calendar,
-  Layers,
   Utensils,
   IndianRupee,
   Plus,
   Printer,
   Truck,
   RotateCw,
-  Flame,
-  Check,
-  Smartphone,
-  Wallet,
   Tag,
   ChefHat,
   MapPin,
@@ -59,10 +51,7 @@ import {
   buildDeliveryReceiptExtras,
 } from '../../../domain/utils/deliveryHelpers';
 import { formatToIstTime, formatToIstDateTime } from '../../../core/utils/formatters';
-import { Colors } from '../../../core/theme/colors';
-import { Typography } from '../../../core/theme/typography';
 import { Spacing } from '../../../core/theme/spacing';
-import { StatusBadge } from '../../components/StatusBadge';
 import { SkeletonLoader } from '../../components/SkeletonLoader';
 import { OrderMaster, RestaurantTodayRevenue, OrderStatusOption, SettleOrderResponse } from '../../../domain/models/Order';
 import { OrderRemoteDataSource } from '../../../data/datasources/OrderRemoteDataSource';
@@ -72,7 +61,16 @@ import { BluetoothPrinterService } from '../../../data/datasources/BluetoothPrin
 import { BluetoothPrinterScreen } from '../printer/BluetoothPrinterScreen';
 import { useAuthStore } from '../../state/useAuthStore';
 import { useNotificationStore } from '../../state/useNotificationStore';
+import { HandoverOtpModal } from '../../components/HandoverOtpModal';
+import { TaxInvoiceModal, TaxInvoiceItem } from '../../components/TaxInvoiceModal';
+import { isSelfPickupOrder } from '../../../domain/utils/deliveryHelpers';
 import { ReceiptData } from '../../../core/printer/EscPosBuilder';
+import { receiptHasDevanagari } from '../../../core/printer/hindiReceiptPrinter';
+import {
+  isPlatformBilledOrderType,
+  isUpiQrSuppressedOrderType,
+  PLATFORM_BILLING_INFO,
+} from '../../../core/constants/appConstants';
 import { CashierSettlementModal } from '../../components/CashierSettlementModal';
 import { OrderAlertBanner } from '../../components/OrderAlertBanner';
 import { onPosOrderStatusChanged } from '../../../core/network/signalrService';
@@ -103,7 +101,7 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
   revenueData,
   onOpenPos,
 }) => {
-  const { activeRestaurant } = useAuthStore();
+  const activeRestaurant = useAuthStore((s) => s.activeRestaurant);
   const [orders, setOrders] = useState<OrderMaster[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -131,6 +129,11 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
   const [selectedOrderDetail, setSelectedOrderDetail] = useState<OrderMaster | null>(null);
   const [settleOrderTarget, setSettleOrderTarget] = useState<OrderMaster | null>(null);
   const [returnToDetailOnClose, setReturnToDetailOnClose] = useState<OrderMaster | null>(null);
+  const [otpTargetOrder, setOtpTargetOrder] = useState<OrderMaster | null>(null);
+  const [otpTargetStatus, setOtpTargetStatus] = useState<string>('Delivered');
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpSubmitting, setOtpSubmitting] = useState<boolean>(false);
+  const [taxInvoiceItem, setTaxInvoiceItem] = useState<TaxInvoiceItem | null>(null);
   const [storeGstNumber, setStoreGstNumber] = useState<string | null>(null);
   const [storeCgstRate, setStoreCgstRate] = useState<number>(2.5);
   const [storeSgstRate, setStoreSgstRate] = useState<number>(2.5);
@@ -138,7 +141,10 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
   const [updatingStatusId, setUpdatingStatusId] = useState<number | null>(null);
   const [printerModalVisible, setPrinterModalVisible] = useState<boolean>(false);
 
-  const { connectedDevice, printReceipt, printKot, isPrinting } = usePrinterStore();
+  const connectedDevice = usePrinterStore((s) => s.connectedDevice);
+  const printReceipt = usePrinterStore((s) => s.printReceipt);
+  const printKot = usePrinterStore((s) => s.printKot);
+  const isPrinting = usePrinterStore((s) => s.isPrinting);
 
   useEffect(() => {
     if (visible) {
@@ -204,26 +210,43 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
     return '';
   };
 
-  const handlePrintOrderDetail = async (order: OrderMaster) => {
-    // 1. Verify or re-establish printer connection
-    const printerService = BluetoothPrinterService.getInstance();
-    let isConn = await printerService.isConnected();
-    if (!isConn) {
-      const store = usePrinterStore.getState();
-      const reconnected = await store.ensureConnection();
-      if (!reconnected) {
-        Alert.alert(
-          'Printer Not Connected 🖨️',
-          'Please connect your mobile thermal printer in Bluetooth Printer Settings.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Connect Printer', onPress: () => setPrinterModalVisible(true) },
-          ]
-        );
-        return;
-      }
-    }
+  const handleShareWhatsAppBill = async (order: OrderMaster) => {
+    const cleanPhone = String(order.mobileNumber || '').replace(/\D/g, '');
+    const fullPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+    const orderNum = String(order.invoiceNumber || order.orderNumber || order.id);
+    const total = Number(order.totalAmount || 0).toFixed(2);
+    const billUrl = `https://menzaorder.co.in/bill/${encodeURIComponent(String(order.id))}`;
+    const restLabel = restaurantName || order.restaurantName || 'Menza Restaurant';
+    const itemsSummary = (order.items || [])
+      .slice(0, 12)
+      .map((it) => `• ${it.quantity}x ${it.itemName} - ₹${Number(it.totalPrice || it.quantity * it.unitPrice || 0).toFixed(2)}`)
+      .join('\n');
+    const message = [
+      `*${restLabel}*`,
+      `Bill #${orderNum}`,
+      order.customerName ? `Guest: ${order.customerName}` : '',
+      itemsSummary ? `\n${itemsSummary}` : '',
+      Number(order.discountAmount || 0) > 0 ? `Discount: -₹${Number(order.discountAmount).toFixed(2)}` : '',
+      `*Grand Total: ₹${total}*`,
+      order.paymentMode ? `Payment: ${order.paymentMode}` : '',
+      `\nView Bill PDF: ${billUrl}`,
+      'Thank you! Visit again.',
+    ]
+      .filter(Boolean)
+      .join('\n');
 
+    const url = fullPhone
+      ? `https://wa.me/${fullPhone}?text=${encodeURIComponent(message)}`
+      : `https://wa.me/?text=${encodeURIComponent(message)}`;
+
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('WhatsApp Unavailable', 'Could not open WhatsApp on this device.');
+    }
+  };
+
+  const handlePrintOrderDetail = async (order: OrderMaster) => {
     try {
       setPrintingOrderId(order.id);
       const targetRestId = order.restaurantId || restaurantId;
@@ -291,9 +314,25 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
         return parts.length > 0 ? parts.join(', ') : undefined;
       })();
 
+      const isPlatformBilled = isPlatformBilledOrderType({
+        orderType: fetchedOrder.orderTypeName || order.orderTypeName,
+        orderTypeId: fetchedOrder.orderTypeId || order.orderTypeId,
+        isDeliveryOrder: fetchedOrder.isDeliveryOrder || order.isDeliveryOrder,
+        isEcoSection95: fetchedOrder.isEcoSection95 || order.isEcoSection95,
+        billedByPlatform: fetchedOrder.isBilledByPlatform || order.isBilledByPlatform,
+      });
+      const isQrSuppressed = isUpiQrSuppressedOrderType({
+        orderType: fetchedOrder.orderTypeName || order.orderTypeName,
+        orderTypeId: fetchedOrder.orderTypeId || order.orderTypeId,
+        isDeliveryOrder: fetchedOrder.isDeliveryOrder || order.isDeliveryOrder,
+        isEcoSection95: fetchedOrder.isEcoSection95 || order.isEcoSection95,
+        billedByPlatform: fetchedOrder.isBilledByPlatform || order.isBilledByPlatform,
+      });
+      const effectiveDiscount = Number(fetchedOrder.discountAmount ?? order.discountAmount ?? 0) || 0;
+
       const receiptData: ReceiptData = {
         orderId: fetchedOrder.id || order.id,
-        orderNumber: String(fetchedOrder.orderNumber || fetchedOrder.id || order.id),
+        orderNumber: String(fetchedOrder.invoiceNumber || fetchedOrder.orderNumber || fetchedOrder.id || order.id),
         pickupToken: effectiveToken,
         restaurantName: storeConfig?.restaurantName || restaurantName || fetchedOrder.restaurantName || '',
         address: effectiveAddress || undefined,
@@ -305,14 +344,30 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
         source: fetchedOrder.source || fetchedOrder.tableName || undefined,
         tableName: fetchedOrder.source || fetchedOrder.tableName || undefined,
         orderType: fetchedOrder.orderTypeName || (fetchedOrder.orderTypeId === 3 ? 'Delivery' : fetchedOrder.orderTypeId === 2 ? 'Takeaway' : 'Dine-In'),
+        orderTypeId: fetchedOrder.orderTypeId || order.orderTypeId,
+        isEcoSection95: isPlatformBilled,
+        billedByPlatform: isPlatformBilled,
+        billedBy: isPlatformBilled
+          ? fetchedOrder.platformLegalName || PLATFORM_BILLING_INFO.legalName
+          : storeConfig?.restaurantName || restaurantName || fetchedOrder.restaurantName || 'Menza Bistro',
+        platformLegalName: fetchedOrder.platformLegalName || PLATFORM_BILLING_INFO.legalName,
+        platformGstin: fetchedOrder.platformGstin || fetchedOrder.ecoGstNumber || PLATFORM_BILLING_INFO.gstin,
+        platformAddress: fetchedOrder.platformAddress || PLATFORM_BILLING_INFO.address,
+        platformStateCode: fetchedOrder.platformStateCode || PLATFORM_BILLING_INFO.stateCode,
+        platformStateName: fetchedOrder.platformStateName || PLATFORM_BILLING_INFO.stateName,
+        foodInvoiceNumber: fetchedOrder.foodInvoiceNumber || fetchedOrder.invoiceNumber,
+        platformInvoiceNumber: fetchedOrder.platformInvoiceNumber,
+        platformFeeGstAmount: fetchedOrder.platformFeeGstAmount,
         items: itemsList.map((it) => ({
           itemName: it.itemName || (it as any).name || (it as any).dishName || (it as any).ItemName || 'Item',
           quantity: Number(it.quantity || 1),
           unitPrice: Number(it.unitPrice || (it as any).amount || (it as any).price || 0),
           totalPrice: Number(it.totalPrice || (Number(it.quantity || 1) * Number(it.unitPrice || (it as any).amount || (it as any).price || 0))),
           cookingInstruction: it.cookingInstruction,
+          hsnCode: it.hsnCode,
         })),
         subtotal: effectiveSubtotal,
+        discountAmount: effectiveDiscount > 0 ? effectiveDiscount : undefined,
         cgstAmount: hasGst ? cgstAmt : undefined,
         sgstAmount: hasGst ? sgstAmt : undefined,
         cgstPercentage: hasGst ? cgstRate : undefined,
@@ -325,17 +380,42 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
         ...buildDeliveryReceiptExtras(fetchedOrder),
         date: fetchedOrder.createdAt ? new Date(fetchedOrder.createdAt) : new Date(),
         upiId: (
+          storeConfig?.bankerUpiId ||
           (activeRestaurant as any)?.bankerUpiId ||
           (activeRestaurant as any)?.upiId ||
           ''
         ).trim(),
         upiPayeeName:
+          storeConfig?.bankerAccountHolderName ||
           (activeRestaurant as any)?.bankerAccountHolderName ||
           activeRestaurant?.restaurantName ||
           'Menza Bistro',
         showUpiQr:
+          !isQrSuppressed &&
+          storeConfig?.printUpiQrOnReceipts !== false &&
           (activeRestaurant as any)?.printUpiQrOnReceipts !== false,
       };
+
+      // Only require a paired Bluetooth printer for pure ASCII/ESC-POS printing;
+      // Hindi/Devanagari receipts automatically print via expo-print spooler.
+      if (!receiptHasDevanagari(receiptData)) {
+        const printerService = BluetoothPrinterService.getInstance();
+        const isConn = await printerService.isConnected();
+        if (!isConn) {
+          const reconnected = await usePrinterStore.getState().ensureConnection();
+          if (!reconnected) {
+            Alert.alert(
+              'Printer Not Connected 🖨️',
+              'Please connect your mobile thermal printer in Bluetooth Printer Settings.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Connect Printer', onPress: () => setPrinterModalVisible(true) },
+              ]
+            );
+            return;
+          }
+        }
+      }
 
       // 1. Print Customer Bill ONLY (do not print KOT)
       await printReceipt(receiptData);
@@ -527,12 +607,27 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
     setSelectedOrderDetail(null);
   };
 
-  const handleManualStatusChange = async (orderId: number, nextStatus: string, handoverOtp?: string) => {
+  const handleManualStatusChange = async (orderId: number, nextStatus: string) => {
     if (!orderId || !nextStatus || updatingStatusId === orderId) return;
+
+    const targetOrder = orders.find((o) => o.id === orderId) || (selectedOrderDetail?.id === orderId ? selectedOrderDetail : null);
+    const nextUpper = nextStatus.toUpperCase();
+    const needsOtpPrompt =
+      targetOrder &&
+      (isDeliveryOrder(targetOrder) || isSelfPickupOrder(targetOrder)) &&
+      !targetOrder.isHandoverOtpVerified &&
+      ['DELIVERED', 'PICKEDUP', 'PICKED_UP', 'COMPLETED'].includes(nextUpper);
+
+    if (needsOtpPrompt && targetOrder) {
+      setOtpError(null);
+      setOtpTargetOrder(targetOrder);
+      setOtpTargetStatus(nextStatus);
+      return;
+    }
 
     try {
       setUpdatingStatusId(orderId);
-      const res = await orderDataSource.updateOrderStatusDetailed(orderId, nextStatus, handoverOtp);
+      const res = await orderDataSource.updateOrderStatusDetailed(orderId, nextStatus);
       if (res.success) {
         apiCacheManager.invalidateOrderRelatedCaches();
         OrderEvents.emit({
@@ -542,19 +637,12 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
         });
         handleOrderStatusUpdate(orderId, nextStatus);
       } else if (
-        res.errorCode === 'HANDOVER_OTP_REQUIRED' &&
-        !handoverOtp &&
-        typeof window !== 'undefined' &&
-        typeof window.prompt === 'function'
+        targetOrder &&
+        String(res.errorCode || '').toUpperCase().includes('OTP')
       ) {
-        const entered = window.prompt(
-          `Enter customer 4-digit verification OTP to mark Order #${orderId} as ${nextStatus}:`
-        );
-        if (entered && entered.trim()) {
-          setUpdatingStatusId(null);
-          await handleManualStatusChange(orderId, nextStatus, entered.trim());
-          return;
-        }
+        setOtpError(res.message || 'Customer 4-digit handover OTP is required.');
+        setOtpTargetOrder(targetOrder);
+        setOtpTargetStatus(nextStatus);
       } else {
         Alert.alert('Update Failed', res.message || `Could not update Order #${orderId} to ${nextStatus}.`);
       }
@@ -563,6 +651,54 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
     } finally {
       setUpdatingStatusId(null);
     }
+  };
+
+  const handleConfirmHandoverOtp = async (otp: string) => {
+    if (!otpTargetOrder) return;
+    try {
+      setOtpSubmitting(true);
+      setOtpError(null);
+      const res = await orderDataSource.updateOrderStatusDetailed(
+        otpTargetOrder.id,
+        otpTargetStatus,
+        otp
+      );
+      if (res.success) {
+        const oid = otpTargetOrder.id;
+        const st = otpTargetStatus;
+        setOtpTargetOrder(null);
+        setOtpError(null);
+        apiCacheManager.invalidateOrderRelatedCaches();
+        OrderEvents.emit({ restaurantId, type: 'ORDER_STATUS_CHANGED', orderId: oid });
+        handleOrderStatusUpdate(oid, st, { isHandoverOtpVerified: true });
+      } else {
+        setOtpError(res.message || 'Invalid OTP. Please verify and try again.');
+      }
+    } catch (err: any) {
+      setOtpError(err?.message || 'Failed to verify handover OTP.');
+    } finally {
+      setOtpSubmitting(false);
+    }
+  };
+
+  const handleOpenTaxInvoice = (order: OrderMaster) => {
+    setTaxInvoiceItem({
+      invoiceNumber: String(order.invoiceNumber || order.orderNumber || order.id),
+      invoiceDate: order.createdAt || new Date(),
+      description: `Order #${order.orderNumber || order.id} (${order.orderTypeName || 'Dining'})`,
+      totalAmount: Number(order.totalAmount || 0),
+      sacCode: '996331',
+      supplierLegalName: order.isBilledByPlatform ? order.platformLegalName : (restaurantName || order.restaurantName),
+      supplierGstin: order.isBilledByPlatform ? order.platformGstin : (storeGstNumber || order.gstNumber),
+      supplierAddress: order.isBilledByPlatform ? order.platformAddress : order.address,
+      supplierStateCode: order.platformStateCode,
+      supplierStateName: order.platformStateName,
+      recipientName: order.customerName || 'Walk-in Customer',
+      recipientAddress: order.deliveryAddress,
+      cgstAmount: order.cgst,
+      sgstAmount: order.sgst,
+      paymentMode: order.paymentMode,
+    });
   };
 
   const handleSelectOrder = async (item: OrderMaster) => {
@@ -766,8 +902,7 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
     const found = statusTabs.find((t) => t.key.toLowerCase() === status.toLowerCase());
     if (found && found.key !== 'ALL') return found.label;
     const s = status.toUpperCase();
-    if (s === 'COMPLETED' || s === 'SETTLED') return 'Settled';
-    if (s === 'PAID') return 'Paid';
+    if (s === 'COMPLETED' || s === 'PAID' || s === 'SETTLED') return 'Settled';
     if (s === 'OUTFORDELIVERY' || s === 'OUT_FOR_DELIVERY') return 'Out for Delivery';
     if (s === 'SERVED') return 'Served';
     if (s === 'PREPARING') return 'Preparing';
@@ -1952,14 +2087,10 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.detailWorkflowScroll}>
                       {(isDeliveryOrder(selectedOrderDetail)
                         ? ['Confirmed', 'Preparing', 'Ready', 'OutForDelivery', 'Delivered', 'Cancelled']
-                        : (Number(selectedOrderDetail.orderTypeId) === 2 ||
-                           String(selectedOrderDetail.orderTypeName || '').toLowerCase().includes('pickup') ||
-                           String(selectedOrderDetail.orderTypeName || '').toLowerCase().includes('takeaway'))
-                        ? ['Confirmed', 'Preparing', 'Ready', 'PickedUp', 'Cancelled']
                         : ['Confirmed', 'Preparing', 'Ready', 'Served', 'Cancelled']
                       ).map((st) => {
                         const isCurrent = (selectedOrderDetail.status || '').toLowerCase() === st.toLowerCase();
-                        const btnLabel = st === 'OutForDelivery' ? 'Out for Delivery' : st === 'PickedUp' ? 'Picked Up' : st;
+                        const btnLabel = st === 'OutForDelivery' ? 'Out for Delivery' : st;
                         return (
                           <TouchableOpacity
                             key={`workflow-btn-${st}`}
@@ -2053,6 +2184,24 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
                         </TouchableOpacity>
 
                         <TouchableOpacity
+                          style={[styles.detailKotBtn, { borderColor: '#16A34A', backgroundColor: '#F0FDF4' }]}
+                          onPress={() => handleShareWhatsAppBill(selectedOrderDetail)}
+                          activeOpacity={0.85}
+                        >
+                          <MessageCircle size={14} color="#16A34A" strokeWidth={2.2} />
+                          <Text style={[styles.detailKotBtnText, { color: '#15803D' }]} numberOfLines={1}>WA Bill</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[styles.detailKotBtn, { borderColor: '#D96B14', backgroundColor: '#FFF7ED' }]}
+                          onPress={() => handleOpenTaxInvoice(selectedOrderDetail)}
+                          activeOpacity={0.85}
+                        >
+                          <FileText size={14} color="#D96B14" strokeWidth={2.2} />
+                          <Text style={[styles.detailKotBtnText, { color: '#D96B14' }]} numberOfLines={1}>Invoice</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
                           style={styles.detailDoneBtn}
                           onPress={() => setSelectedOrderDetail(null)}
                           activeOpacity={0.88}
@@ -2105,6 +2254,29 @@ export const TodayOrdersModal: React.FC<TodayOrdersModalProps> = ({
         <OrderAlertBanner
           onPress={handleBannerPress}
           onSettleOrder={handleBannerSettle}
+        />
+
+        {/* 10. HANDOVER OTP MODAL */}
+        <HandoverOtpModal
+          visible={Boolean(otpTargetOrder)}
+          order={otpTargetOrder}
+          targetStatus={otpTargetStatus}
+          isSubmitting={otpSubmitting}
+          errorMessage={otpError}
+          onClose={() => {
+            if (!otpSubmitting) {
+              setOtpTargetOrder(null);
+              setOtpError(null);
+            }
+          }}
+          onConfirm={handleConfirmHandoverOtp}
+        />
+
+        {/* 11. TAX INVOICE PDF MODAL */}
+        <TaxInvoiceModal
+          visible={Boolean(taxInvoiceItem)}
+          invoice={taxInvoiceItem}
+          onClose={() => setTaxInvoiceItem(null)}
         />
       </SafeAreaView>
     </Modal>
@@ -2703,17 +2875,6 @@ const styles = StyleSheet.create({
     paddingVertical: 50,
     paddingHorizontal: 24,
   },
-  emptyIconCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: '#FFF0DE',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(224, 135, 38, 0.3)',
-  },
   emptyTitle: {
     color: '#1F2937',
     fontSize: 15,
@@ -2831,16 +2992,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     marginRight: 8,
-  },
-  detailReceiptIconCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: '#FFF0DE',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(222, 134, 38, 0.25)',
   },
   detailOrderNumber: {
     color: '#1F2937',

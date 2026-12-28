@@ -23,7 +23,6 @@ import {
   CreditCard,
   MapPin,
   Phone,
-  Mail,
   ReceiptText,
   Camera,
   Image as ImageIcon,
@@ -37,21 +36,16 @@ import {
   ChevronDown,
   ChevronUp,
   ChevronRight,
-  Check,
   Lock,
-  ShieldAlert,
   Scale,
-  FileText,
   ShieldCheck,
   QrCode,
   Share2,
   Clock,
   Calendar,
   Table as TableIcon,
-  Users,
   Utensils,
   UtensilsCrossed,
-  Flame,
   Coffee,
   Plus,
   Trash2,
@@ -153,7 +147,9 @@ export const RestaurantConfigScreen: React.FC<RestaurantConfigScreenProps> = ({
     });
   };
 
-  const { subscription: storeSub, plans, hasLoaded: subHasLoaded } = useSubscriptionStore();
+  const storeSub = useSubscriptionStore((s) => s.subscription);
+  const plans = useSubscriptionStore((s) => s.plans);
+  const subHasLoaded = useSubscriptionStore((s) => s.hasLoaded);
   const isTableOrderAllowed = React.useMemo(() => {
     if (isSuperAdmin) return true;
     if (storeSub) {

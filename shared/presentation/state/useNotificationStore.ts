@@ -1,10 +1,5 @@
 import { create } from 'zustand';
 import { OrderMaster } from '../../domain/models/Order';
-import {
-  resolveOrderTypeLabel,
-  resolveKotTableName,
-  isDeliveryOrder as checkIsDeliveryOrder,
-} from '../../domain/utils/deliveryHelpers';
 import { playOrderNotificationSound } from '../../core/utils/notificationSound';
 import { logger } from '../../core/logging';
 
@@ -21,13 +16,13 @@ export interface OrderNotificationItem {
   orderStatus: string;
   oldStatus?: string;
   eventType?: 'NEW_ORDER' | 'STATUS_CHANGED' | 'SETTLED' | 'CANCELLED' | 'CALL_WAITER' | 'REQUEST_WATER' | 'REQUEST_BILL';
-  isAddOn?: boolean;
-  roundNumber?: number;
   orderTypeId?: number;
   orderTypeName?: string;
   deliveryType?: string;
   isDeliveryOrder?: boolean;
   isHomeDelivery?: boolean;
+  isAddOn?: boolean;
+  roundNumber?: number;
   pickupToken?: string;
   tokenNumber?: string | number;
   stations?: string;
@@ -128,11 +123,24 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   markOrderAsKnown: (orderId: number, status?: string) => {
     if (!orderId || orderId <= 0) return;
     const state = get();
+    if (
+      state.knownOrderIds.has(orderId) &&
+      (!status || state.knownOrderStatuses.get(orderId) === status)
+    ) {
+      return;
+    }
     const currentKnownIds = new Set(state.knownOrderIds);
     const currentKnownStatuses = new Map(state.knownOrderStatuses);
     currentKnownIds.add(orderId);
     if (status) {
       currentKnownStatuses.set(orderId, status);
+    }
+    // Cap tracked history so long POS shifts don't grow memory unbounded
+    while (currentKnownIds.size > 500) {
+      const oldest = currentKnownIds.values().next().value;
+      if (oldest === undefined) break;
+      currentKnownIds.delete(oldest);
+      currentKnownStatuses.delete(oldest);
     }
     set({
       knownOrderIds: currentKnownIds,
@@ -151,22 +159,25 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     if (!orderId || orderId <= 0) return;
 
     const state = get();
-    const currentKnownIds = new Set(state.knownOrderIds);
-    const currentKnownStatuses = new Map(state.knownOrderStatuses);
-    const wasOrderAlreadyKnown = currentKnownIds.has(orderId);
-
     const newStatus = String(event.orderStatus || event.newStatus || event.status || 'Placed');
-    const oldStatus = event.oldStatus ? String(event.oldStatus) : currentKnownStatuses.get(orderId);
-    const isAddOn = Boolean(event.isAddOn || event.IsAddOn || Number(event.roundNumber || event.RoundNumber || 1) > 1);
-    const roundNumber = Number(event.roundNumber ?? event.RoundNumber ?? (isAddOn ? 2 : 1));
 
-    // If status hasn't changed and order was already known (and not an add-on round), skip
-    if (wasOrderAlreadyKnown && currentKnownStatuses.get(orderId) === newStatus && !isAddOn) {
+    // Early-exit BEFORE cloning Set/Map when order status has not changed
+    if (state.knownOrderIds.has(orderId) && state.knownOrderStatuses.get(orderId) === newStatus) {
       return;
     }
 
+    const currentKnownIds = new Set(state.knownOrderIds);
+    const currentKnownStatuses = new Map(state.knownOrderStatuses);
+    const oldStatus = event.oldStatus ? String(event.oldStatus) : currentKnownStatuses.get(orderId);
+
     currentKnownIds.add(orderId);
     currentKnownStatuses.set(orderId, newStatus);
+    while (currentKnownIds.size > 500) {
+      const oldest = currentKnownIds.values().next().value;
+      if (oldest === undefined) break;
+      currentKnownIds.delete(oldest);
+      currentKnownStatuses.delete(oldest);
+    }
 
     // Orders created directly on the POS Terminal by Cashier / Owner (POS_ADMIN / COUNTER)
     // should NOT trigger notification cards, unread count increments, or audio chimes for cashier/owner.
@@ -192,19 +203,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     // disturbed by kitchen status chimes/popups. Only order creation, cancellation, settlement,
     // and bill requests should alert the cashier.
     const statusUpper = newStatus.toUpperCase();
-    const isKitchenPrepStatus =
-      statusUpper === 'PREPARING' ||
-      statusUpper === 'COOKING' ||
-      statusUpper === 'READY' ||
-      statusUpper === 'SERVED' ||
-      statusUpper === 'COMPLETED' ||
-      statusUpper === 'DELIVERED';
-    const isInitialPlacementStatus =
-      statusUpper === 'PLACED' ||
-      statusUpper === 'PENDING' ||
-      statusUpper === 'CONFIRMED' ||
-      statusUpper === 'ACCEPTED' ||
-      statusUpper === 'NEW';
+    const isKitchenPrepStatus = statusUpper === 'PREPARING' || statusUpper === 'READY' || statusUpper === 'SERVED';
     const isWaiterOrder = Boolean(
       orderSource.includes('WAITER') ||
       orderSource === 'STAFF' ||
@@ -215,25 +214,24 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     );
     const isKitchenUpdate = Boolean(event.isKitchenStatus || event.source === 'KDS' || isKitchenPrepStatus);
 
-    const isBillRequest = statusUpper.includes('BILL');
-    const isSettledStatus = statusUpper === 'SETTLED';
-    const isCancelledStatus = statusUpper === 'CANCELLED';
-    const isNewOrder = !isAddOn && !wasOrderAlreadyKnown && isInitialPlacementStatus && (!oldStatus || oldStatus === newStatus);
+    const isBillRequest = newStatus.toUpperCase().includes('BILL');
+    const isNewOrder = !oldStatus || oldStatus === newStatus;
     const eventType: 'NEW_ORDER' | 'STATUS_CHANGED' | 'SETTLED' | 'CANCELLED' | 'REQUEST_BILL' =
       isBillRequest
         ? 'REQUEST_BILL'
-        : isSettledStatus
+        : newStatus.toUpperCase() === 'SETTLED'
         ? 'SETTLED'
-        : isCancelledStatus
+        : newStatus.toUpperCase() === 'CANCELLED'
         ? 'CANCELLED'
         : isNewOrder
         ? 'NEW_ORDER'
         : 'STATUS_CHANGED';
 
     // Orders taken by waiter on dining tables:
-    // Kitchen Preparation Statuses (Preparing, Ready, Served) are managed by chef and waiter on KDS; Cashier is NOT disturbed.
-    // However, NEW_ORDER, Add-ons, Bill Requests, Cancellations, and Settlements MUST alert the cashier!
-    if (isWaiterOrder && !isBillRequest && !isAddOn && eventType !== 'NEW_ORDER' && (isKitchenUpdate && isKitchenPrepStatus)) {
+    // 1. Initial Order Placement (NEW_ORDER): Waiter and KDS handle this; Cashier does NOT receive audible/modal alerts.
+    // 2. Kitchen Preparation Statuses (Preparing, Ready, Served): Chef and waiter manage this; Cashier is NOT disturbed.
+    // ONLY Bill Requests and Order Status changes (Cancelled, Settled, or overarching status changes) should alert cashier!
+    if (isWaiterOrder && !isBillRequest && (eventType === 'NEW_ORDER' || (isKitchenUpdate && isKitchenPrepStatus))) {
       // Silently keep order and table status tracking in sync without alerting cashier/owner
       set({
         knownOrderIds: currentKnownIds,
@@ -245,6 +243,10 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     const items = Array.isArray(event.items) ? event.items : [];
     const itemCount = items.reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0);
 
+    const tableName =
+      event.tableName ||
+      (event.tableId ? `Table #${event.tableId}` : event.orderTypeName || 'Counter / Takeaway');
+
     const rawTableId = Number(
       event.tableId ??
       event.TableId ??
@@ -252,44 +254,6 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       event.orderDetails?.TableId ??
       0
     );
-
-    const rawOrderTypeId = Number(
-      event.orderTypeId ??
-      event.OrderTypeId ??
-      event.orderDetails?.orderTypeId ??
-      event.orderDetails?.OrderTypeId ??
-      0
-    );
-    const rawOrderTypeName =
-      event.orderTypeName ||
-      event.OrderTypeName ||
-      event.deliveryType ||
-      event.DeliveryType ||
-      event.orderDetails?.orderTypeName ||
-      event.orderDetails?.deliveryType ||
-      undefined;
-    const rawIsHomeDelivery = Boolean(
-      event.isHomeDelivery ||
-      event.IsHomeDelivery ||
-      event.isDeliveryOrder ||
-      event.orderDetails?.isHomeDelivery ||
-      event.orderDetails?.isDeliveryOrder
-    );
-    const orderMeta = {
-      tableId: rawTableId > 0 ? rawTableId : undefined,
-      tableName: event.tableName || undefined,
-      orderTypeId: rawOrderTypeId > 0 ? rawOrderTypeId : undefined,
-      orderTypeName: rawOrderTypeName,
-      isDeliveryOrder: rawIsHomeDelivery,
-      isHomeDelivery: rawIsHomeDelivery,
-      source: event.source || event.orderDetails?.source || undefined,
-    };
-    const resolvedOrderType = resolveOrderTypeLabel(orderMeta);
-    const resolvedIsDelivery = checkIsDeliveryOrder(orderMeta);
-    const tableName =
-      resolvedOrderType === 'Dine-In'
-        ? (resolveKotTableName(orderMeta) || (rawTableId > 0 ? `Table #${rawTableId}` : 'Dine-In'))
-        : resolvedOrderType;
 
     const customerName = event.customerName || event.mobileNumber || 'Customer';
 
@@ -331,20 +295,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     const itemsSummary =
       isBillRequest
         ? `🧾 Final bill requested for ${tableName}${totalAmount > 0 ? ` • ₹${totalAmount.toLocaleString('en-IN')}` : ''}`
-        : isAddOn
-        ? `➕ Added Round #${roundNumber}: ` +
-          (items.length > 0
-            ? items
-                .slice(0, 3)
-                .map((it: any) => `${it.quantity || 1}x ${it.itemName || it.name || 'Item'}`)
-                .join(', ') + (items.length > 3 ? ` +${items.length - 3} more` : '')
-            : 'Additional items ordered')
         : items.length > 0
         ? items
             .slice(0, 3)
             .map((it: any) => `${it.quantity || 1}x ${it.itemName || it.name || 'Item'}`)
             .join(', ') + (items.length > 3 ? ` +${items.length - 3} more` : '')
-        : event.orderDetails?.itemsSummary || (eventType === 'STATUS_CHANGED' ? `Order status updated to ${newStatus}` : 'Order update');
+        : event.orderDetails?.itemsSummary || (eventType === 'STATUS_CHANGED' ? `Status: ${newStatus}` : 'Order update');
 
     const notifItem: OrderNotificationItem = {
       id: `notif_${orderId}_${Date.now()}`,
@@ -359,13 +315,8 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       orderStatus: isBillRequest ? 'BILL_REQUESTED' : newStatus,
       oldStatus,
       eventType,
-      isAddOn,
-      roundNumber,
-      orderTypeId: rawOrderTypeId > 0 ? rawOrderTypeId : undefined,
-      orderTypeName: rawOrderTypeName || resolvedOrderType,
-      deliveryType: event.deliveryType || event.DeliveryType || resolvedOrderType,
-      isDeliveryOrder: resolvedIsDelivery,
-      isHomeDelivery: resolvedIsDelivery,
+      orderTypeId: event.orderTypeId || event.orderDetails?.orderTypeId,
+      orderTypeName: event.orderTypeName || event.deliveryType || event.orderDetails?.orderTypeName,
       pickupToken: pickupToken ? String(pickupToken) : undefined,
       tokenNumber: tokenNumber !== undefined ? tokenNumber : undefined,
       stations: stations || undefined,
@@ -598,7 +549,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       const statusUpper = currentStatus.toUpperCase();
       const isKitchenPrepStatus = statusUpper === 'PREPARING' || statusUpper === 'READY' || statusUpper === 'SERVED';
 
-      if (isWaiterOrder && !isNew && isKitchenPrepStatus) {
+      if (isWaiterOrder && (isNew || isKitchenPrepStatus)) {
         return;
       }
 
@@ -612,12 +563,9 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
               .join(', ') + (items.length > 3 ? ` +${items.length - 3} more` : '')
           : (isStatusChanged ? `Status changed to ${currentStatus}` : 'Items ordered');
 
-      const resolvedOrderType = resolveOrderTypeLabel(order);
-      const resolvedIsDelivery = checkIsDeliveryOrder(order);
       const tableName =
-        resolvedOrderType === 'Dine-In'
-          ? (resolveKotTableName(order) || (order.tableId ? `Table #${order.tableId}` : 'Dine-In'))
-          : resolvedOrderType;
+        order.tableName ||
+        (order.tableId ? `Table #${order.tableId}` : order.orderTypeName || 'Dine-In');
 
       const customerName =
         order.customerName ||
@@ -648,20 +596,9 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         itemsSummary,
         orderStatus: currentStatus,
         oldStatus: prevStatus,
-        eventType: statusUpper.includes('BILL')
-          ? 'REQUEST_BILL'
-          : statusUpper === 'SETTLED'
-          ? 'SETTLED'
-          : statusUpper === 'CANCELLED'
-          ? 'CANCELLED'
-          : isNew && !isKitchenPrepStatus
-          ? 'NEW_ORDER'
-          : 'STATUS_CHANGED',
+        eventType: isNew ? 'NEW_ORDER' : 'STATUS_CHANGED',
         orderTypeId: order.orderTypeId,
-        orderTypeName: order.orderTypeName || resolvedOrderType,
-        deliveryType: resolvedOrderType,
-        isDeliveryOrder: resolvedIsDelivery,
-        isHomeDelivery: resolvedIsDelivery,
+        orderTypeName: order.orderTypeName,
         pickupToken: pickupToken ? String(pickupToken) : undefined,
         tokenNumber: tokenNumber !== undefined ? tokenNumber : undefined,
         stations: stations || undefined,
@@ -706,6 +643,13 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       const withoutSameOrders = state.notifications.filter((n) => !newOrderIds.has(n.orderId));
       const combined = [...newNotifications, ...withoutSameOrders].slice(0, 50);
       const unreadCount = combined.filter((n) => !n.isRead).length;
+
+      while (currentKnownIds.size > 500) {
+        const oldest = currentKnownIds.values().next().value;
+        if (oldest === undefined) break;
+        currentKnownIds.delete(oldest);
+        currentKnownStatuses.delete(oldest);
+      }
 
       set({
         notifications: combined,

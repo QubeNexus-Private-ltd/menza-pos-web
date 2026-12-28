@@ -85,6 +85,8 @@ function resolveActiveStageIndex(status?: string | null, isConnected?: boolean):
   return 0;
 }
 
+const RAZORPAY_EXTERNAL_SIGNUP_URL = 'https://dashboard.razorpay.com/signup';
+
 export const RazorpayOnboardingPrepPanel: React.FC<RazorpayOnboardingPrepPanelProps> = ({
   oauthStatus,
   partnerStatus,
@@ -92,7 +94,6 @@ export const RazorpayOnboardingPrepPanel: React.FC<RazorpayOnboardingPrepPanelPr
   inviteCopying,
   onConnectOAuth,
   onCopyOwnerLink,
-  onOpenEmbeddedWizard,
 }) => {
   const [showChecklist, setShowChecklist] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
@@ -102,6 +103,8 @@ export const RazorpayOnboardingPrepPanel: React.FC<RazorpayOnboardingPrepPanelPr
   };
 
   const isOAuthDisabled = oauthLoading || oauthStatus?.isOAuthConfigured === false;
+  const externalSignupUrl =
+    oauthStatus?.coBrandedOnboardingUrl?.trim() || RAZORPAY_EXTERNAL_SIGNUP_URL;
   const activeStageIndex = resolveActiveStageIndex(
     partnerStatus?.status && partnerStatus.status !== 'NOT_STARTED'
       ? partnerStatus.status
@@ -216,44 +219,19 @@ export const RazorpayOnboardingPrepPanel: React.FC<RazorpayOnboardingPrepPanelPr
               </span>
             </div>
             <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
-              Create your merchant account &amp; complete KYC via Razorpay. Embedded in-app creation arrives once Partner Onboarding API is enabled.
+              Sign up directly on Razorpay and complete KYC there. Once your account is active, return here and click <strong>Connect Razorpay</strong>.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {onOpenEmbeddedWizard ? (
-              <button
-                type="button"
-                onClick={onOpenEmbeddedWizard}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#161B22] border border-[#2563EB]/30 hover:bg-blue-50 dark:hover:bg-blue-950/40 px-3 py-2 text-xs font-extrabold text-[#1D4ED8] dark:text-blue-300 transition-colors cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>
-                  {partnerStatus && partnerStatus.status !== 'NOT_STARTED'
-                    ? `Resume Onboarding (${partnerStatus.status.replace(/_/g, ' ')})`
-                    : 'Create Account Here'}
-                </span>
-              </button>
-            ) : oauthStatus?.coBrandedOnboardingUrl ? (
-              <a
-                href={oauthStatus.coBrandedOnboardingUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#161B22] border border-[#2563EB]/30 hover:bg-blue-50 dark:hover:bg-blue-950/40 px-3 py-2 text-xs font-extrabold text-[#1D4ED8] dark:text-blue-300 transition-colors"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Create Razorpay Account</span>
-              </a>
-            ) : (
-              <button
-                type="button"
-                onClick={onConnectOAuth}
-                disabled={isOAuthDisabled}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#161B22] border border-[#2563EB]/30 hover:bg-blue-50 dark:hover:bg-blue-950/40 disabled:opacity-50 px-3 py-2 text-xs font-extrabold text-[#1D4ED8] dark:text-blue-300 transition-colors cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Sign Up via Razorpay</span>
-              </button>
-            )}
+            <a
+              href={externalSignupUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#161B22] border border-[#2563EB]/30 hover:bg-blue-50 dark:hover:bg-blue-950/40 px-3 py-2 text-xs font-extrabold text-[#1D4ED8] dark:text-blue-300 transition-colors"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>Sign Up on Razorpay</span>
+            </a>
             <button
               type="button"
               onClick={() => setShowChecklist((prev) => !prev)}

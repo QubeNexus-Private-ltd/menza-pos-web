@@ -47,6 +47,7 @@ import {
   ChevronRight,
   RefreshCw,
   Bluetooth,
+  RotateCcw,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { WebPrinterService, type PrintNoticeEvent } from '@/services/webPrinterService';
@@ -572,6 +573,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
         { href: '/pos', label: 'POS Terminal', icon: ShoppingBag, highlight: true },
         { href: '/orders', label: 'Orders & History', icon: Receipt },
+        { href: '/refunds', label: 'Refund Statement', icon: RotateCcw },
         { href: '/reviews', label: 'Reviews & Feedback', icon: Star },
         { href: '/kitchen', label: 'Kitchen & KDS', icon: ChefHat },
         ...(isReservationsMenuVisible && isAdvanceBookingAllowed ? [{ href: '/reservations', label: 'Reservations', icon: CalendarDays }] : []),

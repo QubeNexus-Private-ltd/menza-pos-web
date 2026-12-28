@@ -217,11 +217,18 @@ export const PinLockView: React.FC<PinLockViewProps> = ({
       try {
         const result = await unlockWithPin(pinToVerify, cleanMobile);
         if (result.success) {
+          // Read fresh state from Zustand after unlockWithPin() updates it;
+          // closure variables `activeStaffName`/`user` still hold the previous operator.
+          const freshState = useAuthStore.getState();
+          const verifiedMobile = (freshState.user?.mobile || cleanMobile)
+            .replace(/[^0-9]/g, '')
+            .slice(-10);
           storeRecentStaff({
-            mobile: cleanMobile,
-            name: activeStaffName || user?.name,
-            role: user?.roles?.[0] || 'Staff',
+            mobile: verifiedMobile,
+            name: freshState.activeStaffName || freshState.user?.name,
+            role: freshState.user?.roles?.[0] || 'Staff',
           });
+          setRecentStaff(getStoredRecentStaff());
           if (onSuccess) {
             onSuccess();
           }
@@ -239,7 +246,7 @@ export const PinLockView: React.FC<PinLockViewProps> = ({
         setIsVerifying(false);
       }
     },
-    [isVerifying, mobile, unlockWithPin, activeStaffName, user, onSuccess]
+    [isVerifying, mobile, unlockWithPin, onSuccess]
   );
 
   const handleKeyPress = useCallback(
@@ -331,7 +338,11 @@ export const PinLockView: React.FC<PinLockViewProps> = ({
 
   const restName = activeRestaurant?.restaurantName || 'Menza Restaurant POS';
   const restSubtitle = activeRestaurant?.city || activeRestaurant?.address || 'Terminal Active';
-  const operatorLabel = activeStaffName || user?.name || null;
+  const selectedRecent = recentStaff.find((s) => s.mobile === mobile);
+  const loggedInMobile = (user?.mobile || '').replace(/[^0-9]/g, '').slice(-10);
+  const operatorLabel =
+    selectedRecent?.name ||
+    (mobile && mobile === loggedInMobile ? activeStaffName || user?.name : null);
   const operatorInitial = operatorLabel ? operatorLabel.charAt(0).toUpperCase() : 'O';
 
   // Tactile sublabels for POS dialpad

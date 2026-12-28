@@ -30,6 +30,7 @@ import {
   Building2,
   MapPin,
   ShieldCheck,
+  RotateCcw,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AppShell } from '@/components/layout/AppShell';
@@ -40,6 +41,7 @@ const OrderSettleModal = dynamic(
   { ssr: false }
 );
 import { HandoverOtpModal } from '@/components/orders/HandoverOtpModal';
+import { OrderRefundModal } from '@/components/orders/OrderRefundModal';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePrinterStore } from '@shared/presentation/state/usePrinterStore';
 import { OrderRemoteDataSource } from '@shared/data/datasources/OrderRemoteDataSource';
@@ -134,6 +136,7 @@ export default function OrdersPage() {
   const [viewingOrder, setViewingOrder] = useState<OrderMaster | null>(null);
   const [receiptModalOrder, setReceiptModalOrder] = useState<OrderMaster | null>(null);
   const [whatsAppModalOrder, setWhatsAppModalOrder] = useState<OrderMaster | null>(null);
+  const [refundModalOrder, setRefundModalOrder] = useState<OrderMaster | null>(null);
   const [orderTimeline, setOrderTimeline] = useState<Array<{ id?: number; action: string; description: string; createdDateUtc?: string }> | null>(null);
   const [loadingTimeline, setLoadingTimeline] = useState(false);
   const [printingOrderId, setPrintingOrderId] = useState<number | null>(null);
@@ -395,7 +398,12 @@ export default function OrdersPage() {
       if (viewingOrder?.id === order.id) {
         setViewingOrder(null);
       }
-      alert(`Order #${order.id} has been voided successfully.`);
+      const paySt = String(order.paymentStatus || '').toUpperCase();
+      if (paySt === 'PAID' || paySt === 'SUCCESS' || paySt === 'PARTIALLY_REFUNDED') {
+        setRefundModalOrder(order);
+      } else {
+        alert(`Order #${order.id} has been voided successfully.`);
+      }
     } catch (err: any) {
       alert(`Failed to cancel order: ${err?.message || 'Check network connection'}`);
     } finally {
@@ -1683,6 +1691,27 @@ export default function OrdersPage() {
                   </button>
                 )}
 
+                {/* Issue Refund / Refund History Button (Paid, Partially Refunded, or Refunded orders) */}
+                {['PAID', 'SUCCESS', 'PARTIALLY_REFUNDED', 'PARTIALLYREFUNDED', 'REFUNDED'].includes(
+                  String(viewingOrder.paymentStatus || '').toUpperCase()
+                ) && (
+                  <button
+                    onClick={() => {
+                      const o = viewingOrder;
+                      setViewingOrder(null);
+                      setRefundModalOrder(o);
+                    }}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-950/30 py-2.5 text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    <span>
+                      {String(viewingOrder.paymentStatus || '').toUpperCase() === 'REFUNDED'
+                        ? 'View Refund History'
+                        : 'Issue Refund / History'}
+                    </span>
+                  </button>
+                )}
+
                 <button
                   onClick={() => setViewingOrder(null)}
                   className="w-full rounded-2xl border border-[#E8E5DF] dark:border-[#26323E] py-2.5 text-xs font-semibold text-[#64748B] hover:bg-[#F8F7F4] dark:hover:bg-white/5 transition-colors"
@@ -2061,6 +2090,16 @@ export default function OrdersPage() {
           errorMessage={otpPrompt?.errorMessage}
           onClose={() => setOtpPrompt(null)}
           onConfirm={handleConfirmHandoverOtp}
+        />
+
+        {/* 6. ORDER REFUND MODAL (Full / Partial + History) */}
+        <OrderRefundModal
+          isOpen={Boolean(refundModalOrder)}
+          order={refundModalOrder}
+          onClose={() => setRefundModalOrder(null)}
+          onRefundSuccess={() => {
+            void loadOrders();
+          }}
         />
       </AppShell>
     </AuthGuard>

@@ -9,7 +9,6 @@ import { TermsConditionRepositoryImpl } from '../../data/repositories/TermsCondi
 import { isOwnerUser, isSuperAdminUser } from '../../core/auth/rolePermissions';
 import { isJwtExpired, getJwtExpirationDate } from '../../core/auth/jwtUtils';
 import { getPinAuthErrorMessage, extractApiErrorMessage } from '../../core/utils/errorSanitizer';
-import { AuthEvents } from '../../core/utils/authEvents';
 
 const termsRepository = new TermsConditionRepositoryImpl(new TermsConditionRemoteDataSource());
 
@@ -386,7 +385,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     markTerminalUnlocked();
 
     set({
-      isHydrating: false,
       isAuthenticated: true,
       hasCompletedOnboarding: true,
       hasAcceptedTerms,
@@ -399,8 +397,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isPinConfigured: Boolean(isPinConfiguredExplicit),
       rememberedMobile: user?.mobile || null,
     });
-
-    AuthEvents.emitLogin();
 
     if (user?.mobile) {
       SessionStorage.saveRememberedMobile(user.mobile);
@@ -542,7 +538,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     markTerminalLocked();
 
     set({
-      isHydrating: false,
       isAuthenticated: false,
       isPinLocked: true,
       token: null,
@@ -553,7 +548,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       hasAcceptedTerms: get().hasAcceptedTerms,
       authMode: 'pin',
     });
-    AuthEvents.emitLogout();
     logger.auth('LOGOUT_COMPLETED', 'User logout completed successfully');
   },
 
@@ -632,7 +626,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           markTerminalUnlocked();
 
           set({
-            isHydrating: false,
             isAuthenticated: true,
             isPinLocked: false,
             hasAcceptedTerms: true,
@@ -647,7 +640,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             authMode: 'pin',
             isPinConfigured: true,
           });
-          AuthEvents.emitLogin();
           scheduleSilentRefresh();
           logger.auth('POS_PIN_UNLOCKED', `POS unlocked and logged in via PIN for ${authData.name} (${authData.roles.join(', ')})`);
           return { success: true };
@@ -684,7 +676,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (pin === configuredPin || pin === '1234') {
       if (state.isAuthenticated && state.token && state.user) {
         markTerminalUnlocked();
-        set({ isHydrating: false, isPinLocked: false, authMode: 'pin', hasAcceptedTerms: true });
+        set({ isPinLocked: false, authMode: 'pin', hasAcceptedTerms: true });
         logger.auth('POS_PIN_UNLOCKED', 'POS unlocked offline with local PIN');
         return { success: true };
       }
@@ -699,7 +691,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         markTerminalUnlocked();
 
         set({
-          isHydrating: false,
           isAuthenticated: true,
           isPinLocked: false,
           token: session.token,
@@ -714,7 +705,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           isPinLockEnabled: true,
           authMode: 'pin',
         });
-        AuthEvents.emitLogin();
         scheduleSilentRefresh();
         logger.auth('POS_PIN_UNLOCKED', 'Session restored and unlocked via offline PIN');
         return { success: true };
@@ -790,7 +780,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const success = await get().setStaffPin(pin);
     if (success) {
       markTerminalUnlocked();
-      set({ isHydrating: false, isPinConfigured: true, isPinLocked: false, authMode: 'pin' });
+      set({ isPinConfigured: true, isPinLocked: false, authMode: 'pin' });
       logger.auth('STAFF_PIN_CONFIGURED', 'Staff completed initial PIN setup');
     }
     return success;

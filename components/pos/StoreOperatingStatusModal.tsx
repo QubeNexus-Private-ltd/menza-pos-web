@@ -61,6 +61,7 @@ export const StoreOperatingStatusModal: React.FC<StoreOperatingStatusModalProps>
   };
 
   const currentStatus = status?.status || 'OPEN';
+  const isScheduleMode = status?.orderingMode === 'SCHEDULE';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
@@ -144,6 +145,35 @@ export const StoreOperatingStatusModal: React.FC<StoreOperatingStatusModalProps>
             Change Store Operating State
           </label>
 
+          {/* 0. Auto Schedule (Daily Hours) */}
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => handleUpdate({ mode: 'SCHEDULE', pauseMinutes: 0 })}
+            className={`w-full flex items-center justify-between rounded-2xl border p-4 text-left transition-all ${
+              isScheduleMode
+                ? 'border-[#DE8626] bg-amber-500/10 shadow-sm'
+                : 'border-[#E7E1DA] dark:border-[#2B3540] hover:border-[#DE8626]/60 bg-[#FAF7F2] dark:bg-[#151A20]'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Clock className="h-5 w-5 text-[#DE8626] shrink-0" />
+              <div>
+                <span className="text-sm font-bold text-[#1E2930] dark:text-[#F3F4F6] block">
+                  Auto Schedule (Daily Hours)
+                </span>
+                <span className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                  {status?.openingTime && status?.closingTime
+                    ? `Follow ${status.openingTime} – ${status.closingTime} automatically (Last order: ${status.lastOrderTime || status.closingTime})`
+                    : 'Open and close automatically based on configured hours'}
+                </span>
+              </div>
+            </div>
+            {isScheduleMode && (
+              <CheckCircle2 className="h-5 w-5 text-[#DE8626] shrink-0" />
+            )}
+          </button>
+
           {/* 1. Resume / Open */}
           <button
             type="button"
@@ -205,7 +235,6 @@ export const StoreOperatingStatusModal: React.FC<StoreOperatingStatusModalProps>
                   isAccepting: false,
                   pauseMinutes: pauseDuration,
                   reason: pauseReason || 'Kitchen rush',
-                  mode: 'MANUAL',
                 })
               }
               className="w-full mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 py-2.5 text-xs font-bold hover:bg-amber-500/25 transition-colors"

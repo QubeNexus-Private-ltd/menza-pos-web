@@ -13,6 +13,7 @@ import {
   Platform,
   Keyboard,
   KeyboardAvoidingView,
+  Image,
 } from 'react-native';
 import {
   X,
@@ -22,18 +23,16 @@ import {
   IndianRupee,
   Smartphone,
   Globe,
-  Sparkles,
   Percent,
   Calculator,
   Printer,
-  ChevronRight,
   Utensils,
-  User,
   Clock,
+  QrCode,
+  Split,
+  Building2,
 } from 'lucide-react-native';
-import { Colors } from '../../core/theme/colors';
 import { Typography } from '../../core/theme/typography';
-import { Spacing } from '../../core/theme/spacing';
 import { OrderMaster, SettleOrderRequest, SettleOrderResponse } from '../../domain/models/Order';
 import { OrderRemoteDataSource } from '../../data/datasources/OrderRemoteDataSource';
 import { RestaurantConfigRemoteDataSource } from '../../data/datasources/RestaurantConfigRemoteDataSource';
@@ -43,6 +42,11 @@ import { getSanitizedErrorMessage } from '../../core/utils/errorSanitizer';
 import { OrderEvents } from '../../core/utils/orderEvents';
 import { WalletEvents } from '../../core/utils/walletEvents';
 import { apiCacheManager } from '../../core/network/apiClient';
+import {
+  isPlatformBilledOrderType,
+  isUpiQrSuppressedOrderType,
+  PLATFORM_BILLING_INFO,
+} from '../../core/constants/appConstants';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const orderDataSource = new OrderRemoteDataSource();
@@ -65,14 +69,29 @@ export const CashierSettlementModal: React.FC<CashierSettlementModalProps> = ({
   onClose,
   onSettlementSuccess,
 }) => {
-  const { connectedDevice, printReceipt, isPrinting } = usePrinterStore();
+  const connectedDevice = usePrinterStore((s) => s.connectedDevice);
+  const printReceipt = usePrinterStore((s) => s.printReceipt);
+  const isPrinting = usePrinterStore((s) => s.isPrinting);
   const [paymentMode, setPaymentMode] = useState<string>('CASH');
   const [discountText, setDiscountText] = useState<string>('');
   const [tenderedText, setTenderedText] = useState<string>('');
   const [remarks, setRemarks] = useState<string>('');
   const [autoPrint, setAutoPrint] = useState<boolean>(true);
   const [settling, setSettling] = useState<boolean>(false);
-  const [storeGst, setStoreGst] = useState<{ gstNumber?: string; cgstRate: number; sgstRate: number } | null>(null);
+  const [splitCash, setSplitCash] = useState<string>('');
+  const [splitDigital, setSplitDigital] = useState<string>('');
+  const [splitDigitalMode, setSplitDigitalMode] = useState<'UPI' | 'CARD'>('UPI');
+  const [showB2bFields, setShowB2bFields] = useState<boolean>(false);
+  const [customerGstin, setCustomerGstin] = useState<string>('');
+  const [showUpiQr, setShowUpiQr] = useState<boolean>(false);
+  const [storeGst, setStoreGst] = useState<{
+    gstNumber?: string;
+    cgstRate: number;
+    sgstRate: number;
+    upiId?: string;
+    upiPayeeName?: string;
+    printUpiQrOnReceipts?: boolean;
+  } | null>(null);
   const scrollViewRef = useRef<ScrollView>(null);
   const [keyboardHeight, setKeyboardHeight] = useState<number>(0);
 
@@ -106,10 +125,23 @@ export const CashierSettlementModal: React.FC<CashierSettlementModalProps> = ({
   useEffect(() => {
     if (visible && order) {
       const initialMode = (order.paymentMode || 'CASH').toUpperCase();
-      setPaymentMode(['CASH', 'CARD', 'UPI', 'ONLINE'].includes(initialMode) ? initialMode : 'CASH');
+      setPaymentMode(
+        ['CASH', 'CARD', 'UPI', 'ONLINE', 'SPLIT', 'DUE'].includes(initialMode)
+          ? initialMode
+          : initialMode.startsWith('SPLIT')
+          ? 'SPLIT'
+          : 'CASH'
+      );
       setDiscountText('');
       setRemarks('');
       setTenderedText('');
+      setShowB2bFields(false);
+      setCustomerGstin('');
+      setShowUpiQr(false);
+      setSplitDigitalMode('UPI');
+      const totalAmt = Math.max(0, Number(order.totalAmount || 0));
+      setSplitCash(totalAmt > 0 ? String(Math.floor(totalAmt / 2)) : '');
+      setSplitDigital(totalAmt > 0 ? String(Math.ceil(totalAmt / 2)) : '');
 
       const targetRestId = order.restaurantId || restaurantId;
       if (targetRestId && targetRestId > 0) {
@@ -120,6 +152,9 @@ export const CashierSettlementModal: React.FC<CashierSettlementModalProps> = ({
               gstNumber: cfg.gstNumber?.trim() || undefined,
               cgstRate: cfg.cgstPercentage ?? 2.5,
               sgstRate: cfg.sgstPercentage ?? 2.5,
+              upiId: (cfg.bankerUpiId || (cfg as any)?.upiId || '').trim() || undefined,
+              upiPayeeName: cfg.bankerAccountHolderName || cfg.restaurantName || restaurantName || undefined,
+              printUpiQrOnReceipts: cfg.printUpiQrOnReceipts !== false,
             });
           })
           .catch(() => {
@@ -199,12 +234,69 @@ export const CashierSettlementModal: React.FC<CashierSettlementModalProps> = ({
     };
   }, [order, discountText, tenderedText, storeGst]);
 
+  const targetPayable = calculations.advancePaid > 0 ? calculations.balanceDue : calculations.netTotal;
+  const numSplitCash = parseFloat(splitCash) || 0;
+  const numSplitDigital = parseFloat(splitDigital) || 0;
+  const splitTotal = numSplitCash + numSplitDigital;
+  const isSplitBalanced = Math.abs(splitTotal - targetPayable) < 0.01;
+
+  const isPlatformBilled = Boolean(
+    order &&
+      isPlatformBilledOrderType({
+        orderType: order.orderTypeName,
+        orderTypeId: order.orderTypeId,
+        isDeliveryOrder: order.isDeliveryOrder,
+        isEcoSection95: order.isEcoSection95,
+        billedByPlatform: order.isBilledByPlatform,
+      })
+  );
+  const isUpiQrSuppressed = Boolean(
+    order &&
+      isUpiQrSuppressedOrderType({
+        orderType: order.orderTypeName,
+        orderTypeId: order.orderTypeId,
+        isDeliveryOrder: order.isDeliveryOrder,
+        isEcoSection95: order.isEcoSection95,
+        billedByPlatform: order.isBilledByPlatform,
+      })
+  );
+  const resolvedUpiId = (storeGst?.upiId || '').trim();
+  const upiPayable = paymentMode === 'SPLIT' ? numSplitDigital : targetPayable;
+  const canShowUpiQr =
+    !isUpiQrSuppressed &&
+    Boolean(resolvedUpiId) &&
+    upiPayable > 0 &&
+    (paymentMode === 'UPI' || (paymentMode === 'SPLIT' && splitDigitalMode === 'UPI'));
+
+  const upiQrUri = useMemo(() => {
+    if (!canShowUpiQr || !order) return '';
+    const payee = storeGst?.upiPayeeName || order.restaurantName || restaurantName || 'Menza';
+    const intent = `upi://pay?pa=${encodeURIComponent(resolvedUpiId)}&pn=${encodeURIComponent(
+      payee
+    )}&am=${upiPayable.toFixed(2)}&tr=${order.id}&cu=INR`;
+    return `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(intent)}`;
+  }, [canShowUpiQr, order, resolvedUpiId, storeGst?.upiPayeeName, restaurantName, upiPayable]);
+
   const handleQuickTender = (amt: number) => {
     setTenderedText(amt.toString());
   };
 
   const handleConfirmSettlement = async () => {
     if (!order) return;
+
+    if (paymentMode === 'SPLIT' && !isSplitBalanced) {
+      Alert.alert(
+        'Split Mismatch',
+        `Split total (₹${splitTotal.toFixed(2)}) must match payable total (₹${targetPayable.toFixed(2)}).`
+      );
+      return;
+    }
+
+    const cleanGstin = customerGstin.trim().toUpperCase();
+    if (showB2bFields && cleanGstin && cleanGstin.length !== 15) {
+      Alert.alert('Invalid GSTIN', 'Customer GSTIN must be exactly 15 characters.');
+      return;
+    }
 
     try {
       setSettling(true);
@@ -226,14 +318,33 @@ export const CashierSettlementModal: React.FC<CashierSettlementModalProps> = ({
         return;
       }
 
+      const remarkParts: string[] = [];
+      if (paymentMode === 'SPLIT') {
+        remarkParts.push(`Split: Cash ₹${numSplitCash.toFixed(2)} + ${splitDigitalMode} ₹${numSplitDigital.toFixed(2)}`);
+      }
+      if (paymentMode === 'DUE') {
+        remarkParts.push('Payment Due / Credit Account');
+      }
+      if (showB2bFields && cleanGstin) {
+        remarkParts.push(`B2B GSTIN: ${cleanGstin}`);
+      }
+      if (remarks.trim()) {
+        remarkParts.push(remarks.trim());
+      }
+
       const requestPayload: SettleOrderRequest = {
         orderId: targetOrderId,
         paymentMode,
         discountAmount: calculations.discountVal > 0 ? calculations.discountVal : 0,
-        tenderedAmount: paymentMode === 'CASH' && calculations.tenderedVal > 0 ? calculations.tenderedVal : undefined,
+        tenderedAmount:
+          paymentMode === 'CASH' && calculations.tenderedVal > 0
+            ? calculations.tenderedVal
+            : paymentMode === 'SPLIT'
+            ? numSplitCash
+            : undefined,
         changeAmount: paymentMode === 'CASH' && calculations.changeToReturn > 0 ? calculations.changeToReturn : undefined,
         billingMode: 'POST_PAID',
-        remarks: remarks.trim() || undefined,
+        remarks: remarkParts.length > 0 ? remarkParts.join(' | ') : undefined,
         orderStatus: 'Settled',
       };
 
@@ -273,7 +384,7 @@ export const CashierSettlementModal: React.FC<CashierSettlementModalProps> = ({
 
             const receiptData: ReceiptData = {
               orderId: String(order.orderNumber || order.id),
-              orderNumber: String(order.orderNumber || order.id),
+              orderNumber: String(order.invoiceNumber || order.orderNumber || order.id),
               pickupToken: order.pickupToken,
               restaurantName: order.restaurantName || restaurantName || 'Menza Bistro',
               address: effectiveAddress || undefined,
@@ -285,20 +396,43 @@ export const CashierSettlementModal: React.FC<CashierSettlementModalProps> = ({
               source: order.source || order.tableName || undefined,
               tableName: order.source || order.tableName || undefined,
               orderType: order.orderTypeName || 'Dine-In',
+              orderTypeId: order.orderTypeId,
+              isEcoSection95: isPlatformBilled,
+              billedByPlatform: isPlatformBilled,
+              billedBy: isPlatformBilled
+                ? order.platformLegalName || PLATFORM_BILLING_INFO.legalName
+                : order.restaurantName || restaurantName || 'Menza Bistro',
+              platformLegalName: order.platformLegalName || PLATFORM_BILLING_INFO.legalName,
+              platformGstin: order.platformGstin || order.ecoGstNumber || PLATFORM_BILLING_INFO.gstin,
+              platformAddress: order.platformAddress || PLATFORM_BILLING_INFO.address,
+              platformStateCode: order.platformStateCode || PLATFORM_BILLING_INFO.stateCode,
+              platformStateName: order.platformStateName || PLATFORM_BILLING_INFO.stateName,
+              foodInvoiceNumber: order.foodInvoiceNumber || order.invoiceNumber,
+              platformInvoiceNumber: order.platformInvoiceNumber,
+              deliveryFee: order.deliveryFee,
+              deliveryGstAmount: order.deliveryGstAmount,
+              platformFee: order.platformFee,
+              platformFeeGstAmount: order.platformFeeGstAmount,
               items: itemsList.map((it) => ({
                 itemName: it.itemName,
                 quantity: it.quantity,
                 unitPrice: it.unitPrice,
                 totalPrice: it.totalPrice || it.quantity * it.unitPrice,
                 cookingInstruction: it.cookingInstruction,
+                hsnCode: it.hsnCode,
               })),
-              subtotal: calculations.taxableAmount,
+              subtotal: calculations.baseSubtotal,
+              discountAmount: calculations.discountVal > 0 ? calculations.discountVal : undefined,
               cgstAmount: calculations.hasGst ? calculations.cgst : undefined,
               sgstAmount: calculations.hasGst ? calculations.sgst : undefined,
               cgstPercentage: calculations.hasGst ? calculations.cgstRate : undefined,
               sgstPercentage: calculations.hasGst ? calculations.sgstRate : undefined,
               taxAmount: calculations.totalTax,
               grandTotal: calculations.netTotal,
+              paymentMode,
+              upiId: resolvedUpiId || undefined,
+              upiPayeeName: storeGst?.upiPayeeName || order.restaurantName || restaurantName || 'Menza Bistro',
+              showUpiQr: !isUpiQrSuppressed && storeGst?.printUpiQrOnReceipts !== false,
               date: new Date(),
             };
 
@@ -481,6 +615,8 @@ export const CashierSettlementModal: React.FC<CashierSettlementModalProps> = ({
                   { key: 'CASH', label: 'Cash', icon: IndianRupee },
                   { key: 'UPI', label: 'UPI / QR', icon: Smartphone },
                   { key: 'CARD', label: 'Card / POS', icon: CreditCard },
+                  { key: 'SPLIT', label: 'Split', icon: Split },
+                  { key: 'DUE', label: 'Due', icon: Clock },
                   { key: 'ONLINE', label: 'Online', icon: Globe },
                 ].map((mode) => {
                   const isSelected = paymentMode === mode.key;
@@ -489,7 +625,13 @@ export const CashierSettlementModal: React.FC<CashierSettlementModalProps> = ({
                     <TouchableOpacity
                       key={`mode-${mode.key}`}
                       style={[styles.modeCard, isSelected && styles.modeCardSelected]}
-                      onPress={() => setPaymentMode(mode.key)}
+                      onPress={() => {
+                        setPaymentMode(mode.key);
+                        if (mode.key === 'SPLIT') {
+                          setSplitCash(String(Math.floor(targetPayable / 2)));
+                          setSplitDigital(String(Math.ceil(targetPayable / 2)));
+                        }
+                      }}
                       activeOpacity={0.8}
                     >
                       <IconComponent size={16} color={isSelected ? '#FFFFFF' : '#8C7A6B'} />
@@ -500,6 +642,130 @@ export const CashierSettlementModal: React.FC<CashierSettlementModalProps> = ({
                   );
                 })}
               </View>
+            </View>
+
+            {/* 5b. Split Payment Inputs (Cash + Digital) */}
+            {paymentMode === 'SPLIT' && (
+              <View style={styles.sectionContainer}>
+                <View style={styles.sectionHeaderRow}>
+                  <Split size={13} color="#DE8626" />
+                  <Text style={styles.sectionLabel}>SPLIT PAYMENT BREAKDOWN</Text>
+                </View>
+                <View style={styles.cashCalculatorBox}>
+                  <View style={styles.tenderedInputRow}>
+                    <Text style={styles.tenderedLabel}>Cash Portion:</Text>
+                    <View style={styles.tenderedInputWrap}>
+                      <Text style={styles.currencyPrefix}>₹</Text>
+                      <TextInput
+                        style={styles.tenderedInput}
+                        placeholder="0"
+                        placeholderTextColor="#9CA3AF"
+                        keyboardType="numeric"
+                        value={splitCash}
+                        onChangeText={(txt) => {
+                          setSplitCash(txt);
+                          const c = parseFloat(txt) || 0;
+                          const rem = Math.max(0, targetPayable - c);
+                          setSplitDigital(rem > 0 ? rem.toFixed(2).replace(/\.00$/, '') : '0');
+                        }}
+                      />
+                    </View>
+                  </View>
+                  <View style={[styles.tenderedInputRow, { marginTop: 8 }]}>
+                    <Text style={styles.tenderedLabel}>{splitDigitalMode} Portion:</Text>
+                    <View style={styles.tenderedInputWrap}>
+                      <Text style={styles.currencyPrefix}>₹</Text>
+                      <TextInput
+                        style={styles.tenderedInput}
+                        placeholder="0"
+                        placeholderTextColor="#9CA3AF"
+                        keyboardType="numeric"
+                        value={splitDigital}
+                        onChangeText={setSplitDigital}
+                      />
+                    </View>
+                  </View>
+                  <View style={[styles.quickPillsRow, { marginTop: 8 }]}>
+                    {(['UPI', 'CARD'] as const).map((dm) => (
+                      <TouchableOpacity
+                        key={`split-dm-${dm}`}
+                        style={[
+                          styles.quickPill,
+                          splitDigitalMode === dm && { backgroundColor: '#DE8626', borderColor: '#DE8626' },
+                        ]}
+                        onPress={() => setSplitDigitalMode(dm)}
+                      >
+                        <Text
+                          style={[
+                            styles.quickPillText,
+                            splitDigitalMode === dm && { color: '#FFFFFF' },
+                          ]}
+                        >
+                          Digital: {dm}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  <View style={styles.changeReturnRow}>
+                    <Text style={styles.changeReturnLabel}>Split Sum:</Text>
+                    <Text
+                      style={[
+                        styles.changeReturnValue,
+                        { color: isSplitBalanced ? '#17845A' : '#DC2626' },
+                      ]}
+                    >
+                      ₹{splitTotal.toFixed(2)} / ₹{targetPayable.toFixed(2)}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* 5c. Live Dynamic UPI QR (Dine-In / Counter only) */}
+            {canShowUpiQr && (
+              <View style={styles.sectionContainer}>
+                <TouchableOpacity
+                  style={styles.autoPrintToggleRow}
+                  onPress={() => setShowUpiQr((v) => !v)}
+                  activeOpacity={0.8}
+                >
+                  <QrCode size={15} color="#DE8626" />
+                  <Text style={styles.autoPrintText}>
+                    {showUpiQr ? 'Hide' : 'Show'} Dynamic UPI QR (₹{upiPayable.toFixed(2)})
+                  </Text>
+                </TouchableOpacity>
+                {showUpiQr && Boolean(upiQrUri) && (
+                  <View style={styles.qrPreviewBox}>
+                    <Image source={{ uri: upiQrUri }} style={styles.qrPreviewImage} resizeMode="contain" />
+                    <Text style={styles.qrPreviewCaption}>Scan to pay ₹{upiPayable.toFixed(2)} • {resolvedUpiId}</Text>
+                  </View>
+                )}
+              </View>
+            )}
+
+            {/* 5d. Optional B2B Corporate GSTIN */}
+            <View style={styles.sectionContainer}>
+              <TouchableOpacity
+                style={styles.autoPrintToggleRow}
+                onPress={() => setShowB2bFields((v) => !v)}
+                activeOpacity={0.8}
+              >
+                <Building2 size={15} color="#DE8626" />
+                <Text style={styles.autoPrintText}>
+                  {showB2bFields ? 'Hide' : 'Add'} B2B Customer GSTIN (Optional)
+                </Text>
+              </TouchableOpacity>
+              {showB2bFields && (
+                <TextInput
+                  style={[styles.remarksInput, { marginTop: 8 }]}
+                  placeholder="15-character Customer GSTIN (e.g. 23AABCU9603R1ZM)"
+                  placeholderTextColor="#9CA3AF"
+                  autoCapitalize="characters"
+                  maxLength={15}
+                  value={customerGstin}
+                  onChangeText={(txt) => setCustomerGstin(txt.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15))}
+                />
+              )}
             </View>
 
             {/* 6. Cash Calculator (Visible only when CASH is selected) */}
@@ -996,5 +1262,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  qrPreviewBox: {
+    marginTop: 8,
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#F5D7B5',
+    padding: 12,
+  },
+  qrPreviewImage: {
+    width: 170,
+    height: 170,
+  },
+  qrPreviewCaption: {
+    marginTop: 6,
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#6B5B4E',
   },
 });

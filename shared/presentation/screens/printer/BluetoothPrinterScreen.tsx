@@ -23,7 +23,6 @@ import {
   BluetoothSearching,
   RefreshCw,
   Check,
-  AlertCircle,
   Power,
   FileText,
   Sliders,

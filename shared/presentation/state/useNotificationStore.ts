@@ -18,6 +18,11 @@ export interface OrderNotificationItem {
   eventType?: 'NEW_ORDER' | 'STATUS_CHANGED' | 'SETTLED' | 'CANCELLED' | 'CALL_WAITER' | 'REQUEST_WATER' | 'REQUEST_BILL';
   orderTypeId?: number;
   orderTypeName?: string;
+  deliveryType?: string;
+  isDeliveryOrder?: boolean;
+  isHomeDelivery?: boolean;
+  isAddOn?: boolean;
+  roundNumber?: number;
   pickupToken?: string;
   tokenNumber?: string | number;
   stations?: string;

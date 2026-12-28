@@ -11,7 +11,6 @@ import {
   ScrollView,
   Modal,
   Dimensions,
-  Platform,
   Image,
   Switch,
 } from 'react-native';
@@ -29,32 +28,22 @@ import {
   Sparkles,
   Edit2,
   Trash2,
-  Grid,
-  Layers,
-  ChevronDown,
-  Info,
   Calendar,
   SlidersHorizontal,
   UserCheck,
   Phone,
   ArrowRight,
   Ban,
-  Check,
-  AlertCircle,
   AlertTriangle,
-  Utensils,
   ChevronRight,
-  Eye,
   RefreshCw,
   ShoppingBag,
-  ExternalLink,
   ReceiptIndianRupee as Receipt,
   Printer,
   CreditCard,
   History,
   Lock,
 } from 'lucide-react-native';
-import { Typography } from '../../../core/theme/typography';
 import { Spacing } from '../../../core/theme/spacing';
 import { getSanitizedErrorMessage } from '../../../core/utils/errorSanitizer';
 import { SkeletonLoader } from '../../components/SkeletonLoader';
@@ -124,9 +113,12 @@ const TableCardSkeleton: React.FC = () => (
 );
 
 export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onOpenPos }) => {
-  const { activeRestaurant, user } = useAuthStore();
-  const { subscription: activeSub, plans: subPlans, hasLoaded: subHasLoaded } = useSubscriptionStore();
-  const { activeFloorWaitersCount } = useNotificationStore();
+  const activeRestaurant = useAuthStore((s) => s.activeRestaurant);
+  const user = useAuthStore((s) => s.user);
+  const activeSub = useSubscriptionStore((s) => s.subscription);
+  const subPlans = useSubscriptionStore((s) => s.plans);
+  const subHasLoaded = useSubscriptionStore((s) => s.hasLoaded);
+  const activeFloorWaitersCount = useNotificationStore((s) => s.activeFloorWaitersCount);
   const restId = activeRestaurant?.restaurantId || 0;
 
   const isSuperAdmin = useMemo(() => {
@@ -230,7 +222,7 @@ export const FloorTableScreen: React.FC<FloorTableScreenProps> = ({ onClose, onO
   const [settlementModalVisible, setSettlementModalVisible] = useState<boolean>(false);
   const [orderToSettle, setOrderToSettle] = useState<OrderMaster | null>(null);
 
-  const { printReceipt } = usePrinterStore();
+  const printReceipt = usePrinterStore((s) => s.printReceipt);
 
   const handleOpenTableHistory = async (table: TableMaster) => {
     setSelectedTableAction(null);

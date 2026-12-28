@@ -10,6 +10,8 @@ import {
   Star,
   UtensilsCrossed,
 } from 'lucide-react';
+import { AuthGuard } from '@/components/auth/AuthGuard';
+import { AppShell } from '@/components/layout/AppShell';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import {
   ItemRatingSummaryDTO,
@@ -126,7 +128,9 @@ export default function ReviewsPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+    <AuthGuard>
+      <AppShell>
+        <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-black text-[#172033] dark:text-white">
@@ -470,6 +474,8 @@ export default function ReviewsPage() {
           )}
         </div>
       )}
-    </div>
+        </div>
+      </AppShell>
+    </AuthGuard>
   );
 }

@@ -11,7 +11,6 @@ import {
   ActivityIndicator,
   Alert,
   Dimensions,
-  Platform,
 } from 'react-native';
 import {
   X,
@@ -27,24 +26,16 @@ import {
   RefreshCw,
   Search,
   ReceiptIndianRupee,
-  Calendar,
-  Layers,
   ArrowUpRight,
   ArrowDownRight,
   ChevronDown,
-  ChevronUp,
   ChevronLeft,
   ChevronRight,
   Check,
-  ShieldCheck,
   Package,
   ChefHat,
   History,
   Flame,
-  Filter,
-  Utensils,
-  TrendingDown,
-  Info,
   SlidersHorizontal,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -62,7 +53,6 @@ import {
   SaveRecipePayload,
   StockMovementItem,
   StockLedgerStats,
-  DeductDishPayload,
 } from '../../data/datasources/InventoryRemoteDataSource';
 import { useAuthStore } from '../state/useAuthStore';
 
@@ -3314,36 +3304,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabBar: {
-    flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#EBE5DC',
-    paddingHorizontal: 12,
-    paddingTop: 4,
-  },
-  tabItem: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-    position: 'relative',
-  },
-  tabItemActive: {
-    borderBottomColor: '#DE8626',
-  },
-  tabItemText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#8C7A6B',
-  },
-  tabItemTextActive: {
-    color: '#DE8626',
-  },
   tabBadgeDot: {
     width: 6,
     height: 6,
@@ -3366,12 +3326,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(222, 134, 38, 0.25)',
   },
-  heroCardActive: {
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(22, 163, 74, 0.25)',
-  },
   heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3391,21 +3345,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
     color: '#D96B14',
-    letterSpacing: 0.5,
-  },
-  badgeActive: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(22, 163, 74, 0.12)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  badgeActiveText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#16A34A',
     letterSpacing: 0.5,
   },
   badgePill: {
@@ -3432,18 +3371,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     color: '#7C6F62',
-    lineHeight: 18,
-  },
-  heroTitleActive: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#14532D',
-    marginBottom: 4,
-  },
-  heroDescActive: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: '#166534',
     lineHeight: 18,
   },
   upgradeBtn: {
@@ -4378,50 +4305,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#8C7A6B',
   },
-  sectionHeading: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#8C7A6B',
-    letterSpacing: 0.8,
-    marginTop: 4,
-  },
-  flowStepsContainer: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E8E2D9',
-    gap: 14,
-  },
-  flowStepItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  flowStepNum: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#DE8626',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  flowStepNumText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  flowStepTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#2D2319',
-  },
-  flowStepDesc: {
-    fontSize: 11,
-    color: '#7C6F62',
-    lineHeight: 16,
-    marginTop: 2,
-  },
 
   // 6-Tab Navigation Scroll
   tabBarWrapper: {
@@ -4506,19 +4389,6 @@ const styles = StyleSheet.create({
     shadowRadius: 2,
     elevation: 2,
   },
-  recipeCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#EAE4DA',
-    gap: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 2,
-  },
   recipeCardTop: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -4564,56 +4434,11 @@ const styles = StyleSheet.create({
     borderTopColor: '#F3F4F6',
     gap: 16,
   },
-  recipeCategoryPill: {
-    backgroundColor: '#F3EFEA',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  recipeCategoryText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#8C7A6B',
-  },
-  recipePriceText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#7C6F62',
-    marginTop: 2,
-  },
-  recipeStatusPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  recipeStatusPillGood: {
-    backgroundColor: '#DCFCE7',
-  },
-  recipeStatusPillDraft: {
-    backgroundColor: '#FEF3C7',
-  },
-  recipeStatusText: {
-    fontSize: 10,
-    fontWeight: '800',
-  },
   recipeStatusTextGood: {
     color: '#16A34A',
   },
   recipeStatusTextDraft: {
     color: '#D97706',
-  },
-  recipeMetricsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#FAF7F2',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  recipeMetricItem: {
-    flex: 1,
-    alignItems: 'center',
   },
   recipeMetricLabel: {
     fontSize: 8,
@@ -4625,11 +4450,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: '#2D2319',
-    marginTop: 2,
-  },
-  recipeMetricValSub: {
-    fontSize: 12,
-    fontWeight: '800',
     marginTop: 2,
   },
   recipeActionsRow: {
@@ -5117,27 +4937,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  // Recipe Modal Configurator
-  recipeModalHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E8E2D9',
-  },
-  recipeModalTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#2D2319',
-    marginTop: 1,
-  },
-  recipeModalSub: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#8C7A6B',
-    marginTop: 2,
-  },
+  // Recipe Modal Configurator
   recipeWebBackdrop: {
     position: 'absolute',
     top: 0,

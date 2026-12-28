@@ -135,14 +135,22 @@ export async function syncPendingOfflineOrders(restaurantId?: number): Promise<{
   }
 }
 
+let netInfoUnsubscribe: (() => void) | null = null;
+
 /**
  * Initializes background sync workers:
  * 1. Network reconnection trigger (fires immediately when offline -> online).
  * 2. 30-second periodic heartbeat while online.
  */
 export function startOfflineSyncWorker(restaurantIdProvider: () => number | undefined) {
+  // Clean up any previously registered NetInfo listener before attaching a new one
+  if (netInfoUnsubscribe) {
+    netInfoUnsubscribe();
+    netInfoUnsubscribe = null;
+  }
+
   // Listen for NetInfo reconnect
-  NetInfo.addEventListener((state) => {
+  netInfoUnsubscribe = NetInfo.addEventListener((state) => {
     const isOnline = Boolean(state.isConnected && state.isInternetReachable);
     if (isOnline) {
       const restId = restaurantIdProvider();
@@ -169,6 +177,10 @@ export function startOfflineSyncWorker(restaurantIdProvider: () => number | unde
 }
 
 export function stopOfflineSyncWorker() {
+  if (netInfoUnsubscribe) {
+    netInfoUnsubscribe();
+    netInfoUnsubscribe = null;
+  }
   if (syncTimer) {
     clearInterval(syncTimer);
     syncTimer = null;

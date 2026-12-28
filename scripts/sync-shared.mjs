@@ -7,7 +7,7 @@ const __dirname = path.dirname(__filename);
 
 const possibleSrcDirs = [
   path.resolve(__dirname, '../../Menza/src'),
-  path.resolve('F:/Menza/src'),
+  path.resolve('D:/Menza/src'),
   path.resolve(__dirname, '../../src'),
 ];
 const monorepoSrcDir = possibleSrcDirs.find((d) => fs.existsSync(d)) || possibleSrcDirs[0];

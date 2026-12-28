@@ -18,18 +18,12 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   X,
-  Sparkles,
-  CheckCircle2,
   AlertTriangle,
   History,
   PlusCircle,
-  TrendingDown,
   Download,
-  FileSpreadsheet,
   FileText,
-  Share2,
 } from 'lucide-react-native';
-import { Colors } from '../../core/theme/colors';
 import { Typography } from '../../core/theme/typography';
 import { Spacing } from '../../core/theme/spacing';
 import { StatusBadge } from './StatusBadge';
@@ -59,7 +53,8 @@ export const WalletRechargeModal: React.FC<WalletRechargeModalProps> = ({
   initialTab = 'recharge',
   restaurantId: propRestId,
 }) => {
-  const { activeRestaurant, user } = useAuthStore();
+  const activeRestaurant = useAuthStore((s) => s.activeRestaurant);
+  const user = useAuthStore((s) => s.user);
   const [wallet, setWallet] = useState<RestaurantWallet | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedAmount, setSelectedAmount] = useState<number>(1000);

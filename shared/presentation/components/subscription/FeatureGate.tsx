@@ -28,7 +28,10 @@ export const FeatureGate: React.FC<FeatureGateProps> = ({
   onUpgradePress,
   onClose,
 }) => {
-  const { isFeatureAllowed, isAppAllowed, openRenewalModal, hasLoaded } = useSubscriptionStore();
+  const isFeatureAllowed = useSubscriptionStore((s) => s.isFeatureAllowed);
+  const isAppAllowed = useSubscriptionStore((s) => s.isAppAllowed);
+  const openRenewalModal = useSubscriptionStore((s) => s.openRenewalModal);
+  const hasLoaded = useSubscriptionStore((s) => s.hasLoaded);
 
   // If subscription has not finished loading telemetry yet, render children to prevent layout flicker
   if (!hasLoaded) {

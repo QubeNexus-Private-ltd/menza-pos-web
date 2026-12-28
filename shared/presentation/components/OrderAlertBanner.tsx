@@ -31,9 +31,12 @@ interface OrderAlertBannerProps {
 }
 
 export const OrderAlertBanner: React.FC<OrderAlertBannerProps> = ({ onPress, onSettleOrder }) => {
-  const { latestIncomingOrder, dismissBanner, handleOrderStatusChanged } = useNotificationStore();
-  const { connectedDevice, printReceipt } = usePrinterStore();
-  const { activeRestaurant } = useAuthStore();
+  const latestIncomingOrder = useNotificationStore((s) => s.latestIncomingOrder);
+  const dismissBanner = useNotificationStore((s) => s.dismissBanner);
+  const handleOrderStatusChanged = useNotificationStore((s) => s.handleOrderStatusChanged);
+  const connectedDevice = usePrinterStore((s) => s.connectedDevice);
+  const printReceipt = usePrinterStore((s) => s.printReceipt);
+  const activeRestaurant = useAuthStore((s) => s.activeRestaurant);
   const [isPrintingBill, setIsPrintingBill] = React.useState(false);
 
   useEffect(() => {

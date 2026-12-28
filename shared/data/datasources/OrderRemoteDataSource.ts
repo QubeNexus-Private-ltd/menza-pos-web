@@ -695,8 +695,7 @@ export class OrderRemoteDataSource {
           raw.IsBilledByPlatform ??
           raw.isEcoSection95 ??
           raw.IsEcoSection95 ??
-          isDelivery ??
-          (orderTypeId === 2 || orderTypeId === 3)
+          false
       ),
     };
   }

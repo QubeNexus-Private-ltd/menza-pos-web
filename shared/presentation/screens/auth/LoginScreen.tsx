@@ -31,7 +31,6 @@ import {
   Scale,
   Sparkles,
 } from 'lucide-react-native';
-import { APP_CONSTANTS } from '../../../core/constants/appConstants';
 import { logger, maskMobile } from '../../../core/logging';
 import { getAuthErrorMessage } from '../../../core/utils/errorSanitizer';
 import { AuthRemoteDataSource } from '../../../data/datasources/AuthRemoteDataSource';

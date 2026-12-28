@@ -29,7 +29,7 @@ export const WalletBalanceWidget: React.FC<WalletBalanceWidgetProps> = ({
   variant = 'card',
   style,
 }) => {
-  const { activeRestaurant } = useAuthStore();
+  const activeRestaurant = useAuthStore((s) => s.activeRestaurant);
   const [wallet, setWallet] = useState<RestaurantWallet | null>(null);
   const [loading, setLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);

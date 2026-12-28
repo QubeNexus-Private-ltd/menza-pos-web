@@ -7,6 +7,7 @@ import {
   TextInput,
   StatusBar,
   ScrollView,
+  FlatList,
   ActivityIndicator,
   Dimensions,
   useWindowDimensions,
@@ -19,7 +20,6 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Store,
-  Wifi,
   ShoppingBag,
   Plus,
   Minus,
@@ -42,11 +42,23 @@ import {
   BellRing,
   Flame,
   MapPin,
+  Percent,
+  Clock,
+  PauseCircle,
+  Database,
 } from 'lucide-react-native';
+import { DishCustomizationModal, DishCustomizationResult } from '../../components/DishCustomizationModal';
+import { ParkedCartsModal, ParkedCart } from '../../components/ParkedCartsModal';
+import { OfflineShiftRegisterModal } from '../../components/OfflineShiftRegisterModal';
+import { useUserLookupByMobile } from '../../hooks/useUserLookupByMobile';
+import {
+  isPlatformBilledOrderType,
+  isUpiQrSuppressedOrderType,
+  PLATFORM_BILLING_INFO,
+} from '../../../core/constants/appConstants';
 import { TablePickerModal } from '../../components/TablePickerModal';
 import { MapLocationPickerModal } from '../../components/MapLocationPickerModal';
 import { isValidCoordinates } from '../../../domain/utils/locationUtils';
-import { TableMaster } from '../../../domain/models/Table';
 import { Spacing } from '../../../core/theme/spacing';
 import { WalletBalanceWidget } from '../../components/WalletBalanceWidget';
 import { WalletEvents } from '../../../core/utils/walletEvents';
@@ -164,23 +176,27 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
   const isLargeTablet = screenWidth >= 840;
   const isShortScreen = screenHeight < 680;
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
-  const { activeRestaurant } = useAuthStore();
+  const activeRestaurant = useAuthStore((s) => s.activeRestaurant);
   const activeRestId = activeRestaurant?.restaurantId || (globalThis as any).__MENZA_ACTIVE_REST_ID__ || 0;
 
-  const {
-    connectedDevice,
-    autoPrintReceipt,
-    autoPrintKot,
-    printReceipt,
-    printKot,
-    printBifurcatedOrder,
-    init: initPrinter,
-  } = usePrinterStore();
+  const connectedDevice = usePrinterStore((s) => s.connectedDevice);
+  const autoPrintReceipt = usePrinterStore((s) => s.autoPrintReceipt);
+  const autoPrintKot = usePrinterStore((s) => s.autoPrintKot);
+  const printReceipt = usePrinterStore((s) => s.printReceipt);
+  const printKot = usePrinterStore((s) => s.printKot);
+  const printBifurcatedOrder = usePrinterStore((s) => s.printBifurcatedOrder);
+  const initPrinter = usePrinterStore((s) => s.init);
 
   const [printerModalVisible, setPrinterModalVisible] = useState(false);
   const [notificationModalVisible, setNotificationModalVisible] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [discountText, setDiscountText] = useState('');
+  const userLookup = useUserLookupByMobile();
+  const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
+  const [parkedCarts, setParkedCarts] = useState<ParkedCart[]>([]);
+  const [parkedModalVisible, setParkedModalVisible] = useState(false);
+  const [offlineRegisterVisible, setOfflineRegisterVisible] = useState(false);
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryNotes, setDeliveryNotes] = useState('');
   const [customerLatitude, setCustomerLatitude] = useState<number | null>(null);
@@ -190,7 +206,8 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
   const [isKotLoading, setIsKotLoading] = useState(false);
 
   // Global Notification Store for POS Cashier Notifications
-  const { unreadCount, processIncomingOrders } = useNotificationStore();
+  const unreadCount = useNotificationStore((s) => s.unreadCount);
+  const processIncomingOrders = useNotificationStore((s) => s.processIncomingOrders);
 
   // Initial sync of orders on screen mount
   useEffect(() => {
@@ -327,6 +344,7 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
       imageUrl?: string;
       stationName?: string;
       stationCode?: string;
+      cookingInstruction?: string;
     }>
   >([]);
 
@@ -366,14 +384,32 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
     setLogoLoadFailed(false);
   }, [activeRestaurant?.restaurantId, activeRestaurant?.logoUrl, restaurantConfig?.logoUrl]);
 
-  const {
-    subscription,
-    lifecycleState: subscriptionLifecycleState,
-    isExpired: isSubscriptionExpired,
-    fetchSubscriptionStatus,
-  } = useSubscriptionStore();
+  const subscription = useSubscriptionStore((s) => s.subscription);
+  const subscriptionLifecycleState = useSubscriptionStore((s) => s.lifecycleState);
+  const isSubscriptionExpired = useSubscriptionStore((s) => s.isExpired);
+  const fetchSubscriptionStatus = useSubscriptionStore((s) => s.fetchSubscriptionStatus);
 
-  const { stations, fetchStations } = useKitchenStationStore();
+  const stations = useKitchenStationStore((s) => s.stations);
+  const fetchStations = useKitchenStationStore((s) => s.fetchStations);
+
+  // O(1) lookup maps to avoid repeated .find() scans across the dish grid on every render
+  const cartQtyByItemId = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const c of cartItems) {
+      if (!map.has(c.itemId)) {
+        map.set(c.itemId, c.quantity);
+      }
+    }
+    return map;
+  }, [cartItems]);
+
+  const stationById = useMemo(() => {
+    const map = new Map<number, (typeof stations)[number]>();
+    for (const s of stations) {
+      map.set(s.id, s);
+    }
+    return map;
+  }, [stations]);
 
   useEffect(() => {
     initPrinter();
@@ -663,12 +699,106 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
   const clearCart = () => {
     setCartItems([]);
     setPosTenderedText('');
+    setDiscountText('');
     setCustomerLatitude(null);
     setCustomerLongitude(null);
+    userLookup.reset();
+  };
+
+  const handleCustomizationConfirm = (res: DishCustomizationResult) => {
+    const itemId = res.item.id;
+    const imgUrl = res.item.imageUrl || (res.item as any).imageURL || undefined;
+    setCartItems((prev) => [
+      ...prev,
+      {
+        itemId,
+        itemName: res.displayName,
+        description: res.item.description || (res.item as any).itemDescription || undefined,
+        quantity: res.quantity,
+        price: res.unitPrice,
+        isVeg: Boolean(res.item.isVeg ?? true),
+        imageUrl: imgUrl,
+        stationName: res.item.kitchenStationName,
+        cookingInstruction: res.cookingInstructions || undefined,
+      },
+    ]);
+    setCustomizingItem(null);
+  };
+
+  const handleParkCurrentCart = () => {
+    if (cartItems.length === 0) {
+      showAlert('Cart is Empty', 'Add at least one dish before holding an order.', 'warning');
+      return;
+    }
+    const entry: ParkedCart = {
+      id: `park_${Date.now()}`,
+      parkedAt: new Date(),
+      orderType: selectedOrderType,
+      tableId: selectedTable?.id || null,
+      tableNumber: selectedTable?.tableNumber || null,
+      customerName,
+      customerPhone,
+      deliveryAddress,
+      deliveryNotes,
+      customerLatitude,
+      customerLongitude,
+      discountText,
+      items: cartItems.map((c) => ({
+        itemId: c.itemId,
+        itemName: c.itemName,
+        price: c.price,
+        quantity: c.quantity,
+        imageUrl: c.imageUrl,
+        stationName: c.stationName,
+        stationCode: c.stationCode,
+        cookingInstruction: c.cookingInstruction,
+      })),
+    };
+    setParkedCarts((prev) => [entry, ...prev]);
+    clearCart();
+    setCustomerName('');
+    setCustomerPhone('');
+    setDeliveryAddress('');
+    setDeliveryNotes('');
+    setCartDrawerVisible(false);
+    showAlert('Order Held', 'Cart moved to Held Orders. Resume it anytime.', 'info');
+  };
+
+  const handleResumeParkedCart = (p: ParkedCart) => {
+    setCartItems(
+      p.items.map((it) => ({
+        itemId: it.itemId,
+        itemName: it.itemName,
+        price: it.price,
+        quantity: it.quantity,
+        isVeg: true,
+        imageUrl: it.imageUrl,
+        stationName: it.stationName,
+        stationCode: it.stationCode,
+        cookingInstruction: it.cookingInstruction,
+      }))
+    );
+    setSelectedOrderType(p.orderType);
+    setCustomerName(p.customerName);
+    setCustomerPhone(p.customerPhone);
+    setDeliveryAddress(p.deliveryAddress || '');
+    setDeliveryNotes(p.deliveryNotes || '');
+    setCustomerLatitude(p.customerLatitude ?? null);
+    setCustomerLongitude(p.customerLongitude ?? null);
+    setDiscountText(p.discountText || '');
+    setParkedCarts((prev) => prev.filter((x) => x.id !== p.id));
+    setParkedModalVisible(false);
+    setCartDrawerVisible(true);
+  };
+
+  const handleDiscardParkedCart = (id: string) => {
+    setParkedCarts((prev) => prev.filter((x) => x.id !== id));
   };
 
   const calculateSubtotal = () => cartItems.reduce((acc, curr) => acc + curr.quantity * curr.price, 0);
   const subtotal = calculateSubtotal();
+  const discountAmount = Math.min(Math.max(0, parseFloat(discountText) || 0), subtotal);
+  const taxableSubtotal = Math.max(0, subtotal - discountAmount);
 
   const cartTotalItems = useMemo(
     () => cartItems.reduce((acc, curr) => acc + curr.quantity, 0),
@@ -685,13 +815,13 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
   const cgstRate = hasGstNumber ? Number(restaurantConfig?.cgstPercentage ?? 2.5) : 0;
   const totalGstRate = sgstRate + cgstRate;
 
-  // Tax amounts (calculated when GST number is present)
-  const sgstAmount = hasGstNumber ? Number(((subtotal * sgstRate) / 100).toFixed(2)) : 0;
-  const cgstAmount = hasGstNumber ? Number(((subtotal * cgstRate) / 100).toFixed(2)) : 0;
+  // Tax amounts (calculated on taxable value after discount when GST number is present)
+  const sgstAmount = hasGstNumber ? Number(((taxableSubtotal * sgstRate) / 100).toFixed(2)) : 0;
+  const cgstAmount = hasGstNumber ? Number(((taxableSubtotal * cgstRate) / 100).toFixed(2)) : 0;
   const totalTaxAmount = hasGstNumber ? Number((sgstAmount + cgstAmount).toFixed(2)) : 0;
 
-  // Grand Total: With GST -> subtotal + taxes; Without GST -> subtotal (incl. of all taxes)
-  const grandTotal = hasGstNumber ? Number((subtotal + totalTaxAmount).toFixed(2)) : subtotal;
+  // Grand Total: With GST -> taxableSubtotal + taxes; Without GST -> taxableSubtotal (incl. of all taxes)
+  const grandTotal = hasGstNumber ? Number((taxableSubtotal + totalTaxAmount).toFixed(2)) : taxableSubtotal;
 
   // Consolidated Dining Total (when table has an active running order)
   const existingTableTotal = activeTableOrder ? Number(activeTableOrder.totalAmount || 0) : 0;
@@ -935,6 +1065,7 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
         unitId: 1,
         amount: item.price,
         totalAmount: item.price * item.quantity,
+        cookingInstruction: item.cookingInstruction,
       }));
 
       // 1. Place the order
@@ -982,6 +1113,7 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
         tenderedAmount: orderTendered,
         changeAmount: orderChange,
         source: effectiveTableSource,
+        discountAmount: discountAmount > 0 ? discountAmount : 0,
         cgst: cgstAmount,
         sgst: sgstAmount,
         totalAmount: grandTotal,
@@ -1109,8 +1241,31 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
           totalPrice: item.price * item.quantity,
           stationName: item.stationName,
           stationCode: item.stationCode,
+          cookingInstruction: item.cookingInstruction,
         })),
         subtotal: subtotal,
+        discountAmount: discountAmount > 0 ? discountAmount : undefined,
+        orderTypeId: isTableOrder ? 1 : selectedOrderType,
+        isEcoSection95: isPlatformBilledOrderType({
+          orderTypeId: isTableOrder ? 1 : selectedOrderType,
+          isDeliveryOrder: !isTableOrder && selectedOrderType === 3,
+          isEcoSection95: fetchedOrder?.isEcoSection95,
+          billedByPlatform: fetchedOrder?.isBilledByPlatform,
+        }),
+        billedByPlatform: isPlatformBilledOrderType({
+          orderTypeId: isTableOrder ? 1 : selectedOrderType,
+          isDeliveryOrder: !isTableOrder && selectedOrderType === 3,
+          isEcoSection95: fetchedOrder?.isEcoSection95,
+          billedByPlatform: fetchedOrder?.isBilledByPlatform,
+        }),
+        platformLegalName: fetchedOrder?.platformLegalName || PLATFORM_BILLING_INFO.legalName,
+        platformGstin: fetchedOrder?.platformGstin || fetchedOrder?.ecoGstNumber || PLATFORM_BILLING_INFO.gstin,
+        platformAddress: fetchedOrder?.platformAddress || PLATFORM_BILLING_INFO.address,
+        platformStateCode: fetchedOrder?.platformStateCode || PLATFORM_BILLING_INFO.stateCode,
+        platformStateName: fetchedOrder?.platformStateName || PLATFORM_BILLING_INFO.stateName,
+        foodInvoiceNumber: fetchedOrder?.foodInvoiceNumber || fetchedOrder?.invoiceNumber,
+        platformInvoiceNumber: fetchedOrder?.platformInvoiceNumber,
+        platformFeeGstAmount: fetchedOrder?.platformFeeGstAmount,
         cgstAmount: hasGstNumber ? cgstAmount : undefined,
         sgstAmount: hasGstNumber ? sgstAmount : undefined,
         cgstPercentage: hasGstNumber ? cgstRate : undefined,
@@ -1136,6 +1291,12 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
           activeRestaurant?.restaurantName ||
           'Menza Restaurant',
         showUpiQr:
+          !isUpiQrSuppressedOrderType({
+            orderTypeId: isTableOrder ? 1 : selectedOrderType,
+            isDeliveryOrder: !isTableOrder && selectedOrderType === 3,
+            isEcoSection95: fetchedOrder?.isEcoSection95,
+            billedByPlatform: fetchedOrder?.isBilledByPlatform,
+          }) &&
           restaurantConfig?.printUpiQrOnReceipts !== false &&
           (activeRestaurant as any)?.printUpiQrOnReceipts !== false,
       };
@@ -1228,15 +1389,13 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
         );
       } else {
         // Mode 2: Pay & Settle (Pre-Paid / Instant POS Settle)
-        // Home Delivery orders are never settled at checkout; they remain active until handover.
-        const isHomeDeliveryOrder = !effectiveTableId && selectedOrderType === 3;
         let settledSuccessfully = false;
-        if (!isOfflineOrder && !isHomeDeliveryOrder && orderId && orderId > 0) {
+        if (!isOfflineOrder && orderId && orderId > 0) {
           try {
             await orderRemoteDataSource.settleOrder(orderId, {
               orderId,
               paymentMode: selectedPaymentMode,
-              discountAmount: 0,
+              discountAmount: discountAmount > 0 ? discountAmount : 0,
               tenderedAmount: orderTendered,
               changeAmount: orderChange,
               billingMode: BillingModes.PRE_PAID,
@@ -1267,9 +1426,6 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
         if (!settledSuccessfully) {
           if (!isOfflineOrder) {
             apiCacheManager.invalidateOrderRelatedCaches();
-            if (isHomeDeliveryOrder) {
-              WalletEvents.emit();
-            }
           }
           OrderEvents.emit({
             restaurantId: activeRestId,
@@ -1919,32 +2075,88 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
           </View>
         </View>
 
-        {/* 4. PRODUCT MENU DISHES 2-COLUMN GRID (WITH DISH IMAGES) */}
-        <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={[
-            styles.menuScrollContent,
-            cartItems.length > 0 && { paddingBottom: Math.max(insets.bottom, 12) + 85 },
-          ]}
-          showsVerticalScrollIndicator={false}
-        >
-          {loadingItems ? (
-            <PosMenuSkeleton />
-          ) : filteredMenuItems.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>
-                {menuSearchQuery ? 'No dishes match your search keywords.' : 'No menu dishes available in this category.'}
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.menuGrid2Col}>
-              {filteredMenuItems.map((dish) => {
-                const dishId = Number(dish.id || (dish as any).Id || 0);
-                const isAvailable = isItemAvailable(dish);
-                const inCartItem = cartItems.find((c) => c.itemId === dishId);
-                const inCartQty = inCartItem?.quantity || 0;
+        {/* Quick Cashier Utility Pills: Held Orders & Offline Shift Register */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingBottom: 8 }}>
+          <TouchableOpacity
+            onPress={() => setParkedModalVisible(true)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              backgroundColor: parkedCarts.length > 0 ? '#FFF7ED' : '#F7F5F2',
+              borderWidth: 1,
+              borderColor: parkedCarts.length > 0 ? '#DE8626' : '#E5DDD5',
+              borderRadius: 999,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+            }}
+            activeOpacity={0.8}
+          >
+            <PauseCircle size={12} color={parkedCarts.length > 0 ? '#DE8626' : '#6B5B4E'} />
+            <Text style={{ fontSize: 11, fontWeight: '700', color: parkedCarts.length > 0 ? '#C2410C' : '#5A4E44' }}>
+              Held Orders{parkedCarts.length > 0 ? ` (${parkedCarts.length})` : ''}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setOfflineRegisterVisible(true)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              backgroundColor: pendingOfflineCount > 0 ? '#FEF3C7' : '#F7F5F2',
+              borderWidth: 1,
+              borderColor: pendingOfflineCount > 0 ? '#F59E0B' : '#E5DDD5',
+              borderRadius: 999,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+            }}
+            activeOpacity={0.8}
+          >
+            <Database size={12} color={pendingOfflineCount > 0 ? '#B45309' : '#6B5B4E'} />
+            <Text style={{ fontSize: 11, fontWeight: '700', color: pendingOfflineCount > 0 ? '#B45309' : '#5A4E44' }}>
+              Offline Bills{pendingOfflineCount > 0 ? ` (${pendingOfflineCount})` : ''}
+            </Text>
+          </TouchableOpacity>
+        </View>
 
-                const portionTag =
+        {/* 4. VIRTUALIZED 2-COLUMN PRODUCT MENU DISHES GRID (WITH DISH IMAGES) */}
+        {loadingItems ? (
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={styles.menuScrollContent}
+            showsVerticalScrollIndicator={false}
+          >
+            <PosMenuSkeleton />
+          </ScrollView>
+        ) : (
+          <FlatList
+            style={{ flex: 1 }}
+            data={filteredMenuItems}
+            numColumns={2}
+            keyExtractor={(dish, idx) => `dish-${Number(dish.id || (dish as any).Id || idx)}`}
+            columnWrapperStyle={{ justifyContent: 'space-between', marginBottom: 10 }}
+            contentContainerStyle={[
+              styles.menuScrollContent,
+              cartItems.length > 0 && { paddingBottom: Math.max(insets.bottom, 12) + 85 },
+            ]}
+            showsVerticalScrollIndicator={false}
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
+            ListEmptyComponent={
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyText}>
+                  {menuSearchQuery ? 'No dishes match your search keywords.' : 'No menu dishes available in this category.'}
+                </Text>
+              </View>
+            }
+            renderItem={({ item: dish }) => {
+              const dishId = Number(dish.id || (dish as any).Id || 0);
+              const isAvailable = isItemAvailable(dish);
+              const inCartQty = cartQtyByItemId.get(dishId) || 0;
+
+              const portionTag =
                   dish.portionDisplay ||
                   (dish.unitName ? `${dish.quantity && dish.quantity > 0 ? dish.quantity : 1} ${dish.unitName}` : '') ||
                   (dish.categoryName ? dish.categoryName : dish.isVeg ? 'Veg' : 'Non-Veg');
@@ -1988,7 +2200,7 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                       {(() => {
                         const stationId = dish.kitchenStationId || (dish as any).KitchenStationId;
                         if (!stationId) return null;
-                        const st = stations.find((s) => s.id === stationId);
+                        const st = stationById.get(stationId);
                         if (!st) return null;
                         const isPaused = st.isPaused && st.remainingPauseMinutes > 0;
                         const isInactive = !st.isActive;
@@ -2091,6 +2303,7 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                             <TouchableOpacity
                               style={styles.dishCardAddBtn}
                               onPress={() => addItemToCart(dish)}
+                              onLongPress={() => setCustomizingItem(dish)}
                               activeOpacity={0.8}
                             >
                               <Plus size={11} color="#D96B14" strokeWidth={3} />
@@ -2108,10 +2321,9 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                     )}
                   </TouchableOpacity>
                 );
-              })}
-            </View>
-          )}
-        </ScrollView>
+            }}
+          />
+        )}
 
         {/* 5. RESPONSIVE FLOATING BOTTOM CART STICKY BANNER */}
         {cartItems.length > 0 && (
@@ -2368,8 +2580,20 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                     keyboardType="number-pad"
                     maxLength={10}
                     value={customerPhone}
-                    onChangeText={(text) => setCustomerPhone(text.replace(/[^0-9]/g, '').slice(0, 10))}
+                    onChangeText={(text) => {
+                      const clean = text.replace(/[^0-9]/g, '').slice(0, 10);
+                      setCustomerPhone(clean);
+                      userLookup.handleMobileChange(clean, (found) => {
+                        if (found?.name) {
+                          setCustomerName((prev) => (prev.trim().length > 0 ? prev : found.name.slice(0, 50)));
+                        }
+                      });
+                    }}
                   />
+                  {userLookup.loading && <ActivityIndicator size="small" color="#DE8626" />}
+                  {!userLookup.loading && userLookup.existingUser && customerPhone.length === 10 && (
+                    <Check size={14} color="#17845A" />
+                  )}
                 </View>
               </View>
 
@@ -2490,9 +2714,18 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                     <Text style={styles.cartSectionDividerTitle}>
                       {activeTableOrder ? `NEW ADD-ON DISHES (${cartTotalItems})` : `ITEMS IN ORDER (${cartTotalItems})`}
                     </Text>
-                    {activeTableOrder && (
-                      <Text style={styles.cartSectionDividerHint}>Multi-Round KOT</Text>
-                    )}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <TouchableOpacity
+                        onPress={handleParkCurrentCart}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#FFF7ED', borderWidth: 1, borderColor: '#F5D7B5', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}
+                      >
+                        <PauseCircle size={11} color="#DE8626" />
+                        <Text style={{ fontSize: 10, fontWeight: '700', color: '#DE8626' }}>Hold</Text>
+                      </TouchableOpacity>
+                      {activeTableOrder && (
+                        <Text style={styles.cartSectionDividerHint}>Multi-Round KOT</Text>
+                      )}
+                    </View>
                   </View>
                 )}
                 {cartItems.map((item) => (
@@ -2601,6 +2834,37 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                   </View>
                 )}
 
+                {cartItems.length > 0 && (
+                  <View style={styles.discountRow}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Percent size={12} color="#17845A" />
+                      <Text style={styles.discountLabel}>Discount (₹)</Text>
+                    </View>
+                    <View style={styles.discountInputPill}>
+                      <Text style={styles.discountCurrencyPrefix}>-₹</Text>
+                      <TextInput
+                        style={styles.discountInputField}
+                        placeholder="0"
+                        placeholderTextColor="#9CA3AF"
+                        keyboardType="numeric"
+                        value={discountText}
+                        onChangeText={setDiscountText}
+                      />
+                    </View>
+                  </View>
+                )}
+
+                {discountAmount > 0 && (
+                  <View style={styles.summaryRow}>
+                    <Text style={[styles.summaryLabel, { color: '#17845A', fontWeight: '600' }]}>
+                      Applied Discount
+                    </Text>
+                    <Text style={[styles.summaryValue, { color: '#17845A', fontWeight: '700' }]}>
+                      -₹{discountAmount.toFixed(2)}
+                    </Text>
+                  </View>
+                )}
+
                 {hasGstNumber && cartItems.length > 0 ? (
                   <>
                     <View style={styles.gstSummaryRow}>
@@ -2663,7 +2927,8 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
                     {[
                       { key: 'CASH', label: 'Cash', icon: IndianRupee },
                       { key: 'UPI', label: 'UPI / QR', icon: Smartphone },
-                      { key: 'CARD', label: 'Card / POS', icon: CreditCard },
+                      { key: 'CARD', label: 'Card', icon: CreditCard },
+                      { key: 'DUE', label: 'Due', icon: Clock },
                     ].map((mode) => {
                       const isSelected = selectedPaymentMode === mode.key;
                       const IconComponent = mode.icon;
@@ -3153,6 +3418,30 @@ export const OrderPosScreen: React.FC<OrderPosScreenProps> = ({
         }}
       />
 
+      {/* DISH CUSTOMIZATION MODAL (Variants, Modifiers, Hindi/English Notes) */}
+      <DishCustomizationModal
+        visible={Boolean(customizingItem)}
+        item={customizingItem}
+        onClose={() => setCustomizingItem(null)}
+        onConfirm={handleCustomizationConfirm}
+      />
+
+      {/* HELD / PARKED CARTS MODAL */}
+      <ParkedCartsModal
+        visible={parkedModalVisible}
+        parkedCarts={parkedCarts}
+        onClose={() => setParkedModalVisible(false)}
+        onResume={handleResumeParkedCart}
+        onDiscard={handleDiscardParkedCart}
+      />
+
+      {/* OFFLINE SHIFT REGISTER (24h SQLite Queue & Reprint) */}
+      <OfflineShiftRegisterModal
+        visible={offlineRegisterVisible}
+        restaurantId={activeRestId}
+        onClose={() => setOfflineRegisterVisible(false)}
+      />
+
       {/* WALLET RECHARGE MODAL */}
       <WalletRechargeModal
         visible={walletModalVisible}
@@ -3489,21 +3778,6 @@ const styles = StyleSheet.create({
     fontSize: 8.5,
     fontWeight: '900',
   },
-  closeBtnCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E7E0D6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#2B1A09',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
-    elevation: 1,
-  },
   walletPillNarrow: {
     height: 31,
     paddingHorizontal: 6.5,
@@ -3815,12 +4089,6 @@ const styles = StyleSheet.create({
   menuScrollContent: {
     paddingHorizontal: Spacing.md,
     paddingBottom: 24,
-  },
-  menuGrid2Col: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 10,
   },
   dishCard: {
     width: (SCREEN_WIDTH - 32 - 10) / 2,
@@ -4447,6 +4715,42 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 3,
+  },
+  discountRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  discountLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#17845A',
+  },
+  discountInputPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    minWidth: 74,
+  },
+  discountCurrencyPrefix: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#15803D',
+    marginRight: 2,
+  },
+  discountInputField: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#15803D',
+    minWidth: 42,
+    paddingVertical: 2,
+    textAlign: 'right',
   },
   summaryLabel: {
     fontSize: 12,

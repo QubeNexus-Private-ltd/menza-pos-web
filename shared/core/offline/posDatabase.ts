@@ -162,9 +162,6 @@ export async function pruneExpiredShiftRecords(database?: SQLite.SQLiteDatabase)
     await db.runAsync(
       `DELETE FROM offline_token_counters WHERE date_key < date('now', '-2 days')`
     );
-    if (result.changes > 0) {
-      console.log(`[posDatabase] Pruned ${result.changes} expired shift register rows (> 24h old).`);
-    }
     return result.changes;
   } catch (error) {
     console.warn('[posDatabase] Failed to prune expired shift records:', error);
@@ -311,7 +308,6 @@ export async function deleteSyncedOfflineOrders(offlineIds: string[]): Promise<n
     `DELETE FROM offline_orders_queue WHERE offline_id IN (${placeholders})`,
     offlineIds
   );
-  console.log(`[posDatabase] Immediately purged ${result.changes} synced orders from outbox.`);
   return result.changes;
 }
 
@@ -458,8 +454,6 @@ export async function cacheMenuCatalog(restaurantId: number, items: any[]): Prom
       );
     }
   });
-
-  console.log(`[posDatabase] Cached ${items.length} menu items for offline POS catalog.`);
 }
 
 /**

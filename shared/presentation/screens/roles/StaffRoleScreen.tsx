@@ -23,7 +23,6 @@ import {
   ShieldCheck,
   Search,
   X,
-  Check,
   Edit2,
   Trash2,
   Phone,
@@ -39,7 +38,6 @@ import {
   Crown,
   KeyRound,
 } from 'lucide-react-native';
-import { Typography } from '../../../core/theme/typography';
 import { Spacing } from '../../../core/theme/spacing';
 import { SkeletonLoader } from '../../components/SkeletonLoader';
 import { GildedAlertModal, GildedAlertConfig } from '../../components/GildedAlertModal';
@@ -48,10 +46,9 @@ import { StaffMember } from '../../../domain/models/StaffMember';
 import { RoleRemoteDataSource } from '../../../data/datasources/RoleRemoteDataSource';
 import { RoleRepositoryImpl } from '../../../data/repositories/RoleRepositoryImpl';
 import { AuthRemoteDataSource } from '../../../data/datasources/AuthRemoteDataSource';
-import { isCashierOnly, canManageStaff, isOwnerUser, isAdminUser, isSuperAdminUser } from '../../../core/auth/rolePermissions';
+import { canManageStaff } from '../../../core/auth/rolePermissions';
 import { useAuthStore } from '../../state/useAuthStore';
 import { FeatureGate } from '../../components/subscription/FeatureGate';
-import { apiClient } from '../../../core/network/apiClient';
 import { useUserLookupByMobile } from '../../hooks/useUserLookupByMobile';
 import { cleanMobile } from '../../../core/utils/formatters';
 

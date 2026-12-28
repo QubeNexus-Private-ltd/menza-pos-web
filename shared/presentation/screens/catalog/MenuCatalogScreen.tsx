@@ -27,7 +27,6 @@ import {
   Trash2,
   Flame,
   Clock,
-  Layers,
   Sparkles,
   Check,
   Search,
@@ -46,10 +45,8 @@ import {
   Image as ImageIcon,
   CheckCircle2,
   Layers3,
-  SlidersHorizontal,
   FolderOpen,
 } from 'lucide-react-native';
-import { Typography } from '../../../core/theme/typography';
 import { Spacing } from '../../../core/theme/spacing';
 import { MenuItem } from '../../../domain/models/Item';
 import { Category } from '../../../domain/models/Category';
@@ -134,7 +131,8 @@ interface MenuCatalogScreenProps {
 }
 
 export const MenuCatalogScreen: React.FC<MenuCatalogScreenProps> = ({ onClose }) => {
-  const { activeRestaurant, user } = useAuthStore();
+  const activeRestaurant = useAuthStore((s) => s.activeRestaurant);
+  const user = useAuthStore((s) => s.user);
   const isSuperAdmin = Boolean(user?.roles?.some((r: any) => ['SUPERADMIN', 'SUPER_ADMIN', 'SUPERADMINONLY'].includes(String(r).toUpperCase().replace(/[^A-Z]/g, ''))));
 
   const [categories, setCategories] = useState<Category[]>([]);
@@ -232,7 +230,8 @@ export const MenuCatalogScreen: React.FC<MenuCatalogScreenProps> = ({ onClose })
   const [showCatSuggestions, setShowCatSuggestions] = useState(false);
   const [autofilledFromDb, setAutofilledFromDb] = useState<string | null>(null);
 
-  const { stations, fetchStations } = useKitchenStationStore();
+  const stations = useKitchenStationStore((s) => s.stations);
+  const fetchStations = useKitchenStationStore((s) => s.fetchStations);
 
   // Unit Form
   const [newUnitName, setNewUnitName] = useState('');
@@ -2869,18 +2868,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  /* LOADING & EMPTY STATES */
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 40,
-    gap: 8,
-  },
-  loadingText: {
-    color: '#DE8626',
-    fontSize: 13,
-  },
+  /* LOADING & EMPTY STATES */
   emptyContainer: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,

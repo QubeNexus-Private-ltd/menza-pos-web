@@ -10,8 +10,9 @@ import {
   StatusBar,
   Dimensions,
   Switch,
-  Alert,
+  Linking,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -20,8 +21,6 @@ import {
   ChevronLeft,
   CreditCard,
   Edit3,
-  HelpCircle,
-  Info,
   Lock,
   RefreshCw,
   Save,
@@ -29,6 +28,9 @@ import {
   ShieldCheck,
   Sparkles,
   Wallet,
+  ExternalLink,
+  Share2,
+  Unlink,
   Zap,
 } from 'lucide-react-native';
 import { useAuthStore } from '../../state/useAuthStore';
@@ -38,7 +40,10 @@ import {
   RestaurantBankRemoteDataSource,
   RestaurantBankAccountResponse,
   VerifyBankAccountResponse,
+  RazorpayOAuthStatus,
 } from '../../../data/datasources/RestaurantBankRemoteDataSource';
+
+const RAZORPAY_EXTERNAL_SIGNUP_URL = 'https://dashboard.razorpay.com/signup';
 import { GildedAlertModal, GildedAlertConfig } from '../../components/GildedAlertModal';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -78,6 +83,11 @@ export const RestaurantBankAccountScreen: React.FC<RestaurantBankAccountScreenPr
   const [verifying, setVerifying] = useState<boolean>(false);
   const [verified, setVerified] = useState<boolean>(false);
   const [verificationResult, setVerificationResult] = useState<VerifyBankAccountResponse | null>(null);
+
+  // Razorpay Direct OAuth & External Signup State
+  const [oauthStatus, setOauthStatus] = useState<RazorpayOAuthStatus | null>(null);
+  const [oauthLoading, setOauthLoading] = useState<boolean>(false);
+  const [inviteCopying, setInviteCopying] = useState<boolean>(false);
 
   // Dynamic Gateway Detection from Environment & Bank Data
   const isRazorpay = Boolean(
@@ -122,8 +132,12 @@ export const RestaurantBankAccountScreen: React.FC<RestaurantBankAccountScreenPr
   const loadBankAccount = async () => {
     try {
       setLoading(true);
-      const data = await bankRemoteDataSource.getBankAccount(currentRestId);
+      const [data, rzpStatus] = await Promise.all([
+        bankRemoteDataSource.getBankAccount(currentRestId),
+        bankRemoteDataSource.getRazorpayOAuthStatus(currentRestId).catch(() => null),
+      ]);
       setBankData(data);
+      setOauthStatus(rzpStatus);
 
       if (data) {
         setAccountHolder(data.accountHolder || '');
@@ -149,6 +163,95 @@ export const RestaurantBankAccountScreen: React.FC<RestaurantBankAccountScreenPr
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleOpenRazorpaySignup = async () => {
+    const signupUrl =
+      oauthStatus?.coBrandedOnboardingUrl?.trim() || RAZORPAY_EXTERNAL_SIGNUP_URL;
+    try {
+      await Linking.openURL(signupUrl);
+    } catch {
+      showAlert('Unable to Open Link', `Please open ${signupUrl} in your browser to sign up for Razorpay.`, 'warning');
+    }
+  };
+
+  const handleConnectRazorpayOAuth = async () => {
+    if (cashierRestricted) {
+      showAlert('Access Restricted', 'Only Store Owners and Administrators can connect Razorpay.', 'warning');
+      return;
+    }
+    try {
+      setOauthLoading(true);
+      const res = await bankRemoteDataSource.getRazorpayOAuthAuthorizeUrl(currentRestId);
+      if (!res?.authorizeUrl) {
+        throw new Error('Unable to generate Razorpay authorization URL.');
+      }
+      await Linking.openURL(res.authorizeUrl);
+    } catch (err: any) {
+      showAlert(
+        'Razorpay Connect Error',
+        err?.response?.data?.message || err?.message || 'Failed to start Razorpay OAuth connection.',
+        'danger'
+      );
+    } finally {
+      setOauthLoading(false);
+    }
+  };
+
+  const handleCopyOwnerInviteLink = async () => {
+    try {
+      setInviteCopying(true);
+      const res = await bankRemoteDataSource.createRazorpayOAuthInviteLink(currentRestId);
+      if (!res?.inviteUrl) {
+        throw new Error('Could not create owner connect link.');
+      }
+      await Clipboard.setStringAsync(res.inviteUrl);
+      showAlert('Link Copied', '48-hour Razorpay connect link copied to clipboard.', 'success');
+    } catch (err: any) {
+      showAlert(
+        'Copy Failed',
+        err?.response?.data?.message || err?.message || 'Could not generate owner connect link.',
+        'danger'
+      );
+    } finally {
+      setInviteCopying(false);
+    }
+  };
+
+  const handleRefreshRazorpayOAuth = async () => {
+    try {
+      setOauthLoading(true);
+      const updated = await bankRemoteDataSource.refreshRazorpayOAuth(currentRestId);
+      setOauthStatus(updated);
+      showAlert('Token Refreshed', 'Razorpay OAuth connection refreshed successfully.', 'success');
+    } catch (err: any) {
+      showAlert('Refresh Failed', err?.response?.data?.message || err?.message || 'Could not refresh Razorpay connection.', 'danger');
+    } finally {
+      setOauthLoading(false);
+    }
+  };
+
+  const handleDisconnectRazorpayOAuth = () => {
+    if (cashierRestricted) {
+      showAlert('Access Restricted', 'Only Store Owners and Administrators can disconnect Razorpay.', 'warning');
+      return;
+    }
+    showAlert(
+      'Disconnect Razorpay?',
+      'Online payments will be paused until you reconnect a Razorpay account.',
+      'warning',
+      async () => {
+        try {
+          setOauthLoading(true);
+          const updated = await bankRemoteDataSource.disconnectRazorpayOAuth(currentRestId);
+          setOauthStatus(updated);
+        } catch (err: any) {
+          showAlert('Disconnect Failed', err?.response?.data?.message || err?.message || 'Could not disconnect Razorpay.', 'danger');
+        } finally {
+          setOauthLoading(false);
+        }
+      }
+    );
   };
 
   const handleVerifyBankAccount = async (): Promise<boolean> => {
@@ -398,7 +501,110 @@ export const RestaurantBankAccountScreen: React.FC<RestaurantBankAccountScreenPr
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* 2. VALUE PROPOSITION: 100% DIRECT SETTLEMENT HIGHLIGHT BANNER */}
+          {/* 2. RAZORPAY DIRECT SETTLEMENT & EXTERNAL SIGNUP CARD */}
+          <View style={styles.rzpCard}>
+            <View style={styles.rzpHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                <Zap size={16} color="#2563EB" />
+                <Text style={styles.rzpTitle}>Razorpay Direct Account</Text>
+              </View>
+              <View
+                style={[
+                  styles.rzpStatusBadge,
+                  oauthStatus?.isConnected ? styles.rzpStatusConnected : styles.rzpStatusPending,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.rzpStatusText,
+                    oauthStatus?.isConnected ? { color: '#087A50' } : { color: '#B45309' },
+                  ]}
+                >
+                  {oauthStatus?.isConnected ? 'CONNECTED' : oauthStatus?.status || 'NOT CONNECTED'}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={styles.rzpSub}>
+              {oauthStatus?.isConnected
+                ? `Account ${oauthStatus.razorpayAccountId || 'Linked'} • ${oauthStatus.environment || 'Live'} Direct Settlement`
+                : 'New to Razorpay? Sign up directly on Razorpay and complete KYC there. Once approved, tap Connect Razorpay.'}
+            </Text>
+
+            {oauthStatus?.isConnected ? (
+              <View style={styles.rzpBtnRow}>
+                <TouchableOpacity
+                  style={styles.rzpOutlineBtn}
+                  onPress={handleRefreshRazorpayOAuth}
+                  disabled={oauthLoading}
+                >
+                  <RefreshCw size={14} color="#1D4ED8" />
+                  <Text style={styles.rzpOutlineBtnText}>Refresh</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.rzpOutlineBtn, { borderColor: '#FECACA', backgroundColor: '#FEF2F2' }]}
+                  onPress={handleDisconnectRazorpayOAuth}
+                  disabled={oauthLoading}
+                >
+                  <Unlink size={14} color="#DC2626" />
+                  <Text style={[styles.rzpOutlineBtnText, { color: '#DC2626' }]}>Disconnect</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={styles.rzpSignupBtn}
+                  onPress={handleOpenRazorpaySignup}
+                  activeOpacity={0.85}
+                >
+                  <ExternalLink size={14} color="#1D4ED8" />
+                  <Text style={styles.rzpSignupBtnText}>Sign Up on Razorpay (New Account)</Text>
+                </TouchableOpacity>
+
+                <View style={styles.rzpBtnRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.rzpPrimaryBtn,
+                      (oauthLoading || oauthStatus?.isOAuthConfigured === false) && { opacity: 0.55 },
+                    ]}
+                    onPress={handleConnectRazorpayOAuth}
+                    disabled={oauthLoading || oauthStatus?.isOAuthConfigured === false}
+                    activeOpacity={0.85}
+                  >
+                    {oauthLoading ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <ExternalLink size={14} color="#FFFFFF" />
+                        <Text style={styles.rzpPrimaryBtnText}>Connect Razorpay</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.rzpOutlineBtn,
+                      (inviteCopying || oauthStatus?.isOAuthConfigured === false) && { opacity: 0.55 },
+                    ]}
+                    onPress={handleCopyOwnerInviteLink}
+                    disabled={inviteCopying || oauthStatus?.isOAuthConfigured === false}
+                    activeOpacity={0.85}
+                  >
+                    {inviteCopying ? (
+                      <ActivityIndicator size="small" color="#DE8626" />
+                    ) : (
+                      <>
+                        <Share2 size={14} color="#DE8626" />
+                        <Text style={[styles.rzpOutlineBtnText, { color: '#DE8626' }]}>Copy Link</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+
+          {/* 3. VALUE PROPOSITION: 100% DIRECT SETTLEMENT HIGHLIGHT BANNER */}
           <LinearGradient
             colors={['#FFFDF8', '#FAF2E6', '#F5E6CC']}
             start={{ x: 0, y: 0 }}
@@ -1402,5 +1608,97 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#6B7280',
     lineHeight: 14,
+  },
+  rzpCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    padding: 14,
+    marginBottom: 14,
+    gap: 10,
+  },
+  rzpHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  rzpTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#172033',
+  },
+  rzpStatusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  rzpStatusConnected: {
+    backgroundColor: '#DCFCE7',
+  },
+  rzpStatusPending: {
+    backgroundColor: '#FEF3C7',
+  },
+  rzpStatusText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  rzpSub: {
+    fontSize: 11,
+    color: '#475569',
+    lineHeight: 16,
+  },
+  rzpBtnRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  rzpSignupBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#93C5FD',
+    borderRadius: 10,
+    paddingVertical: 11,
+  },
+  rzpSignupBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1D4ED8',
+  },
+  rzpPrimaryBtn: {
+    flex: 1.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#2563EB',
+    borderRadius: 10,
+    paddingVertical: 10,
+  },
+  rzpPrimaryBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  rzpOutlineBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5DDD5',
+    borderRadius: 10,
+    paddingVertical: 10,
+  },
+  rzpOutlineBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1D4ED8',
   },
 });

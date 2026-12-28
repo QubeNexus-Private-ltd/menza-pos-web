@@ -12,7 +12,6 @@ import {
   Alert,
   Image,
   Dimensions,
-  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -20,14 +19,10 @@ import {
   Building2,
   ChevronDown,
   ChevronRight,
-  IndianRupee,
-  ShoppingBag,
   Users,
-  Utensils,
   LogOut,
   Sparkles,
   Shield,
-  Layers,
   Activity,
   CreditCard,
   Settings,
@@ -39,7 +34,6 @@ import {
   Lock,
   X,
   ChefHat,
-  Flame,
   Plus,
   UserPlus,
   TrendingUp,
@@ -47,7 +41,6 @@ import {
   BadgeCheck,
   CheckCircle2,
   Boxes,
-  Camera,
   Gift,
   Sun,
   Moon,
@@ -56,15 +49,12 @@ import {
   BarChart3,
   AlertTriangle,
   UtensilsCrossed,
-  Truck,
   Wallet,
   Scale,
-  FileText,
   ShieldCheck,
   Bell,
   BellRing,
   QrCode,
-  Share2,
   ArrowUpCircle,
   Bike,
   ClipboardList,
@@ -83,8 +73,8 @@ import { usePrinterStore } from '../../state/usePrinterStore';
 import { useNotificationStore } from '../../state/useNotificationStore';
 import { useAppVersionStore } from '../../state/useAppVersionStore';
 import { AppUpdateModal } from '../../components/AppUpdateModal';
-import { useSubscriptionStore, isTableOrderSubscriptionAllowed, extractTableOrderFlag } from '../../state/useSubscriptionStore';
-import { getPlanFeatureList, getSubscriptionFeatureList, formatEntitlementTitle } from '../../../core/utils/entitlementCatalog';
+import { useSubscriptionStore, isTableOrderSubscriptionAllowed } from '../../state/useSubscriptionStore';
+import { getPlanFeatureList, getSubscriptionFeatureList } from '../../../core/utils/entitlementCatalog';
 import { SubscriptionGraceBanner } from '../../components/subscription/SubscriptionGraceBanner';
 import { APP_CONSTANTS } from '../../../core/constants/appConstants';
 import { isCashierOnly } from '../../../core/auth/rolePermissions';
@@ -97,7 +87,6 @@ import { SuperAdminRemoteDataSource } from '../../../data/datasources/SuperAdmin
 import { SuperAdminRepositoryImpl } from '../../../data/repositories/SuperAdminRepositoryImpl';
 import { WalletRemoteDataSource } from '../../../data/datasources/WalletRemoteDataSource';
 import { WalletRepositoryImpl } from '../../../data/repositories/WalletRepositoryImpl';
-import { CashfreeSdkService } from '../../../data/datasources/CashfreeSdkService';
 import { PaymentGatewayManager } from '../../../data/datasources/PaymentGatewayManager';
 import { SubscriptionPlan, UserSubscriptionStatus } from '../../../domain/models/Subscription';
 import { RestaurantTodayRevenue } from '../../../domain/models/Order';
@@ -224,9 +213,15 @@ const HomeDashboardSkeleton: React.FC = () => (
 );
 
 export const AdminDashboardScreen: React.FC = () => {
-  const { user, activeRestaurant, restaurants, setRestaurants, setActiveRestaurant, logout } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const activeRestaurant = useAuthStore((s) => s.activeRestaurant);
+  const restaurants = useAuthStore((s) => s.restaurants);
+  const setRestaurants = useAuthStore((s) => s.setRestaurants);
+  const setActiveRestaurant = useAuthStore((s) => s.setActiveRestaurant);
+  const logout = useAuthStore((s) => s.logout);
   const { mode, setMode, theme, isDark } = useTheme();
-  const { connectedDevice, init: initPrinter } = usePrinterStore();
+  const connectedDevice = usePrinterStore((s) => s.connectedDevice);
+  const initPrinter = usePrinterStore((s) => s.init);
   const subscriptionDataSource = useMemo(() => new SubscriptionRemoteDataSource(), []);
   const orderRemoteDataSource = useMemo(() => new OrderRemoteDataSource(), []);
   const superAdminRepository = useMemo(() => new SuperAdminRepositoryImpl(new SuperAdminRemoteDataSource()), []);
@@ -337,7 +332,8 @@ export const AdminDashboardScreen: React.FC = () => {
     : 'Restaurant Owner';
 
   // Global Notification Store for Order Chimes & Bell Icon
-  const { unreadCount, processIncomingOrders } = useNotificationStore();
+  const unreadCount = useNotificationStore((s) => s.unreadCount);
+  const processIncomingOrders = useNotificationStore((s) => s.processIncomingOrders);
 
   const pollRecentOrders = useCallback(async (restId: number) => {
     if (!restId || restId <= 0 || isSuperAdmin) return;
@@ -4060,21 +4056,6 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 20,
   },
-  headerLogoWrapper: {
-    shadowColor: '#2B1A09',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  headerLogo: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(222, 134, 38, 0.25)',
-    backgroundColor: '#FFFFFF',
-  },
   headerInfoBlock: {
     flex: 1,
     minWidth: 0,
@@ -4092,17 +4073,6 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: -0.3,
     flexShrink: 1,
-  },
-  headerSubtitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 2,
-    flexWrap: 'nowrap',
-  },
-  headerSubtitleDot: {
-    color: '#C4B9AD',
-    fontSize: 10,
   },
   headerOutletSubtitle: {
     color: '#64748B',
@@ -4130,46 +4100,6 @@ const styles = StyleSheet.create({
   },
   headerIconActionBtnActive: {
     transform: [{ scale: 1.04 }],
-  },
-  headerNotificationBellBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E7E0D6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    shadowColor: '#2B1A09',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
-    elevation: 1,
-  },
-  headerNotificationBellBtnActive: {
-    backgroundColor: '#FFF7EE',
-    borderColor: '#FED7AA',
-  },
-  headerActionBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E7E0D6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    shadowColor: '#2B1A09',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
-    elevation: 1,
-  },
-  headerActionBtnConnected: {
-    backgroundColor: '#F0FDF4',
-    borderColor: '#BBF7D0',
   },
   headerActionStatusDot: {
     position: 'absolute',
@@ -4295,13 +4225,6 @@ const styles = StyleSheet.create({
     color: '#DC2626',
     fontSize: 11,
     fontWeight: '700',
-  },
-  logoutBtn: {
-    padding: 7,
-    borderRadius: 8,
-    backgroundColor: '#FEE2E2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
   },
   scrollContent: {
     paddingHorizontal: 14,
@@ -4488,126 +4411,6 @@ const styles = StyleSheet.create({
     color: '#15803D',
     fontSize: 12.5,
     fontWeight: '800',
-  },
-  heroOverviewGradient: {
-    padding: 16,
-    borderRadius: 18,
-  },
-  heroHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  heroLivePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#E4F5EC',
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(23, 132, 90, 0.25)',
-    flexShrink: 1,
-    marginRight: 8,
-  },
-  heroLiveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#17845A',
-  },
-  heroLivePillText: {
-    color: '#17845A',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  heroViewOrdersHint: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    flexShrink: 0,
-  },
-  heroViewOrdersHintText: {
-    color: '#D96B14',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  heroRevenueBlock: {
-    marginBottom: 12,
-  },
-  heroRevenueLabel: {
-    color: '#8C7A6B',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginBottom: 4,
-  },
-  heroRevenueValueRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  heroOrdersCountBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#E4F5EC',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    flexShrink: 0,
-  },
-  heroOrdersCountBadgeText: {
-    color: '#17845A',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  heroRevenueSub: {
-    color: '#5C4E3D',
-    fontSize: 11,
-    marginTop: 4,
-  },
-  heroDivider: {
-    height: 1,
-    backgroundColor: '#E7E1DA',
-    marginVertical: 10,
-  },
-  heroMetricsTripletRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  heroTripletCol: {
-    flex: 1,
-    minWidth: 50,
-    alignItems: 'center',
-    gap: 2,
-    paddingHorizontal: 2,
-  },
-  heroTripletIconRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    maxWidth: '100%',
-  },
-  heroTripletLabel: {
-    color: '#78716C',
-    fontSize: 10.5,
-    fontWeight: '600',
-  },
-  heroTripletValue: {
-    color: '#1F2937',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  heroTripletDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: '#E7E1DA',
   },
 
   /* 2. 4-COLUMN KPI SUMMARY STRIP */
@@ -4844,30 +4647,6 @@ const styles = StyleSheet.create({
   quickBentoTextCol: {
     flex: 1,
     minWidth: 0,
-  },
-  quickCardAction: {
-    width: (SCREEN_WIDTH - 32 - 10) / 2,
-    borderRadius: 14,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#E7E1DA',
-    shadowColor: '#3C2F00',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  quickCardInner: {
-    padding: 12,
-    borderRadius: 14,
-    gap: 6,
-  },
-  quickCardIconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   quickCardTitle: {
     color: '#0F172A',
@@ -5112,13 +4891,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.fontSize.body2,
     fontWeight: Typography.fontWeight.bold,
     letterSpacing: 0.5,
-  },
-  lockedCard: {
-    opacity: 0.6,
-    backgroundColor: '#F9FAFB',
-  },
-  lockedText: {
-    color: '#9CA3AF',
   },
   /* HOME SKELETON STYLES */
   homeSkeletonContainer: {

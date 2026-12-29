@@ -137,7 +137,8 @@ export function buildReceiptHtml(data: ReceiptData, paperWidth: PaperWidth = '58
   }
   .center { text-align: center; }
   .bold { font-weight: 700; }
-  .title { font-size: 15px; font-weight: 700; }
+  .title { font-size: 15px; font-weight: 700; line-height: 1.3; word-break: normal; overflow-wrap: break-word; }
+  .title-long { font-size: 12.5px; }
   .hr { border-top: 1px dashed #000; margin: 5px 0; }
   .hr-solid { border-top: 1.5px solid #000; margin: 5px 0; }
   .row { display: flex; justify-content: space-between; margin: 2px 0; }
@@ -156,7 +157,7 @@ export function buildReceiptHtml(data: ReceiptData, paperWidth: PaperWidth = '58
 </head>
 <body>
   <div class="center">
-    <div class="title">${esc(data.restaurantName || 'Menza Restaurant')}</div>
+    <div class="title${(data.restaurantName || '').trim().length > (paperWidth === '80mm' ? 32 : 20) ? ' title-long' : ''}">${esc(data.restaurantName || 'Menza Restaurant')}</div>
     ${addressLine ? `<div class="small">${esc(addressLine)}</div>` : ''}
     ${data.contactPhone ? `<div class="small">Ph: ${esc(data.contactPhone)}</div>` : ''}
     ${data.gstNumber ? `<div class="small bold">GSTIN: ${esc(data.gstNumber)}</div>` : ''}
@@ -235,6 +236,7 @@ export function buildKotHtml(data: ReceiptData, paperWidth: PaperWidth = '58mm')
 </head>
 <body>
   <div class="center bold">KITCHEN ORDER TICKET (KOT)</div>
+  ${data.restaurantName ? `<div class="center bold" style="font-size:11px; line-height:1.25; word-break:normal; overflow-wrap:break-word;">${esc(data.restaurantName)}${data.stationLabel ? ` • [${esc(data.stationLabel)}]` : ''}</div>` : ''}
   <div class="center big">#${esc(data.pickupToken || data.orderNumber || data.orderId)}</div>
   ${data.tableName ? `<div class="center bold">${esc(data.tableName)}</div>` : ''}
   ${data.orderType ? `<div class="center">${esc(data.orderType)}</div>` : ''}

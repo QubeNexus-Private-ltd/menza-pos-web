@@ -152,6 +152,15 @@ export function dispatchHtmlPrint(html: string, title: string = 'Report'): Promi
   });
 }
 
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * Shared CSS rules for formal A4 report documents
  */
@@ -191,6 +200,8 @@ const BASE_A4_STYLES = `
     font-weight: 900;
     color: #1E2930;
     letter-spacing: -0.3px;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
   .restaurant-meta {
     font-size: 10px;
@@ -848,10 +859,10 @@ export async function printPaymentSettlementSlip(data: PaymentSettlementData): P
           </style>
         </head>
         <body>
-          <div class="center" style="margin-bottom: 4px;">
-            <strong style="font-size: 13px;">${restaurant.name}</strong>
-            ${restaurant.address ? `<div>${restaurant.address}</div>` : ''}
-            ${restaurant.gstin ? `<div>GSTIN: ${restaurant.gstin}</div>` : ''}
+          <div class="center" style="margin-bottom: 4px; overflow-wrap: break-word; word-break: normal; text-wrap: balance;">
+            <strong style="font-size: 13px; display: block; line-height: 1.25;">${escapeHtml(restaurant.name)}</strong>
+            ${restaurant.address ? `<div>${escapeHtml(restaurant.address)}</div>` : ''}
+            ${restaurant.gstin ? `<div>GSTIN: ${escapeHtml(restaurant.gstin)}</div>` : ''}
           </div>
           <div class="divider"></div>
           <div class="center">

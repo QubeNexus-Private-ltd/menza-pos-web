@@ -60,6 +60,7 @@ export interface ReceiptData {
   date?: string | Date;
   footerMessage?: string;
   isKot?: boolean;
+  stationLabel?: string;
   isDuplicate?: boolean;
   isProforma?: boolean;
   upiId?: string;
@@ -92,11 +93,13 @@ export type PaperWidth = '58mm' | '80mm';
 export class EscPosBuilder {
   private bytes: number[] = [];
   private readonly maxChars: number;
+  private currentMaxChars: number;
   private readonly paperWidth: PaperWidth;
 
   constructor(paperWidth: PaperWidth = '58mm') {
     this.paperWidth = paperWidth;
     this.maxChars = paperWidth === '80mm' ? 48 : 32;
+    this.currentMaxChars = this.maxChars;
     this.init();
   }
 
@@ -107,6 +110,7 @@ export class EscPosBuilder {
     this.bytes.push(0x1B, 0x32); // ESC 2 (Set default line spacing)
     this.bytes.push(0x1B, 0x21, 0x00); // ESC ! 0 (Normal font size)
     this.bytes.push(0x1B, 0x45, 0x00); // ESC E 0 (Bold off)
+    this.currentMaxChars = this.maxChars;
     return this;
   }
 
@@ -137,6 +141,10 @@ export class EscPosBuilder {
     else if (size === 'double-both') escExclCode = 0x30;
 
     this.bytes.push(0x1B, 0x21, escExclCode); // ESC ! n
+    this.currentMaxChars =
+      size === 'double-width' || size === 'double-both'
+        ? Math.max(8, Math.floor(this.maxChars / 2))
+        : this.maxChars;
     return this;
   }
 
@@ -161,27 +169,52 @@ export class EscPosBuilder {
     return this;
   }
 
-  /** Print text with word wrapping based on printer paper width (32 chars for 58mm, 48 chars for 80mm) */
-  wrappedTextLine(text: string): this {
-    const clean = this.sanitizeText(text).trim();
-    if (!clean) return this;
-
+  /** Splits text into word-wrapped lines without breaking words unless a single word exceeds maxChars. */
+  static wrapTextLines(text: string, maxChars: number): string[] {
+    const clean = String(text || '').trim();
+    if (!clean) return [];
+    const limit = Math.max(1, maxChars);
     const words = clean.split(/\s+/);
+    const lines: string[] = [];
     let currentLine = '';
 
     for (const word of words) {
+      if (word.length > limit) {
+        if (currentLine) {
+          lines.push(currentLine);
+          currentLine = '';
+        }
+        for (let i = 0; i < word.length; i += limit) {
+          lines.push(word.slice(i, i + limit));
+        }
+        continue;
+      }
+
       if (!currentLine) {
         currentLine = word;
-      } else if (currentLine.length + 1 + word.length <= this.maxChars) {
+      } else if (currentLine.length + 1 + word.length <= limit) {
         currentLine += ' ' + word;
       } else {
-        this.textLine(currentLine);
+        lines.push(currentLine);
         currentLine = word;
       }
     }
 
     if (currentLine) {
-      this.textLine(currentLine);
+      lines.push(currentLine);
+    }
+
+    return lines;
+  }
+
+  /** Print text with word wrapping based on current font width (or explicit override). */
+  wrappedTextLine(text: string, maxCharsOverride?: number): this {
+    const clean = this.sanitizeText(text).trim();
+    if (!clean) return this;
+
+    const lines = EscPosBuilder.wrapTextLines(clean, maxCharsOverride ?? this.currentMaxChars);
+    for (const line of lines) {
+      this.textLine(line);
     }
 
     return this;
@@ -414,9 +447,12 @@ export class EscPosBuilder {
     builder.bold(false);
 
     if (data.restaurantName && data.restaurantName.trim().length > 0) {
-      builder.textSize('double-both');
+      const restName = data.restaurantName.trim();
+      const doubleWidthLimit = Math.floor(builder.maxChars / 2);
+      // Step down from double-both (16/24 chars) to double-height (32/48 chars) for long names so words never scatter
+      builder.textSize(restName.length > doubleWidthLimit ? 'double-height' : 'double-both');
       builder.bold(true);
-      builder.textLine(data.restaurantName.trim());
+      builder.wrappedTextLine(restName);
       builder.textSize('normal');
       builder.bold(false);
     }
@@ -453,10 +489,10 @@ export class EscPosBuilder {
     builder.align('left');
     if (isPlatformBilled) {
       builder.bold(true);
-      builder.textLine(`Billed By: ${platformLegalName}`);
+      builder.wrappedTextLine(`Billed By: ${platformLegalName}`);
       builder.bold(false);
-      builder.textLine(`Platform GSTIN: ${platformGstin}`);
-      builder.textLine(`Place of Supply: ${platformStateLabel}`);
+      builder.wrappedTextLine(`Platform GSTIN: ${platformGstin}`);
+      builder.wrappedTextLine(`Place of Supply: ${platformStateLabel}`);
       if (data.foodInvoiceNumber) {
         builder.twoColumns('Food Inv No:', data.foodInvoiceNumber);
       }
@@ -464,7 +500,12 @@ export class EscPosBuilder {
         builder.twoColumns('Plat Inv No:', data.platformInvoiceNumber);
       }
     } else if (data.restaurantName && data.restaurantName.trim()) {
-      builder.twoColumns('Billed By:', data.restaurantName.trim());
+      const restName = data.restaurantName.trim();
+      if (`Billed By: ${restName}`.length > builder.maxChars) {
+        builder.wrappedTextLine(`Billed By: ${restName}`);
+      } else {
+        builder.twoColumns('Billed By:', restName);
+      }
     }
 
     builder.separator('=');
@@ -763,7 +804,17 @@ export class EscPosBuilder {
     builder.textSize('normal');
     builder.textLine(paperWidth === '80mm' ? '---------- [ ✂ KITCHEN SLIP / KOT ✂ ] ----------' : '--- [ ✂ KITCHEN KOT ✂ ] ---');
     if (data.restaurantName && data.restaurantName.trim()) {
-      builder.textLine(`${data.restaurantName.trim()} - KITCHEN`);
+      const restName = data.restaurantName.trim();
+      const kotHeader = `${restName} - KITCHEN`;
+      if (kotHeader.length <= builder.maxChars) {
+        builder.textLine(kotHeader);
+      } else {
+        builder.wrappedTextLine(restName);
+        builder.textLine('KITCHEN');
+      }
+    }
+    if (data.stationLabel && data.stationLabel.trim()) {
+      builder.wrappedTextLine(`[${data.stationLabel.trim().toUpperCase()}]`);
     }
 
     // 2. Token Number (Prominent for Kitchen Staff)
@@ -819,7 +870,7 @@ export class EscPosBuilder {
       builder.bold(true);
       builder.textLine('DELIVER TO:');
       builder.bold(false);
-      builder.textLine(data.deliveryAddress.trim());
+      builder.wrappedTextLine(data.deliveryAddress.trim());
     }
     if (data.deliveryInstructions && data.deliveryInstructions.trim().length > 0) {
       builder.textLine(`Note: ${data.deliveryInstructions.trim()}`);
@@ -954,9 +1005,9 @@ export class EscPosBuilder {
       out += 'RETAIL BILL\n';
     }
     if (data.restaurantName && data.restaurantName.trim().length > 0) {
-      out += `${data.restaurantName.trim()}\n`;
+      out += EscPosBuilder.wrapTextLines(data.restaurantName.trim(), maxChars).join('\n') + '\n';
     }
-    if (data.address) out += `${data.address}\n`;
+    if (data.address) out += EscPosBuilder.wrapTextLines(data.address, maxChars).join('\n') + '\n';
     if (data.contactPhone) out += `Ph: ${data.contactPhone}\n`;
     if (data.gstNumber && data.gstNumber.trim()) {
       out += `Rest GSTIN: ${data.gstNumber.trim()}\n`;
@@ -965,7 +1016,7 @@ export class EscPosBuilder {
       out += `FSSAI Lic: ${data.fssaiNumber.trim()}\n`;
     }
     if (isPlatformBilled) {
-      out += `Billed By: ${data.platformLegalName || PLATFORM_BILLING_INFO.shortLegalName}\n`;
+      out += EscPosBuilder.wrapTextLines(`Billed By: ${data.platformLegalName || PLATFORM_BILLING_INFO.shortLegalName}`, maxChars).join('\n') + '\n';
       out += `Platform GSTIN: ${data.platformGstin || PLATFORM_BILLING_INFO.gstin}\n`;
       if (data.foodInvoiceNumber) out += `Food Inv: ${data.foodInvoiceNumber}\n`;
       if (data.platformInvoiceNumber) out += `Plat Inv: ${data.platformInvoiceNumber}\n`;
@@ -1099,7 +1150,16 @@ export class EscPosBuilder {
     };
 
     let out = '\n';
-    out += `${(data.restaurantName ? `${data.restaurantName} - KITCHEN` : '*** KITCHEN ORDER TICKET ***')}\n`;
+    if (data.restaurantName && data.restaurantName.trim()) {
+      const restName = data.restaurantName.trim();
+      const kotHeader = `${restName} - KITCHEN`;
+      out += (kotHeader.length <= maxChars ? kotHeader : `${EscPosBuilder.wrapTextLines(restName, maxChars).join('\n')}\nKITCHEN`) + '\n';
+    } else {
+      out += '*** KITCHEN ORDER TICKET ***\n';
+    }
+    if (data.stationLabel && data.stationLabel.trim()) {
+      out += EscPosBuilder.wrapTextLines(`[${data.stationLabel.trim().toUpperCase()}]`, maxChars).join('\n') + '\n';
+    }
     const tokenDisplay = data.pickupToken || data.orderNumber || data.orderId;
     const formattedToken = String(tokenDisplay).startsWith('#') ? String(tokenDisplay) : `#${tokenDisplay}`;
     out += `TOKEN ${formattedToken}\n`;
@@ -1219,7 +1279,7 @@ export class EscPosBuilder {
     builder.align('center');
     builder.bold(true);
     builder.textSize('normal');
-    builder.textLine(params.restaurantName.trim());
+    builder.wrappedTextLine(params.restaurantName.trim());
     builder.separator('=');
 
     builder.textSize('double-both');

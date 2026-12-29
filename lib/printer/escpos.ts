@@ -5,11 +5,13 @@ export { type PaperWidth, type ReceiptData } from '@/types/printer';
 export class EscPosBuilder {
   private bytes: number[] = [];
   private readonly maxChars: number;
+  private currentMaxChars: number;
   private readonly paperWidth: PaperWidth;
 
   constructor(paperWidth: PaperWidth = '58mm') {
     this.paperWidth = paperWidth;
     this.maxChars = paperWidth === '80mm' ? 48 : 32;
+    this.currentMaxChars = this.maxChars;
     this.init();
   }
 
@@ -19,6 +21,7 @@ export class EscPosBuilder {
     this.bytes.push(0x1b, 0x32); // ESC 2
     this.bytes.push(0x1b, 0x21, 0x00); // ESC ! 0
     this.bytes.push(0x1b, 0x45, 0x00); // ESC E 0
+    this.currentMaxChars = this.maxChars;
     return this;
   }
 
@@ -64,6 +67,10 @@ export class EscPosBuilder {
         break;
     }
     this.bytes.push(0x1d, 0x21, code);
+    this.currentMaxChars =
+      size === 'double-width' || size === 'double-both'
+        ? Math.max(8, Math.floor(this.maxChars / 2))
+        : this.maxChars;
     return this;
   }
 
@@ -79,6 +86,40 @@ export class EscPosBuilder {
   textLine(str: string = ''): this {
     this.text(str);
     this.bytes.push(0x0a);
+    return this;
+  }
+
+  wrappedTextLine(text: string, maxCharsOverride?: number): this {
+    const clean = String(text || '').trim();
+    if (!clean) return this;
+    const limit = Math.max(1, maxCharsOverride ?? this.currentMaxChars);
+    const words = clean.split(/\s+/);
+    let currentLine = '';
+
+    for (const word of words) {
+      if (word.length > limit) {
+        if (currentLine) {
+          this.textLine(currentLine);
+          currentLine = '';
+        }
+        for (let i = 0; i < word.length; i += limit) {
+          this.textLine(word.slice(i, i + limit));
+        }
+        continue;
+      }
+      if (!currentLine) {
+        currentLine = word;
+      } else if (currentLine.length + 1 + word.length <= limit) {
+        currentLine += ' ' + word;
+      } else {
+        this.textLine(currentLine);
+        currentLine = word;
+      }
+    }
+
+    if (currentLine) {
+      this.textLine(currentLine);
+    }
     return this;
   }
 
@@ -126,11 +167,11 @@ export class EscPosBuilder {
     builder.align('center');
     builder.bold(true);
     builder.textSize('double-height');
-    builder.textLine(data.restaurantName || 'RESTAURANT RECEIPT');
+    builder.wrappedTextLine(data.restaurantName || 'RESTAURANT RECEIPT');
     builder.textSize('normal');
     builder.bold(false);
 
-    if (data.address) builder.textLine(data.address);
+    if (data.address) builder.wrappedTextLine(data.address);
     if (data.phone || data.contactNumber) builder.textLine(`Tel: ${data.phone || data.contactNumber}`);
     if (data.gstNumber) builder.textLine(`GSTIN: ${data.gstNumber}`);
 
@@ -201,7 +242,7 @@ export class EscPosBuilder {
     builder.align('center');
     builder.bold(true);
     builder.textLine('--- [ KITCHEN ORDER TICKET (KOT) ] ---');
-    if (data.restaurantName) builder.textLine(data.restaurantName);
+    if (data.restaurantName) builder.wrappedTextLine(data.restaurantName);
 
     builder.textSize('double-both');
     builder.textLine(`#${data.orderNumber || data.orderId}`);

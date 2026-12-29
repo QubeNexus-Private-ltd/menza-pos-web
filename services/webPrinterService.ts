@@ -764,7 +764,7 @@ export class WebPrinterService {
     paperWidth: PaperWidth = '58mm',
     options?: PrintOptions
   ): Promise<boolean> {
-    const dedupKey = options?.dedupKey || `kot:${data.orderId ?? data.orderNumber ?? 'unknown'}:${data.restaurantName || ''}`;
+    const dedupKey = options?.dedupKey || `kot:${data.orderId ?? data.orderNumber ?? 'unknown'}:${data.stationLabel || ''}:${data.restaurantName || ''}`;
     if (this.shouldSkipDuplicateAutoPrint(dedupKey, options)) {
       this.emitNotice({
         type: 'duplicate_skipped',
@@ -1021,7 +1021,8 @@ export class WebPrinterService {
       for (const [stationName, stationItems] of stationGroups.entries()) {
         const stationData: ReceiptData = {
           ...data,
-          restaurantName: `${data.restaurantName || 'Menza'} - [${stationName.toUpperCase()}]`,
+          restaurantName: data.restaurantName || 'Menza',
+          stationLabel: stationName.toUpperCase(),
           items: stationItems,
         };
         const ok = await this.printKot(stationData, paperWidth, { ...options, skipDedup: true });
@@ -1056,7 +1057,8 @@ export class WebPrinterService {
       for (const [stationName, stationItems] of stationGroups.entries()) {
         const stationData: ReceiptData = {
           ...data,
-          restaurantName: `${data.restaurantName || 'Menza'} - [${stationName.toUpperCase()}]`,
+          restaurantName: data.restaurantName || 'Menza',
+          stationLabel: stationName.toUpperCase(),
           items: stationItems,
         };
         docs.push(this.generateKotHtml(stationData, paperWidth));
@@ -1731,6 +1733,14 @@ export class WebPrinterService {
       text-transform: uppercase;
       margin-bottom: 2px;
       color: #000000;
+      line-height: 1.2;
+      word-break: normal;
+      overflow-wrap: break-word;
+      text-wrap: balance;
+    }
+    .title-long {
+      font-size: ${is80mm ? '12.5px' : '11px'};
+      letter-spacing: -0.1px;
     }
     .subtitle {
       font-size: ${is80mm ? '10px' : '9px'};
@@ -1870,7 +1880,7 @@ export class WebPrinterService {
     <div class="center">
       ${logoDataUrl ? `<img src="${logoDataUrl}" alt="Store Logo" class="receipt-logo" />` : ''}
       <div><span class="badge-row">${this.escape(invoiceHeading)}</span></div>
-      <div class="title">${this.escape(data.restaurantName || 'Menza Restaurant')}</div>
+      <div class="title${(data.restaurantName || '').trim().length > (is80mm ? 34 : 22) ? ' title-long' : ''}">${this.escape(data.restaurantName || 'Menza Restaurant')}</div>
       ${data.address ? `<div class="subtitle">${this.escape(data.address)}</div>` : ''}
       ${data.city || data.state ? `<div class="subtitle">${this.escape([data.city, data.state].filter(Boolean).join(', '))}</div>` : ''}
       ${data.contactPhone ? `<div class="subtitle">Phone: ${this.escape(data.contactPhone)}</div>` : ''}
@@ -2178,7 +2188,7 @@ export class WebPrinterService {
 <body>
   <div class="kot-container">
     <div class="center kot-badge">--- [ ✂ KITCHEN KOT ✂ ] ---</div>
-    <div class="center" style="font-size: 11px;">${this.escape(data.restaurantName || 'RESTAURANT')} - KITCHEN</div>
+    <div class="center" style="font-size: 11px; line-height: 1.25; word-break: normal; overflow-wrap: break-word; text-wrap: balance;">${this.escape(data.restaurantName || 'RESTAURANT')}<br/>KITCHEN${data.stationLabel ? ` • [${this.escape(data.stationLabel)}]` : ''}</div>
 
     <div class="token-box">TOKEN #${this.escape(String(tokenDisplay))}</div>
 

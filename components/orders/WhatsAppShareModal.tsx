@@ -10,8 +10,16 @@ import {
   Smartphone,
   FileText,
   AlertCircle,
+  Eye,
+  Loader2,
 } from 'lucide-react';
 import { WebWhatsAppService, WhatsAppReceiptData } from '@/services/whatsAppService';
+import { useAuthStore } from '@shared/presentation/state/useAuthStore';
+import {
+  canViewCustomerContact,
+  extractUnmaskedMobile10,
+  revealCustomerContact,
+} from '@/lib/utils/customerContact';
 
 interface WhatsAppShareModalProps {
   isOpen: boolean;
@@ -26,9 +34,13 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
   order,
   receiptData,
 }) => {
+  const { user, activeRestaurant } = useAuthStore();
+  const canViewContact = canViewCustomerContact(user, activeRestaurant);
   const [phone, setPhone] = useState('');
   const [copied, setCopied] = useState(false);
   const [maskedHint, setMaskedHint] = useState<string | null>(null);
+  const [revealing, setRevealing] = useState(false);
+  const [revealError, setRevealError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen || !order) return;
@@ -54,7 +66,30 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
       setPhone('');
     }
     setCopied(false);
+    setRevealError(null);
+    setRevealing(false);
   }, [isOpen, order]);
+
+  const handleRevealPhone = async () => {
+    const orderId = Number(order?.orderId || order?.id || 0);
+    if (!canViewContact || orderId <= 0) return;
+    try {
+      setRevealing(true);
+      setRevealError(null);
+      const res = await revealCustomerContact(orderId);
+      const clean10 = extractUnmaskedMobile10(res.mobileNumber);
+      if (clean10) {
+        setPhone(clean10);
+        setMaskedHint(null);
+      } else {
+        setRevealError('No mobile number on file for this order.');
+      }
+    } catch (err: any) {
+      setRevealError(err?.response?.data?.message || 'Could not reveal mobile number.');
+    } finally {
+      setRevealing(false);
+    }
+  };
 
   if (!isOpen || !order) return null;
 
@@ -144,12 +179,32 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
           <div className="flex items-center justify-between text-xs font-semibold text-[#667085]">
             <label htmlFor="customerPhone">Customer WhatsApp Mobile Number *</label>
             {maskedHint && (
-              <span className="text-amber-600 dark:text-amber-400 text-[11px] font-medium flex items-center gap-1">
-                <AlertCircle className="h-3 w-3" />
-                Customer number ends in {maskedHint}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-amber-600 dark:text-amber-400 text-[11px] font-medium flex items-center gap-1">
+                  <AlertCircle className="h-3 w-3" />
+                  Ends in {maskedHint}
+                </span>
+                {canViewContact && Number(order?.orderId || order?.id || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRevealPhone}
+                    disabled={revealing}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
+                  >
+                    {revealing ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Eye className="h-3 w-3" />
+                    )}
+                    <span>{revealing ? 'Loading...' : 'Show real number'}</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
+          {revealError && (
+            <p className="text-[11px] font-semibold text-red-500">{revealError}</p>
+          )}
           <div className="relative">
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-[#667085]">
               +91

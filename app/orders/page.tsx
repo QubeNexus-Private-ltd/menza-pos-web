@@ -20,6 +20,8 @@ import {
   Table as TableIcon,
   ChevronRight,
   Eye,
+  EyeOff,
+  Loader2,
   X,
   Sparkles,
   ArrowRight,
@@ -54,12 +56,23 @@ import { OrderMaster, OrderItem } from '@shared/domain/models/Order';
 import { WebPrinterService } from '@/services/webPrinterService';
 import { WebWhatsAppService } from '@/services/whatsAppService';
 import { WhatsAppShareModal } from '@/components/orders/WhatsAppShareModal';
+import { DeliveryDetailsCard } from '@/components/orders/DeliveryDetailsCard';
+import { CustomerContactBar } from '@/components/orders/CustomerContactBar';
+import {
+  canViewCustomerContact,
+  isMaskedPhone,
+  maskPhoneNumber,
+  revealCustomerContact,
+} from '@/lib/utils/customerContact';
 import { WebOrderHistoryService } from '@/services/orderHistoryService';
 import { ReceiptData } from '@shared/core/printer/EscPosBuilder';
 import {
   isDeliveryOrder,
+  isSelfPickupOrder,
   resolveOrderTypeLabel,
   resolveKotTableName,
+  formatDeliveryAddress,
+  buildMapsDirectionsUrl,
   buildDeliveryReceiptExtras,
 } from '@shared/domain/utils/deliveryHelpers';
 import { buildOrderReceiptData } from '@/lib/utils/receiptMapper';
@@ -92,6 +105,7 @@ export default function OrdersPage() {
   const { paperWidth, customFooter, autoPrintKot, allowBrowserPopupOnAutoPrint } = usePrinterStore();
 
   const currentRestId = activeRestaurant?.restaurantId || (restaurants.length > 0 ? restaurants[0].restaurantId : 0);
+  const canViewContact = canViewCustomerContact(user, activeRestaurant);
 
 
   // Restaurant Config for taxes & UPI QR printing
@@ -142,6 +156,8 @@ export default function OrdersPage() {
   const [printingOrderId, setPrintingOrderId] = useState<number | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(null);
   const [updatingStatusId, setUpdatingStatusId] = useState<number | null>(null);
+  const [revealedPhones, setRevealedPhones] = useState<Record<number, string>>({});
+  const [revealingPhoneId, setRevealingPhoneId] = useState<number | null>(null);
   const [otpPrompt, setOtpPrompt] = useState<{
     order: OrderMaster;
     targetStatus: string;
@@ -155,8 +171,36 @@ export default function OrdersPage() {
     setHistoryOrders([]);
     setViewingOrder(null);
     setSettlingOrder(null);
+    setRevealedPhones({});
+    setRevealingPhoneId(null);
     setLoading(true);
   }, [currentRestId]);
+
+  const handleRevealPhone = useCallback(async (orderId: number) => {
+    if (!canViewContact || !orderId || revealingPhoneId === orderId) return;
+    setRevealingPhoneId(orderId);
+    try {
+      const contact = await revealCustomerContact(orderId);
+      if (contact.mobileNumber) {
+        setRevealedPhones((prev) => ({ ...prev, [orderId]: contact.mobileNumber }));
+      } else {
+        alert('No mobile number available for this order.');
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Could not reveal mobile number.');
+    } finally {
+      setRevealingPhoneId((curr) => (curr === orderId ? null : curr));
+    }
+  }, [canViewContact, revealingPhoneId]);
+
+  const handleHidePhone = useCallback((orderId: number) => {
+    setRevealedPhones((prev) => {
+      if (!(orderId in prev)) return prev;
+      const next = { ...prev };
+      delete next[orderId];
+      return next;
+    });
+  }, []);
 
 
   // Helper to reliably check if order is settled
@@ -543,8 +587,9 @@ export default function OrdersPage() {
         const matchTable = (order.tableName || '').toLowerCase().includes(q);
         const matchCustomer = (order.customerName || '').toLowerCase().includes(q);
         const matchPhone = (order.mobileNumber || '').includes(q);
+        const matchAddress = formatDeliveryAddress(order).toLowerCase().includes(q);
         const matchItems = Array.isArray(order.items) && order.items.some((i) => i.itemName.toLowerCase().includes(q));
-        if (!matchId && !matchToken && !matchTable && !matchCustomer && !matchPhone && !matchItems) return false;
+        if (!matchId && !matchToken && !matchTable && !matchCustomer && !matchPhone && !matchAddress && !matchItems) return false;
       }
 
       return true;
@@ -574,7 +619,8 @@ export default function OrdersPage() {
         const matchTable = (order.tableName || '').toLowerCase().includes(q);
         const matchCustomer = (order.customerName || '').toLowerCase().includes(q);
         const matchPhone = (order.mobileNumber || '').includes(q);
-        if (!matchId && !matchTable && !matchCustomer && !matchPhone) return false;
+        const matchAddress = formatDeliveryAddress(order).toLowerCase().includes(q);
+        if (!matchId && !matchTable && !matchCustomer && !matchPhone && !matchAddress) return false;
       }
 
       return true;
@@ -909,13 +955,73 @@ export default function OrdersPage() {
                             </span>
                             <span>•</span>
                             <span>{order.customerName || 'Walk-in Guest'}</span>
-                            {order.mobileNumber && (
+                            {order.mobileNumber && !isDeliveryOrder(order) && !isSelfPickupOrder(order) && (
                               <>
                                 <span>•</span>
-                                <span className="tabular-nums">{order.mobileNumber}</span>
+                                {canViewContact ? (
+                                  (() => {
+                                    const revealed = revealedPhones[order.id];
+                                    const display = revealed || order.mobileNumber;
+                                    const masked = !revealed && isMaskedPhone(order.mobileNumber);
+                                    return (
+                                      <span className="inline-flex items-center gap-1.5">
+                                        {masked ? (
+                                          <span className="tabular-nums font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                                            {display}
+                                          </span>
+                                        ) : (
+                                          <a
+                                            href={`tel:${display}`}
+                                            className="tabular-nums hover:underline text-[#087A50] dark:text-emerald-400 font-semibold"
+                                          >
+                                            {display}
+                                          </a>
+                                        )}
+                                        {masked && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleRevealPhone(order.id)}
+                                            disabled={revealingPhoneId === order.id}
+                                            className="inline-flex items-center gap-1 rounded-md border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-1.5 py-0.5 text-[10px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] hover:text-[#E87916] transition-colors disabled:opacity-50"
+                                          >
+                                            {revealingPhoneId === order.id ? (
+                                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                            ) : (
+                                              <Eye className="h-2.5 w-2.5" />
+                                            )}
+                                            <span>Show</span>
+                                          </button>
+                                        )}
+                                        {revealed && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleHidePhone(order.id)}
+                                            title="Hide mobile number"
+                                            className="inline-flex items-center gap-0.5 rounded-md border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-1.5 py-0.5 text-[10px] font-semibold text-[#64748B] hover:text-[#172033] dark:hover:text-white transition-colors"
+                                          >
+                                            <EyeOff className="h-2.5 w-2.5" />
+                                            <span>Hide</span>
+                                          </button>
+                                        )}
+                                      </span>
+                                    );
+                                  })()
+                                ) : (
+                                  <span className="tabular-nums">{maskPhoneNumber(order.mobileNumber)}</span>
+                                )}
                               </>
                             )}
                           </div>
+
+                          {/* Delivery Address, Mobile, Instructions, Maps & Rider Share */}
+                          {isDeliveryOrder(order) && (
+                            <DeliveryDetailsCard order={order} variant="compact" className="mb-3" />
+                          )}
+
+                          {/* Takeaway Customer Mobile, Call, WhatsApp & Copy */}
+                          {isSelfPickupOrder(order) && (
+                            <CustomerContactBar order={order} variant="compact" className="mb-3" />
+                          )}
 
                           {/* Items Summary Preview */}
                           <div className="rounded-xl bg-[#F8F7F4] dark:bg-[#11151B] border border-[#E8E5DF]/70 dark:border-[#26323E] p-3 space-y-1.5 mb-4">
@@ -1265,11 +1371,86 @@ export default function OrdersPage() {
                             <td className="py-3 px-4 font-semibold text-[#172033] dark:text-[#F8FAFC]">
                               {resolveKotTableName(order) || resolveOrderTypeLabel(order)}
                             </td>
-                            <td className="py-3 px-4 text-[#64748B] dark:text-[#94A3B8]">
-                              <div>{order.customerName || 'Guest'}</div>
-                              {order.mobileNumber && (
-                                <div className="text-[10px] text-[#64748B] tabular-nums">{order.mobileNumber}</div>
-                              )}
+                            <td className="py-3 px-4 text-[#64748B] dark:text-[#94A3B8] max-w-[220px]">
+                              <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{order.customerName || 'Guest'}</div>
+                              {order.mobileNumber &&
+                                (canViewContact ? (
+                                  (() => {
+                                    const revealed = revealedPhones[order.id];
+                                    const display = revealed || order.mobileNumber;
+                                    const masked = !revealed && isMaskedPhone(order.mobileNumber);
+                                    return (
+                                      <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
+                                        {masked ? (
+                                          <span className="text-[10.5px] font-semibold text-[#475569] dark:text-[#94A3B8] tabular-nums">
+                                            {display}
+                                          </span>
+                                        ) : (
+                                          <a
+                                            href={`tel:${display}`}
+                                            className="text-[10.5px] font-semibold text-[#087A50] dark:text-emerald-400 hover:underline tabular-nums"
+                                          >
+                                            {display}
+                                          </a>
+                                        )}
+                                        {masked && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleRevealPhone(order.id)}
+                                            disabled={revealingPhoneId === order.id}
+                                            className="inline-flex items-center gap-0.5 rounded border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-1.5 py-0.5 text-[10px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] hover:text-[#E87916] transition-colors disabled:opacity-50"
+                                          >
+                                            {revealingPhoneId === order.id ? (
+                                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                            ) : (
+                                              <Eye className="h-2.5 w-2.5" />
+                                            )}
+                                            <span>Show</span>
+                                          </button>
+                                        )}
+                                        {revealed && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleHidePhone(order.id)}
+                                            title="Hide mobile number"
+                                            className="inline-flex items-center gap-0.5 rounded border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#11151B] px-1.5 py-0.5 text-[10px] font-semibold text-[#64748B] hover:text-[#172033] dark:hover:text-white transition-colors"
+                                          >
+                                            <EyeOff className="h-2.5 w-2.5" />
+                                            <span>Hide</span>
+                                          </button>
+                                        )}
+                                      </div>
+                                    );
+                                  })()
+                                ) : (
+                                  <div className="text-[10.5px] tabular-nums">
+                                    {maskPhoneNumber(order.mobileNumber)}
+                                  </div>
+                                ))}
+                              {isDeliveryOrder(order) && (() => {
+                                const delAddr = formatDeliveryAddress(order);
+                                const mapUrl = buildMapsDirectionsUrl(order);
+                                if (!delAddr && !mapUrl) return null;
+                                return (
+                                  <div className="mt-0.5 flex items-start gap-1 text-[10px] text-[#475569] dark:text-[#94A3B8]">
+                                    <MapPin className="h-3 w-3 shrink-0 mt-0.5 text-[#E87916]" />
+                                    <span className="line-clamp-2 break-words flex-1 min-w-0">
+                                      {delAddr || 'Pinned location'}
+                                    </span>
+                                    {mapUrl && (
+                                      <a
+                                        href={mapUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-blue-600 dark:text-blue-400 font-bold hover:underline shrink-0"
+                                        title="Open in Google Maps"
+                                      >
+                                        Map
+                                      </a>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </td>
                             <td className="py-3 px-4 text-[#64748B] dark:text-[#94A3B8]">
                               {Array.isArray(order.items) ? `${order.items.length} items` : '1 item'}
@@ -1384,7 +1565,7 @@ export default function OrdersPage() {
                                 </button>
 
                                 {/* WhatsApp Share */}
-                                {order.mobileNumber && (
+                                {canViewContact && order.mobileNumber && (
                                   <button
                                     onClick={() => handleShareWhatsApp(order)}
                                     title="Send WhatsApp Bill"
@@ -1473,10 +1654,66 @@ export default function OrdersPage() {
                     {resolveKotTableName(viewingOrder) || resolveOrderTypeLabel(viewingOrder)}
                   </span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between items-center gap-2">
                   <span className="text-[#64748B]">Customer:</span>
-                  <span className="font-bold text-[#172033] dark:text-[#F8FAFC]">
-                    {viewingOrder.customerName || 'Walk-in'} ({viewingOrder.mobileNumber || 'No phone'})
+                  <span className="font-bold text-[#172033] dark:text-[#F8FAFC] inline-flex items-center gap-1.5 flex-wrap justify-end">
+                    <span>{viewingOrder.customerName || 'Walk-in'}</span>
+                    {viewingOrder.mobileNumber ? (
+                      canViewContact ? (
+                        (() => {
+                          const revealed = revealedPhones[viewingOrder.id];
+                          const display = revealed || viewingOrder.mobileNumber;
+                          const masked = !revealed && isMaskedPhone(viewingOrder.mobileNumber);
+                          return (
+                            <>
+                              <span className="text-[#64748B] font-normal">•</span>
+                              {masked ? (
+                                <span className="tabular-nums">{display}</span>
+                              ) : (
+                                <a
+                                  href={`tel:${display}`}
+                                  className="tabular-nums text-[#087A50] dark:text-emerald-400 hover:underline"
+                                >
+                                  {display}
+                                </a>
+                              )}
+                              {masked && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRevealPhone(viewingOrder.id)}
+                                  disabled={revealingPhoneId === viewingOrder.id}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-1.5 py-0.5 text-[10px] font-bold text-[#172033] dark:text-[#F8FAFC] hover:border-[#E87916] hover:text-[#E87916] transition-colors disabled:opacity-50"
+                                >
+                                  {revealingPhoneId === viewingOrder.id ? (
+                                    <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                  ) : (
+                                    <Eye className="h-2.5 w-2.5" />
+                                  )}
+                                  <span>Show</span>
+                                </button>
+                              )}
+                              {revealed && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleHidePhone(viewingOrder.id)}
+                                  title="Hide mobile number"
+                                  className="inline-flex items-center gap-0.5 rounded-md border border-[#E8E5DF] dark:border-[#26323E] bg-white dark:bg-[#161B22] px-1.5 py-0.5 text-[10px] font-semibold text-[#64748B] hover:text-[#172033] dark:hover:text-white transition-colors"
+                                >
+                                  <EyeOff className="h-2.5 w-2.5" />
+                                  <span>Hide</span>
+                                </button>
+                              )}
+                            </>
+                          );
+                        })()
+                      ) : (
+                        <span className="tabular-nums text-[#64748B] font-normal">
+                          ({maskPhoneNumber(viewingOrder.mobileNumber)})
+                        </span>
+                      )
+                    ) : (
+                      <span className="text-[#64748B] font-normal">(No phone)</span>
+                    )}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -1494,6 +1731,16 @@ export default function OrdersPage() {
                   </div>
                 )}
               </div>
+
+              {/* Delivery Details (Address, Mobile, Instructions, Distance, Maps Link, COD Badge, Rider Share) */}
+              {isDeliveryOrder(viewingOrder) && (
+                <DeliveryDetailsCard order={viewingOrder} variant="full" className="mb-4" />
+              )}
+
+              {/* Takeaway Customer Contact (Mobile, Call, WhatsApp, Copy) */}
+              {isSelfPickupOrder(viewingOrder) && (
+                <CustomerContactBar order={viewingOrder} variant="full" className="mb-4" />
+              )}
 
               {/* Order Items Table */}
               <div className="mb-4">
@@ -1517,8 +1764,34 @@ export default function OrdersPage() {
                     </div>
                   ))}
                 </div>
-                <div className="mt-2 text-right text-sm font-black text-[#E87916] tabular-nums">
-                  Total: ₹{viewingOrder.totalAmount}
+                <div className="mt-2 space-y-1 text-xs tabular-nums">
+                  {Number(viewingOrder.deliveryFee || 0) > 0 && (
+                    <div className="flex justify-between text-[#64748B]">
+                      <span>Delivery Fee:</span>
+                      <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                        ₹{Number(viewingOrder.deliveryFee).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+                  {Number(viewingOrder.deliveryGstAmount || 0) > 0 && (
+                    <div className="flex justify-between text-[#64748B]">
+                      <span>Delivery GST:</span>
+                      <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                        ₹{Number(viewingOrder.deliveryGstAmount).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+                  {Number(viewingOrder.platformFee || 0) > 0 && (
+                    <div className="flex justify-between text-[#64748B]">
+                      <span>Platform Fee:</span>
+                      <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                        ₹{Number(viewingOrder.platformFee).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="text-right text-sm font-black text-[#E87916] pt-1">
+                    Total: ₹{viewingOrder.totalAmount}
+                  </div>
                 </div>
               </div>
 

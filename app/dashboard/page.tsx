@@ -75,7 +75,17 @@ import {
   shouldPromptHandoverOtp,
 } from '@/lib/utils/orderStatusEngine';
 import { extractUserRoles } from '@shared/core/auth/rolePermissions';
-import { resolveOrderTypeLabel, resolveKotTableName } from '@shared/domain/utils/deliveryHelpers';
+import {
+  isDeliveryOrder,
+  isSelfPickupOrder,
+  formatDeliveryAddress,
+  buildMapsDirectionsUrl,
+  resolveOrderTypeLabel,
+  resolveKotTableName,
+} from '@shared/domain/utils/deliveryHelpers';
+import { DeliveryDetailsCard } from '@/components/orders/DeliveryDetailsCard';
+import { CustomerContactBar } from '@/components/orders/CustomerContactBar';
+import { canViewCustomerContact, maskPhoneNumber } from '@/lib/utils/customerContact';
 import { isSalesPersonUser } from '@/lib/auth/permissions';
 import { SubscriptionRemoteDataSource } from '@shared/data/datasources/SubscriptionRemoteDataSource';
 import { RestaurantDetail } from '@shared/domain/models/Restaurant';
@@ -135,6 +145,7 @@ export default function DashboardPage() {
   } = useSubscriptionStore();
 
   const isCashier = isCashierOnly(user, activeRestaurant);
+  const canViewContact = canViewCustomerContact(user, activeRestaurant);
   const isInventoryAllowed = isSuperAdmin || isFeatureAllowed('inventory');
 
   const hasActiveSub =
@@ -594,9 +605,10 @@ export default function DashboardPage() {
         const matchTable = (order.tableName || '').toLowerCase().includes(q);
         const matchCust = (order.customerName || '').toLowerCase().includes(q);
         const matchPhone = (order.mobileNumber || '').includes(q);
+        const matchAddr = formatDeliveryAddress(order).toLowerCase().includes(q);
         const matchItems = Array.isArray(order.items) && order.items.some((i) => i.itemName.toLowerCase().includes(q));
 
-        if (!matchId && !matchToken && !matchTable && !matchCust && !matchPhone && !matchItems) {
+        if (!matchId && !matchToken && !matchTable && !matchCust && !matchPhone && !matchAddr && !matchItems) {
           return false;
         }
       }
@@ -1135,6 +1147,14 @@ export default function DashboardPage() {
                             </span>
                           </div>
 
+                          {isDeliveryOrder(order) && (
+                            <DeliveryDetailsCard order={order} variant="compact" />
+                          )}
+
+                          {isSelfPickupOrder(order) && (
+                            <CustomerContactBar order={order} variant="compact" />
+                          )}
+
                           <div className="flex items-center justify-between gap-2 pt-0.5" onClick={(e) => e.stopPropagation()}>
                             <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8] tabular-nums truncate">
                               {order.createdAt
@@ -1275,15 +1295,39 @@ export default function DashboardPage() {
                               {tableDisplay || '—'}
                             </td>
                             <td className="py-3 px-3">
-                              <div className="flex flex-col">
+                              <div className="flex flex-col max-w-[200px]">
                                 <span className="font-medium text-[#172033] dark:text-[#F8FAFC]">
                                   {orderTypeLabel}
                                 </span>
                                 {(order.customerName || order.mobileNumber) && (
-                                  <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate max-w-[130px]">
-                                    {order.customerName || order.mobileNumber}
+                                  <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate">
+                                    {order.customerName || 'Guest'}
+                                    {order.mobileNumber && (isDeliveryOrder(order) || isSelfPickupOrder(order))
+                                      ? ` • ${canViewContact ? order.mobileNumber : maskPhoneNumber(order.mobileNumber)}`
+                                      : ''}
                                   </span>
                                 )}
+                                {isDeliveryOrder(order) && (() => {
+                                  const addr = formatDeliveryAddress(order);
+                                  const mapUrl = buildMapsDirectionsUrl(order);
+                                  if (!addr && !mapUrl) return null;
+                                  return (
+                                    <div className="flex items-center gap-1 mt-0.5 text-[10px] text-[#475569] dark:text-[#94A3B8]">
+                                      <span className="truncate">{addr || 'Pinned location'}</span>
+                                      {mapUrl && (
+                                        <a
+                                          href={mapUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="text-blue-600 dark:text-blue-400 font-bold hover:underline shrink-0"
+                                        >
+                                          Map
+                                        </a>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                               </div>
                             </td>
                             <td className="py-3 px-3 text-[#64748B] dark:text-[#94A3B8] max-w-[200px] truncate">

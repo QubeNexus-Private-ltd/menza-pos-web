@@ -60,6 +60,7 @@ import {
   shouldPromptHandoverOtp,
 } from '@/lib/utils/orderStatusEngine';
 import { HandoverOtpModal } from '@/components/orders/HandoverOtpModal';
+import { DeliveryDetailsCard } from '@/components/orders/DeliveryDetailsCard';
 import {
   KdsAudioMode,
   KdsVoiceLanguage,
@@ -1856,6 +1857,10 @@ export default function KitchenKdsPage() {
 
                       {/* TICKET FOOTER: Prep Telemetry + Twin Utility Pills (Voice Replay & Print) + Bump Action */}
                       <div className="p-3.5 border-t border-[#E8E5DF] dark:border-[#26323E] bg-[#FAF9F6] dark:bg-[#11151B] space-y-2.5">
+                        {isDelivery && (
+                          <DeliveryDetailsCard order={order} variant="compact" />
+                        )}
+
                         {items.length > 0 && checkedCount > 0 && (
                           <div className="h-1 w-full rounded-full bg-[#E8E5DF] dark:bg-[#222B36] overflow-hidden">
                             <div

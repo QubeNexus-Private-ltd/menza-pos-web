@@ -24,6 +24,12 @@ import { OrderRemoteDataSource } from '@shared/data/datasources/OrderRemoteDataS
 import { WebPrinterService } from '@/services/webPrinterService';
 import { WebWhatsAppService } from '@/services/whatsAppService';
 import { WhatsAppShareModal } from './WhatsAppShareModal';
+import { DeliveryDetailsCard } from './DeliveryDetailsCard';
+import { CustomerContactBar } from './CustomerContactBar';
+import {
+  canViewCustomerContact,
+  useRevealCustomerPhone,
+} from '@/lib/utils/customerContact';
 import { usePrinterStore } from '@shared/presentation/state/usePrinterStore';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePosCatalogStore } from '@/stores/usePosCatalogStore';
@@ -46,8 +52,10 @@ export function OrderSettleModal({
   order,
   onSettled,
 }: OrderSettleModalProps) {
-  const { activeRestaurant } = useAuthStore();
+  const { user, activeRestaurant } = useAuthStore();
   const { paperWidth, customFooter, autoPrintReceipt, allowBrowserPopupOnAutoPrint } = usePrinterStore();
+  const canViewContact = canViewCustomerContact(user, activeRestaurant);
+  const headerPhone = useRevealCustomerPhone(order?.id, order?.mobileNumber, canViewContact);
 
   const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI' | 'CARD' | 'DUE' | 'SPLIT' | 'RAZORPAY' | 'CASHFREE'>('CASH');
   const [discountInput, setDiscountInput] = useState<string>('');
@@ -332,6 +340,7 @@ export function OrderSettleModal({
                 </div>
                 <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                   {order.tableName || order.orderTypeName || 'Counter'} • {order.customerName || 'Walk-in Guest'}
+                  {headerPhone.displayPhone ? ` • ${headerPhone.displayPhone}` : ''}
                 </p>
               </div>
               <button
@@ -341,6 +350,9 @@ export function OrderSettleModal({
                 <X className="h-5 w-5" />
               </button>
             </div>
+
+            <DeliveryDetailsCard order={order} variant="compact" />
+            <CustomerContactBar order={order} variant="compact" />
 
             {errorMsg && (
               <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#DC2626] font-semibold">

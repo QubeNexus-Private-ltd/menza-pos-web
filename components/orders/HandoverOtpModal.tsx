@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { ShieldCheck, X, Loader2, AlertCircle } from 'lucide-react';
 import { OrderMaster } from '@shared/domain/models/Order';
 import { isNonDineInFulfillmentOrder } from '@/lib/utils/orderStatusEngine';
+import { DeliveryDetailsCard } from './DeliveryDetailsCard';
+import { CustomerContactBar } from './CustomerContactBar';
 
 export interface HandoverOtpModalProps {
   order: OrderMaster | null;
@@ -84,6 +86,9 @@ export const HandoverOtpModal: React.FC<HandoverOtpModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {isDelivery && <DeliveryDetailsCard order={order} variant="compact" />}
+          {isPickup && <CustomerContactBar order={order} variant="compact" />}
+
           <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
             Ask <span className="font-bold text-[#172033] dark:text-[#F8FAFC]">{order.customerName || 'the customer'}</span>{' '}
             for the 4-digit handover PIN shown on their Menza order tracking screen before completing{' '}

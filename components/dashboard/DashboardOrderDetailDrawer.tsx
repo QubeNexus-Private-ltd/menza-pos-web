@@ -20,6 +20,9 @@ import {
   Sparkles,
   ShoppingBag,
   Check,
+  Eye,
+  EyeOff,
+  Loader2,
 } from 'lucide-react';
 import { OrderMaster } from '@shared/domain/models/Order';
 import {
@@ -33,6 +36,13 @@ import {
 import { WebPrinterService } from '@/services/webPrinterService';
 import { WebWhatsAppService } from '@/services/whatsAppService';
 import { WhatsAppShareModal } from '@/components/orders/WhatsAppShareModal';
+import { DeliveryDetailsCard } from '@/components/orders/DeliveryDetailsCard';
+import { CustomerContactBar } from '@/components/orders/CustomerContactBar';
+import {
+  canViewCustomerContact,
+  isMaskedPhone,
+  useRevealCustomerPhone,
+} from '@/lib/utils/customerContact';
 import { usePrinterStore } from '@shared/presentation/state/usePrinterStore';
 import { useAuthStore } from '@shared/presentation/state/useAuthStore';
 import { usePosCatalogStore } from '@/stores/usePosCatalogStore';
@@ -63,8 +73,10 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
   onSettleOrder,
   onCancelOrder,
 }) => {
-  const { activeRestaurant } = useAuthStore();
+  const { user, activeRestaurant } = useAuthStore();
   const { paperWidth } = usePrinterStore();
+  const canViewContact = canViewCustomerContact(user, activeRestaurant);
+  const phoneState = useRevealCustomerPhone(order?.id, order?.mobileNumber, canViewContact);
 
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
@@ -326,12 +338,53 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
                   {order.customerName || 'Walk-in Guest'}
                 </span>
               </div>
-              {order.mobileNumber && (
-                <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#64748B]">
-                  <Phone className="h-3 w-3" />
-                  <span>{order.mobileNumber}</span>
-                </div>
-              )}
+              {order.mobileNumber &&
+                (canViewContact && phoneState.phone && !isMaskedPhone(phoneState.phone) ? (
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <a
+                      href={`tel:${phoneState.phone}`}
+                      className="flex items-center gap-1.5 text-[11px] font-semibold text-[#087A50] dark:text-emerald-400 hover:underline tabular-nums"
+                    >
+                      <Phone className="h-3 w-3" />
+                      <span>{phoneState.displayPhone}</span>
+                    </a>
+                    {phoneState.isRevealed && (
+                      <button
+                        type="button"
+                        onClick={phoneState.hide}
+                        title="Hide mobile number"
+                        className="text-[#64748B] hover:text-[#172033] dark:hover:text-[#F8FAFC] cursor-pointer"
+                      >
+                        <EyeOff className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                ) : canViewContact && phoneState.canReveal ? (
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="flex items-center gap-1 text-[11px] text-[#64748B] tabular-nums">
+                      <Phone className="h-3 w-3" />
+                      <span>{phoneState.displayPhone}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void phoneState.reveal()}
+                      disabled={phoneState.revealing}
+                      className="inline-flex items-center gap-0.5 rounded-md border border-[#E8E5DF] dark:border-[#26323E] bg-[#F8F7F4] dark:bg-[#11151B] px-1.5 py-0.5 text-[10px] font-bold text-[#E87916] hover:border-[#E87916] disabled:opacity-50 cursor-pointer"
+                    >
+                      {phoneState.revealing ? (
+                        <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                      ) : (
+                        <Eye className="h-2.5 w-2.5" />
+                      )}
+                      <span>Show</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#64748B] tabular-nums">
+                    <Phone className="h-3 w-3" />
+                    <span>{phoneState.displayPhone}</span>
+                  </div>
+                ))}
             </div>
 
             <div className="rounded-xl border border-[#E8E5DF] dark:border-[#26323E] p-3">
@@ -349,6 +402,12 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
               </div>
             </div>
           </div>
+
+          {/* Delivery Details (Address, Mobile, Instructions, Distance, Maps Link, COD Badge, Rider Share) */}
+          {isDelivery && <DeliveryDetailsCard order={order} variant="full" />}
+
+          {/* Takeaway Customer Contact (Mobile, Call, WhatsApp, Copy) */}
+          {isSelfPickup && <CustomerContactBar order={order} variant="full" />}
 
           {/* Itemized Order List */}
           <div>
@@ -416,6 +475,24 @@ export const DashboardOrderDetailDrawer: React.FC<DashboardOrderDetailDrawerProp
               <div className="flex justify-between text-[#64748B] dark:text-[#94A3B8]">
                 <span>Taxes (CGST + SGST)</span>
                 <span>₹{(Number(order.cgst || 0) + Number(order.sgst || 0)).toFixed(2)}</span>
+              </div>
+            )}
+            {Number(order.deliveryFee || 0) > 0 && (
+              <div className="flex justify-between text-[#64748B] dark:text-[#94A3B8]">
+                <span>Delivery Fee</span>
+                <span>₹{Number(order.deliveryFee).toFixed(2)}</span>
+              </div>
+            )}
+            {Number(order.deliveryGstAmount || 0) > 0 && (
+              <div className="flex justify-between text-[#64748B] dark:text-[#94A3B8]">
+                <span>Delivery GST</span>
+                <span>₹{Number(order.deliveryGstAmount).toFixed(2)}</span>
+              </div>
+            )}
+            {Number(order.platformFee || 0) > 0 && (
+              <div className="flex justify-between text-[#64748B] dark:text-[#94A3B8]">
+                <span>Platform Fee</span>
+                <span>₹{Number(order.platformFee).toFixed(2)}</span>
               </div>
             )}
             <div className="pt-2 border-t border-[#E8E5DF] dark:border-[#26323E] flex justify-between items-center text-base font-extrabold text-[#172033] dark:text-[#F8FAFC]">
